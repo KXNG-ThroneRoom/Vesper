@@ -217,6 +217,24 @@ export function paint(uniforms,boxes,kind){
   {
    // Arrises are drawn by hand: a broken catch-light where an edge faces the
    // sky or a lamp, an ink line where it turns under, and nothing in between.
+   // The original lookout faces the dressed sides of the towers. Light the
+   // returns as well, with recessed paired windows on the large blind walls.
+   #ifdef AVENUE
+    bool rear=bn.z<-.9 || (abs(bn.x)>.9 && bn.x*world.x>0.);
+    if(rear && min(ext.x,ext.z)>4. && ext.y>6.){
+      float span=bn.z<-.9?ext.x:ext.z;
+      float along=bn.z<-.9?lp.x:lp.z;
+      vec2 grid=vec2(along/span*.5+.5, (ext.y-lp.y)/4.65) * vec2(max(3.,floor(span/2.9)),1.);
+      vec2 id=floor(grid), cell=abs(fract(grid)-.5);
+      float aa=clamp(dist*.00027,.008,.12);
+      float bay=1.-smoothstep(.31-aa,.31+aa,cell.x);
+      float glass=(1.-smoothstep(.19-aa,.19+aa,cell.x))*(1.-smoothstep(.26-aa,.26+aa,cell.y));
+      float light=n(id+floor(world.xz-lp.xz)*.43);
+      float frame=smoothstep(.015,.015+aa,cell.x)*smoothstep(.012,.012+aa,abs(cell.y-.12));
+      c*=1.-.32*bay-.27*glass;
+      if(light>.81)c+=glass*frame*vec3(1.,.70,.39)*(.27+3.25*(light-.81));
+    }
+   #endif
    vec3 an=abs(bn);
    vec3 dd=ext-abs(lp)+an*1e4, hh=ext+an*1e4;
    float e=min(dd.x,min(dd.y,dd.z));
@@ -258,7 +276,11 @@ export function paint(uniforms,boxes,kind){
   float opening=smoothstep(150.,320.,depth)*sightline;
   layer*=1.-opening*(.71-.22*mist);
   fog=mix(fog,vec3(.17,.31,.39),opening);
-  if(cameraPosition.y<-250.){
+  // On descent the nearby air clears before street lamps emerge.
+  layer*=mix(1.,smoothstep(6.,150.,dist),smoothstep(45.,200.,-cameraPosition.y));
+  float street=smoothstep(210.,304.,-cameraPosition.y);
+  if(street>0.){
+    vec3 above=c;
     float wetLight=wash(world.xz*vec2(3.3,.76));
     float lampDist=length(vec2(abs(world.x)-5.4,mod(world.z-60.+8.5,17.)-8.5));
     c+=vec3(.83,.36,.12)*exp(-lampDist*.4-abs(world.y+319.)*.15)*(.34+wetLight);
@@ -267,8 +289,9 @@ export function paint(uniforms,boxes,kind){
       float stripe=exp(-1.35*abs(abs(world.x)-4.7));
       c+=vec3(.19,.11,.045)*stripe*wetLight*2.+vec3(.04,.07,.1)*wetLight;
     }
-    fog=mix(vec3(.13,.24,.32),vec3(.31,.46,.51),smoothstep(25.,180.,dist));
-    layer=1.-exp(-.013*max(dist-11.,0.));
+    c=mix(above,c,street);
+    fog=mix(fog,mix(vec3(.13,.24,.32),vec3(.31,.46,.51),smoothstep(25.,180.,dist)),street);
+    layer=mix(layer,1.-exp(-.013*max(dist-11.,0.)),street);
   }
   c=mix(c,fog,layer);
   gl_FragColor=vec4(c,1.);
@@ -281,7 +304,7 @@ export function halo(uniforms){
  void main(){
  vec4 pos=modelViewMatrix*vec4(centerRadius.xyz,1.);
  q=position.xy;pos.xy+=q*centerRadius.w;pos.z+=centerRadius.w*.1;
- tint=radiance;if(cameraPosition.y<-250.)tint.a*=.34*exp(-max(0.,-pos.z-8.)*.036);tint.a*=exp(-max(0.,-pos.z-180.)*.0025);
+ tint=radiance;tint.a*=mix(1.,.34*exp(-max(0.,-pos.z-8.)*.036),smoothstep(210.,304.,-cameraPosition.y));tint.a*=exp(-max(0.,-pos.z-180.)*.0025);
  gl_Position=projectionMatrix*pos;
  }`,
  fragmentShader:`varying vec2 q;varying vec4 tint;

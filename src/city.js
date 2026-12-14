@@ -1,8 +1,8 @@
 import {randomSequence} from './batch.js'
 
 // Recesses and cornices have depth. Each pane of glass only needs two triangles.
-export function skyline({box,quad,glow}){
- const rand=randomSequence(4083),pick=a=>a[Math.floor(rand()*a.length)]
+export function skyline({box,quad,glow},south=false){
+ const rand=randomSequence(south?837:4083),pick=a=>a[Math.floor(rand()*a.length)]
  // Ornament draws from its own stream so the massing below never shifts.
  const orn=randomSequence(9157),any=a=>a[Math.floor(orn()*a.length)]
  const lamps=[0xffc875,0xf5ae65,0xffda90,0xc77e4a],dark=0x080913
@@ -262,6 +262,25 @@ export function skyline({box,quad,glow}){
      crown(x,z,foot,r,Math.min(r*(4.4+orn()*6),lod?96:72)*(quiet?.45:1),any(recipes),tones,lod)
    }
    if(mid)glow(x,top-4,z+d*.5,cap*1.5,trim,.18)
+ }
+ // Looking back across the departure terrace. This district is rotated by half a turn.
+ if(south){
+   for(const [x,z,w,top] of [[0,-37,39,102],[-78,-68,58,179],[93,-77,65,87],
+     [-32,-142,63,142],[50,-175,67,42],[213,-62,92,175],[-215,-155,80,106]]){
+     tower(x,z,w,top,Math.floor(rand()*4))
+   }
+   for(let row=0;row<5;row++){
+     for(let x=-1140;x<1200;x+=115+rand()*45){
+       tower(x,-280-row*207-rand()*78,64+rand()*40,rand()**1.4*320-86,Math.floor(rand()*4))
+     }
+   }
+   // Terrace foundations, continuous street bed, and the ends of the cross streets.
+   box(0,-166,4.44,36,328,16,0x100f1b)
+   box(0,-329,340,3000,7,2600,0x12131c)
+   for(const side of [-1,1])for(let i=0;i<6;i++){
+     tower(side*(545+rand()*85),45+i*124,70+rand()*35,rand()*245,2)
+   }
+   return
  }
  for(let row=0;row<6;row++){
    for(let x=-1350;x<1350;){
