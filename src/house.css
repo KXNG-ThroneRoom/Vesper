@@ -1,0 +1,21 @@
+*{box-sizing:border-box}
+:root{
+  color-scheme:light;
+  --bg: #ffffff;
+  --paper: #ffffff;
+  --inset: #f8f8f7;
+  --ink: #07090c;
+  --line-2: #d9d7d2;
+  --accent: #ff5a0a;
+  --deep: #0f1a2b;
+  --sans: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark){
+ :root{
+  color-scheme:dark;
+  --bg:#0f0f0f; --paper:#0f0f0f; --inset:#161615; --ink:#e6e8eb;
+  --line-2:#34322e; --accent:#fe6d26;
+
+ }
+}
