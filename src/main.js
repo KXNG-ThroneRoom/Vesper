@@ -1,3 +1,7 @@
+import {arcade} from "./arcade.js"
+import {crown} from "./crown.js"
+import {outskirts} from "./outskirts.js"
+import {station} from "./station.js"
 import {createWorld} from './collision.js'
 import {createPilot} from './pilot.js'
 import {createGlider} from './glider.js'
@@ -39,11 +43,18 @@ const hotel=add(landmark,...u.hotelOrigin.value.toArray())
 hotel.traverse(o=>{if(o.material?.defines?.BUILDING)o.material.defines.HOTEL=1})
 const track=add(viaduct,0,-44,-127,-.37)
 add(terrace)
+add(crown)
+add(arcade)
 bakeMoon(scene,renderer,u)
 // Gather static collision surfaces before adding the moving train and weather.
 const south=add(draw=>skyline(draw,true),0,0,0,Math.PI)
+south.traverse(o=>{if(o.material?.defines?.BUILDING)Object.assign(o.material.defines,{AVENUE:1,SOUTH:1})})
+const hall=assemble(station,u)
+hall.rotation.y=Math.PI;south.add(hall)
 south.visible=false
 const world=createWorld(scene)
+// Beyond the flight bounds, distant silhouettes need no collision geometry.
+add(outskirts)
 const bird=createGlider()
 bird.root.visible=false
 scene.add(bird.root)
@@ -97,13 +108,45 @@ function fly(dt){
    bird.animate(airTime,pilot.speed,pilot.bank,pilot.pitch)
  }else camera.updateProjectionMatrix()
 }
+// Fixed overlooks are eye and target points in the same streets the glider visits.
+const overlooks={
+ 5:[-22,-110,-157,-50,-117,-185],
+ 6:[-24,-50,-66,0,-26,-1],
+ 7:[83,83,-226,120,77,-270],
+ 8:[-94,-126,-140,-93,-147,-184]
+}
+let bearing=0
 let floorView=3, yaw=0,pitch=0,zoom=1,drag=null
 function reset(){
  flying=paused=bird.root.visible=south.visible=false
  clearInput();glide.textContent='Glide';help.textContent=terraceHint
  camera.rotation.set(0,0,0,'YXZ');camera.zoom=1
- floorView=3
+ floorView=3;bearing=0
  pitch=-.012;yaw=innerWidth/innerHeight<.85?.215:0;zoom=1;dirty=true
+}
+function visit(place){
+ reset()
+ floorView=place
+ if(overlooks[place]){
+   const portrait=camera.aspect<.85
+   const [x,y,z,tx,ty,tz]=place===7&&portrait?[83,83,-226,109,77,-269]:overlooks[place]
+   south.visible=true
+   bearing=Math.atan2(x-tx,z-tz)
+   pitch=Math.atan2(ty-y,Math.hypot(x-tx,z-tz))
+   yaw=0
+ }else if(place!==3){
+   yaw=0
+   pitch=({1:-.1,2:-.925,4:-.265})[place]
+ }
+ camera.rotation.set(pitch,bearing+yaw,0,'YXZ')
+ help.textContent=$('places').querySelector('option[value="'+place+'"]').textContent
+ help.classList.remove('hide')
+ reveal()
+}
+$('places').onchange=e=>{
+ visit(Number(e.target.value))
+ e.target.value=''
+ e.target.blur()
 }
 reset()
 let timeout
@@ -150,7 +193,7 @@ document.querySelector('nav').onclick=e=>{if(e.target.closest('button'))e.target
 addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()))
 addEventListener('blur',()=>{clearInput();if(flying&&!paused)toggleFlight()})
 addEventListener('keydown',e=>{
- if(e.metaKey||e.ctrlKey||e.altKey)return
+ if(e.target===$('places')||e.metaKey||e.ctrlKey||e.altKey)return
  if(!e.repeat)reveal()
  if(e.code==='Space'){
    if(e.target instanceof HTMLButtonElement)return
@@ -164,16 +207,7 @@ addEventListener('keydown',e=>{
    e.preventDefault();keys.add(key);return
  }
  if(e.repeat&&!e.key.startsWith('Arrow'))return
- // Four sightlines, ordered by height.
- if(['1','2','3','4'].includes(e.key)){
-   reset()
-   floorView=Number(e.key)
-   if(e.key!=='3'){
-     yaw=0
-     pitch=({'1':-.1,'2':-.925,'4':-.265})[e.key]
-     camera.rotation.set(pitch,yaw,0,'YXZ');camera.zoom=1
-   }
- }
+ if(/^[1-8]$/.test(e.key))visit(Number(e.key))
  if(e.key==='ArrowDown')pitch=clamp(pitch-.07/zoom,-1.46,1.31)
  if(e.key==='ArrowUp')pitch=clamp(pitch+.07/zoom,-1.46,1.31)
  if(e.key==='ArrowLeft')yaw=Math.min(.96,yaw+.07/zoom)
@@ -199,9 +233,10 @@ function tick(ms){
    const ease=1-Math.exp(-dt*13)
    const blend=reduced.matches||!canvas.dataset.ready?1:ease
    camera.rotation.x+=(pitch-camera.rotation.x)*blend
-   camera.rotation.y+=(yaw-camera.rotation.y)*blend
+   camera.rotation.y+=(bearing+yaw-camera.rotation.y)*blend
    camera.zoom+=(zoom-camera.zoom)*blend
-   if(floorView===1)camera.position.set(-1.6,-320,-33)
+   if(overlooks[floorView])camera.position.fromArray(overlooks[floorView])
+   else if(floorView===1)camera.position.set(-1.6,-320,-33)
    else if(floorView===4)camera.position.set(0,157,15)
    else camera.position.set(0,0,-4.36*T.MathUtils.smoothstep(-camera.rotation.x,.05,.53))
    // A longer lens as the gaze tips up or down keeps verticals from splaying at the frame edge.

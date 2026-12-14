@@ -275,7 +275,7 @@ export function skyline({box,quad,glow},south=false){
      }
    }
    // Terrace foundations, continuous street bed, and the ends of the cross streets.
-   box(0,-166,4.44,36,328,16,0x100f1b)
+   box(0,-166,-4.44,36,328.72,16,0x100f1b)
    box(0,-329,340,3000,7,2600,0x12131c)
    for(const side of [-1,1])for(let i=0;i<6;i++){
      tower(side*(545+rand()*85),45+i*124,70+rand()*35,rand()*245,2)

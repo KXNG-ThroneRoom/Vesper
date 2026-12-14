@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Vesper · Night Flight</title>
+<title>Vesper · City of Steps</title>
 <style>/*house*/
 body{margin:0;overflow:hidden;background:var(--deep);color:var(--ink)}
 #view{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
@@ -17,13 +17,28 @@ button:focus-visible{outline:2px solid var(--accent)}
 #help.hide{opacity:0;pointer-events:none}
 #problem{position:fixed;top:12%;left:10%;right:10%;padding:20px;background:var(--bg)}
 #play{min-width:60px}
-@media (max-width:420px){button{padding:0 8px}}
+.places{position:relative;display:flex;align-items:center;height:35px;padding:0 10px;border-radius:6px;font:500 13px var(--sans)}
+.places:hover{background:var(--inset)}
+.places:focus-within{outline:2px solid var(--accent)}
+.places select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+@media (max-width:420px){button,.places{padding:0 6px}}
 </style></head>
 <body>
 <canvas id="view" data-keep aria-label="Look across Vesper from a rain-soaked terrace. Drag or use arrow keys to look. Scroll to zoom. Space launches or pauses flight. R resets."></canvas>
-<div id="help">Space to glide  ·  Drag to look  ·  Scroll to zoom  ·  1–4 for views</div>
+<div id="help">Space to glide  ·  Drag to look  ·  Scroll to zoom  ·  1–8 for places</div>
 <nav aria-label="Sound and view">
 <button id="glide" title="Launch or pause flight (Space)">Glide</button>
+<label class="places">Places<select id="places" aria-label="Visit a place">
+<option value="" disabled selected>Places</option>
+<option value="1">1 · Old Quarter</option>
+<option value="2">2 · High Streets</option>
+<option value="3">3 · The Terrace</option>
+<option value="4">4 · Hanging Gardens</option>
+<option value="5">5 · Switchback Market</option>
+<option value="6">6 · Meridian Station</option>
+<option value="7">7 · The Oriole</option>
+<option value="8">8 · The Great Arch</option>
+</select></label>
 <button id="play" title="Toggle original score (M)">Music</button>
 <button id="home" aria-label="Reset view" title="Reset view (R)">Reset</button>
 <button id="full" title="Fullscreen (F)" aria-label="Fullscreen"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"><path d="M1 6V1H6M10 1H15V6M15 10V15H10M6 15H1V10"/></svg></button>

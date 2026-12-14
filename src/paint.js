@@ -83,6 +83,7 @@ export function paint(uniforms,boxes,kind){
  varying float glassy;
  #ifdef BOXES
  varying vec3 lp,ext,bn;
+ flat varying vec3 org;
  #endif
  #ifdef PANES
  attribute vec3 paneId;varying vec3 pane;
@@ -94,7 +95,7 @@ export function paint(uniforms,boxes,kind){
    if(normal.y<0.)hue*=.52;
    glassy=step(.99,instanceColor.r);
    ext=.5*vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
-   lp=position*2.*ext; bn=normal;`:`vec4 pos=modelMatrix*vec4(position,1.); hue=tint; glassy=step(.99,tint.r);`}
+   lp=position*2.*ext; bn=normal; org=instanceMatrix[3].xyz;`:`vec4 pos=modelMatrix*vec4(position,1.); hue=tint; glassy=step(.99,tint.r);`}
    world=pos.xyz;
    #ifdef PANES
     pane=paneId;
@@ -108,6 +109,7 @@ export function paint(uniforms,boxes,kind){
  uniform float sightline;
  #ifdef BOXES
  varying vec3 lp,ext,bn;
+ flat varying vec3 org;
  #endif
  #ifdef PANES
  varying vec3 pane;
@@ -132,6 +134,121 @@ export function paint(uniforms,boxes,kind){
   s*=mix(1.,.34+1.05*dry,gilt*.9);
   brushK=clamp(1.+1.3*pull+.5*fine+.8*pool,.3,1.9);
   return s;
+ }
+ #endif
+ #if defined(BOXES)&&defined(AVENUE)
+ // The towers' undressed returns, composed in each wall's own metres: corner
+ // piers, a fluted attic, belt courses and bays cut back in two planes. Every
+ // tower draws one of three elevations from its plot: glazed ribbons, paired
+ // openings, or a blind wall of stepped niches around a single lit stair.
+ // Light climbs out of the chasm and takes the belts from beneath.
+ float h1(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+ float nl(vec2 p,float texels){return textureLod(paper,p/256.,log2(max(texels,1.))).r;}
+ float sl(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return textureLod(paper,(i+f+.5)/256.,0.).r;}
+ #define COVER(d,w) clamp(.5-(d)/(w),0.,1.)
+ vec3 blindWall(vec3 c,vec3 N){
+  const float FL=4.65,AT=3.42,YC=2.325;
+  bool flank=abs(bn.x)>.9;
+  float S=flank?ext.z:ext.x,u=flank?lp.z:lp.x,t=ext.y-lp.y;
+  vec2 px=max(fwidth(vec2(u,t)),vec2(.004));
+  float stoneK=(1.-glassy)*(1.-smoothstep(.36,.5,max(hue.r,max(hue.g,hue.b))));
+  // Fronts are dressed in geometry, and so is the flank that faces the avenue
+  // on all but the far rows. Everything else is painted here.
+  bool bare=bn.z<-.9||(flank&&(bn.x*(org.x>0.?1.:-1.)>0.||org.z<-680.));
+  if(!bare||min(ext.x,ext.z)<=4.||ext.y<=6.||stoneK<=0.)return c;
+  vec3 V=normalize(cameraPosition-world),tx=flank?vec3(0.,0.,1.):vec3(1.,0.,0.);
+  #ifdef SOUTH
+   tx=-tx;
+  #endif
+  float nv=abs(dot(N,V));
+  vec2 sd=floor(org.xz*.5);
+  vec4 K=fract(h1(sd)*vec4(1.,13.7,57.3,131.9));
+  float gilt=step(.45,fract(K.x*29.3));
+  // Plan: corner piers, then bays across the field between them.
+  float m=clamp(S*.2,1.2,4.)*(.75+.5*K.x),F=S-m;
+  float nb=max(1.,floor(2.*F/mix(3.1,4.5,K.y))),bw=2.*F/nb;
+  float b=clamp((u+F)/bw,0.,nb-.001),bid=floor(b),bx=(b-bid-.5)*bw;
+  float field=COVER(abs(u)-F,px.x);
+  float hb=h1(vec2(bid,7.)+sd);
+  float ww=.27*bw,wh=1.3,open=step(.13,hb),chan=1.,pair=0.,stair=0.;
+  if(K.w>.38){ww=.3*bw;wh=1.11;open=step(.2,hb);chan=0.;pair=1.;}
+  if(K.w>.7){
+   stair=step(abs(bid-floor(nb*(.3+.4*K.y))),.5);
+   ww=mix(.2,.14,stair)*bw;wh=mix(1.,1.75,stair);open=max(stair,step(.7,hb));chan=stair;pair=0.;
+  }
+  ww=min(ww,1.5);
+  // Elevation: floors hang from the attic, belts gather them in groups.
+  float tb=t-AT,nf=floor((2.*ext.y-AT-.8)/FL),bot=nf*FL;
+  float fl=tb/FL+.5*stair,fid=floor(fl),fy=(fl-fid)*FL;
+  float valid=step(stair-.5,fid)*step(fid,nf-.5);
+  float GH=(3.+floor(K.z*3.99))*FL,gy=mod(tb,GH),gc=mod(tb-.25+.5*GH,GH)-.5*GH;
+  float bm=step(-1.5,tb)*step(tb,bot+.5);
+  float belt=COVER(abs(gc)-.25,px.y)*bm;
+  // Reflected city light: broad pulls, amber on some plots and blue ink on the rest.
+  float pool=sl(vec2(u*.09+sd.y*.37,t*.022+sd.x*.61));
+  float sn=nl(vec2(u*2.3+sd.x*.7,t*.07+sd.y*.3),px.x*2.3);
+  float rise=1.-smoothstep(-90.,170.,world.y);
+  float G=clamp(rise*rise*(.3+1.2*pool)*(.55+.7*K.x),0.,1.);
+  vec3 glowC=mix(vec3(.034,.078,.11),vec3(.16,.068,.022),smoothstep(.55,.75,.6*K.y+.5*pool+.15*rise));
+  float rel=clamp(dot(c,vec3(.34))/.04,.4,2.);
+  vec3 wall=c+glowC*G*rel;
+  // Relief. The field sits behind the piers, the attic is fluted, bays are cut deeper still.
+  float shade=1.-field*(.14+.2*(1.-smoothstep(0.,.6+px.x,u+F)));
+  shade*=1.-field*COVER(abs(t-2.3)-.75,px.y)*(.3+.3*(1.-smoothstep(.2,.6,px.x/.8))*cos(7.854*u));
+  float rw=ww+.2,dT,dB;
+  if(open>.5){
+   dT=mix(fy-YC+wh+.22,tb-.5,chan);dB=mix(YC+wh+.22-fy,bot-tb,chan);
+  }else{
+   // A blind bay: a tall niche between belts, its head stepped in.
+   rw=bw*mix(.17,.3,smoothstep(-px.y,px.y,gy-2.8));dT=gy-1.6;dB=min(GH-1.-gy,bot-tb);
+  }
+  float R=COVER(abs(bx)-rw,px.x)*COVER(-min(dT,dB),px.y)*mix(valid,1.,max(chan,1.-open))*step(0.,tb);
+  float jamb=1.-smoothstep(0.,.5+px.x,bx+rw),head=1.-smoothstep(0.,.6+px.y,dT);
+  shade*=1.-R*(.26+.34*max(jamb,head));
+  float reveal=R*COVER(rw-bx-.12,px.x)*.12/(.12+px.x);
+  // Weather runs from the belts. Sky shadows fall under them, chasm shadows above.
+  float under=step(0.,gc)*(1.-smoothstep(.25,1.4+px.y,gc)),over=step(gc,0.)*(1.-smoothstep(.25,1.2+px.y,-gc));
+  shade*=1.-bm*(.38*under*(1.-G)+.3*over*G+.3*smoothstep(.5,.85,sn)*step(0.,gc)*exp(-.22*gc));
+  // Corner piers carry twin reeds, and on gilded plots a thread of old brass.
+  float pc=abs(abs(u)-S+.5*m),iw=max(.07,px.x*1.2),run=step(1.5,t);
+  shade*=1.-.4*run*COVER(abs(pc-.22*m)-.05,px.x)*.1/(.1+px.x);
+  float inl=run*(1.-smoothstep(.5,1.,pc/iw))*.07/iw;
+  float fil=chan*open*R*COVER(min(fy,FL-fy)-.05,px.y)*.1/(.1+px.y);
+  shade*=1.-.4*fil*(1.-gilt);
+  vec3 s=wall*shade+edgeTint*1.2*reveal;
+  // Glass. Dark panes hold the sky, each a little out of true.
+  float wx=pair>.5?abs(abs(bx)-.52*ww)-.38*ww:abs(bx)-ww,wy=abs(fy-YC)-wh;
+  float pane=open*valid*COVER(wx,px.x)*COVER(wy,px.y);
+  vec2 cid=vec2(bid,fid);
+  float hw=h1(cid+sd*1.7+3.),hc=h1(floor(cid/vec2(3.,4.))+sd+11.);
+  vec3 Rv=reflect(-V,normalize(N+.12*(fract(hw*vec3(1.,7.3,13.1))-.5)));
+  vec3 glassC=s*.32+gloom(Rv)*(.035+.4*pow(1.-nv,5.));
+  // A few rooms are lit, gathered in neighbourhoods; the stair burns low all night.
+  float crisp=1.-smoothstep(.3,.8,max(px.x/bw,px.y/FL));
+  float p=mix(.012+.26*hc*hc*hc,.6,stair);
+  float on=step(hw,p)*crisp*open*valid;
+  float a=fract(hw/p),e=fract(a*17.7),f=fract(a*71.3);
+  vec2 q=vec2(bx/ww,(YC-fy)/wh),qi=q-vec2(dot(V,tx),V.y)*.3;
+  vec3 warm=mix(vec3(1.,.6,.26),vec3(1.,.82,.52),e);
+  warm=mix(warm,vec3(.86,.2,.07),step(.9,f));
+  warm=mix(warm,vec3(.5,.4,.22),stair);
+  float lamp=.35+.9*exp(-1.8*length(qi-vec2(mix(-.6,.6,f),-.45)));
+  float drape=smoothstep(.35,.95,abs(qi.x)+.2*a)*(1.-stair);
+  float blind=step(.5,e)*smoothstep(-px.y,px.y,(q.y-.9+1.2*f)*wh)*(1.-stair);
+  float bar=max(COVER(abs(bx)-.045,px.x)*(1.-pair),COVER(abs(q.y-.3)*wh-.045,px.y))*.09/(.09+max(px.x,px.y));
+  vec3 room=warm*lamp*(.4+.7*a)*(1.-.5*drape)*(1.-.5*blind)*(1.-.8*bar);
+  s=mix(s,mix(glassC,room+.5*glassC,on),pane);
+  // The lamp spills onto sill and reveal, and no further.
+  float spill=on*(1.-pane)*exp(-2.4*length(max(vec2(wx,wy),0.)))
+    *clamp((bw-2.*abs(bx)),0.,1.)*clamp(2.*(YC-abs(fy-YC)),0.,1.);
+  s+=warm*spill*rel*mix(.04,.085,step(YC,fy));
+  // Belts stand proud of everything, lit along the top by the sky or along the soffit from below.
+  s=mix(s,wall*1.1,belt);
+  float lip=.08/(.08+px.y);
+  s+=bm*lip*(edgeTint*1.5*(1.-G)*COVER(abs(gc+.21)-.04,px.y)+glowC*1.5*G*COVER(abs(gc-.21)-.04,px.y));
+  vec3 brass=vec3(.5,.31,.1)*(.06+.3*pow(1.-nv,3.))+glowC*G*1.6+edgeTint*.5;
+  s+=brass*gilt*smoothstep(.2,.55,sn)*(inl+fil+bm*lip*COVER(abs(gc-.03)-.035,px.y));
+  return mix(c,s,stoneK);
  }
  #endif
  void main(){
@@ -220,20 +337,7 @@ export function paint(uniforms,boxes,kind){
    // The original lookout faces the dressed sides of the towers. Light the
    // returns as well, with recessed paired windows on the large blind walls.
    #ifdef AVENUE
-    bool rear=bn.z<-.9 || (abs(bn.x)>.9 && bn.x*world.x>0.);
-    if(rear && min(ext.x,ext.z)>4. && ext.y>6.){
-      float span=bn.z<-.9?ext.x:ext.z;
-      float along=bn.z<-.9?lp.x:lp.z;
-      vec2 grid=vec2(along/span*.5+.5, (ext.y-lp.y)/4.65) * vec2(max(3.,floor(span/2.9)),1.);
-      vec2 id=floor(grid), cell=abs(fract(grid)-.5);
-      float aa=clamp(dist*.00027,.008,.12);
-      float bay=1.-smoothstep(.31-aa,.31+aa,cell.x);
-      float glass=(1.-smoothstep(.19-aa,.19+aa,cell.x))*(1.-smoothstep(.26-aa,.26+aa,cell.y));
-      float light=n(id+floor(world.xz-lp.xz)*.43);
-      float frame=smoothstep(.015,.015+aa,cell.x)*smoothstep(.012,.012+aa,abs(cell.y-.12));
-      c*=1.-.32*bay-.27*glass;
-      if(light>.81)c+=glass*frame*vec3(1.,.70,.39)*(.27+3.25*(light-.81));
-    }
+    c=blindWall(c,N);
    #endif
    vec3 an=abs(bn);
    vec3 dd=ext-abs(lp)+an*1e4, hh=ext+an*1e4;
