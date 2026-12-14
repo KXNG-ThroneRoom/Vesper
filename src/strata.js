@@ -52,8 +52,25 @@ export function strata({box,quad,glow}){
    for(const o of [-.72,.72])box(s*2.7+o,G+.16,-90,.22,.12,700,0x5a6478)
    box(s*6,G+.1,-90,1.6,.2,700,0x20222c)
    for(let z=60;z>-262;z-=17){
-     box(s*5.4,G+3,z,.25,6,.25,0x23242e);box(s*5.4,G+6.2,z,.6,.6,.6,0xffdb8b)
-     glow(s*5.4,G+6,z,8,0xffb361,.5)
+     // Tapered cast iron, a skirt of amber glass, then the little flared rain cap.
+     const x=s*4.95
+     const lathe=(lo,hi,foot,head,c,d=c)=>ring(x,z,G+lo,G+hi,foot,head,8,c,d)
+     lathe(.16,.47,.34,.29,0x171723)
+     lathe(.47,1.08,.24,.19,0x0a0c13)
+     lathe(1.08,1.14,.23,.23,0xaa6533)
+     lathe(1.14,5.27,.122,.077,0x100d19,0x272031)
+     lathe(5.27,5.57,.095,.36,0x171726)
+     lathe(5.57,5.63,.39,.39,0xcd773d)
+     lathe(5.63,6.49,.27,.42,0xffd785,0xec9036)
+     lathe(6.49,6.62,.5,.51,0x15131e)
+     lathe(6.62,6.94,.52,.1,0x3a2c2b,0x181524)
+     lathe(6.94,7.25,.1,.018,0x6b5140)
+     for(let j=0;j<8;j++){
+       const a=(j+.5)*Math.PI/4
+       const post=(r,y,t)=>[x+r*Math.cos(a)-t*Math.sin(a),G+y,z+r*Math.sin(a)+t*Math.cos(a)]
+       quad(post(.29,5.6,-.026),post(.29,5.6,.026),post(.44,6.5,.03),post(.44,6.5,-.03),0x120d18)
+     }
+     glow(x,G+6.1,z,7,0xff8933,.43)
    }
    // Shopfronts line the avenue: lit glass under a striped canopy, light thrown across the paving.
    for(let z=60;z>-262;){
@@ -70,10 +87,48 @@ export function strata({box,quad,glow}){
        box(f-s*.14,G+.45,zc,.48,.24,d*.87,0x27232c)
        for(let j=1;j<=3;j++)box(f-s*.23,G+3.7+j*1.13,zc,.9,.13,d*.93,0x211619)
        for(let j=-1;j<=1;j++)box(f-s*.05,G+5.59,zc+j*d*.24,.14,1.24,.61,j===1?0x996143:0x38313a)
-       quad([f,G+.6,zc-d*.4],[f,G+.6,zc+d*.4],[f,G+3.1,zc+d*.4],[f,G+3.1,zc-d*.4],pick([0x854027,0xb86b32,0xde9449,0xc5783b]))
-       quad([s*7,G+3.7,zc-d*.45],[s*7,G+3.7,zc+d*.45],[s*4.4,G+2.8,zc+d*.45],[s*4.4,G+2.8,zc-d*.45],pick(awn))
-       quad([s*4.4,G+.23,zc-d*.4],[s*4.4,G+.23,zc+d*.4],[s*1.2,G+.23,zc+d*.7],[s*1.2,G+.23,zc-d*.7],0x5e3a22)
+       quad([f,G+.6,zc-d*.4],[f,G+.6,zc+d*.4],[f,G+3.1,zc+d*.4],[f,G+3.1,zc-d*.4],pick([0x53311d,0x7a441e,0x9a5927,0x884a1f]),true)
+       const dye=pick(awn),shade=Math.sin(zc*71)*2.3,lip=G+2.92+.12*shade
+       const flap=(t,y,c)=>[s*(5.38+1.62*t),y,zc+d*.45*c]
+       for(let j=0;j<9;j++){
+         const a=j/4.5-1,b=(j+1)/4.5-1
+         const c=j%2&&shade>.1?0x906c52:dye
+         quad(flap(1,G+3.7,a),flap(1,G+3.7,b),flap(0,lip,b),flap(0,lip,a),c)
+         quad(flap(0,lip,a),flap(0,lip,b),flap(0,lip-.13,b),flap(0,lip-.13,a),c)
+         quad(flap(0,lip-.13,a),flap(0,lip-.13,b),flap(0,lip-.225,b-.07),flap(0,lip-.225,a+.07),c)
+       }
+       for(const side of [-1,1]){
+         const end=zc+side*d*.446
+         box(s*6.85,G+1.76,end,.19,3.42,.22,0x14141e)
+         box(s*6.74,G+2.96,end,.14,.19,.30,0xc2813e)
+       }
+       if(shade<-.6)glow(s*6.66,G+1.68,zc,4.2,0xf67122,.18)
      }
+   }
+ }
+ // The overhead wire loops in a loose ink curve between the lamp standards.
+ for(let z=60;z>-168;z-=17){
+   for(const s of [-1,1]){
+     const p=(i,dy)=>[s*2.7,G+5.2-.22*Math.sin(i*Math.PI/8)+dy,z-17*i/8]
+     for(let j=0;j<8;j++)quad(p(j,0),p(j+1,0),p(j+1,.028),p(j,.028),0x090b16)
+     box(s*2.7,G+5.23,z,.21,.13,.17,0x101321)
+   }
+   box(0,G+5.26,z,9.92,.032,.043,0x181320)
+ }
+ // Umbrellas in the lamplight. Offset the ribs and hem on the windy side.
+ for(const [x,z,color] of [[-4.81,-41.2,0x892127],[5.6,-45.4,0x192133],[-5.22,-56,0x282337],[4.5,-70,0x521e27]]){
+   const dark=0x090c18
+   for(const sign of [-1,1])box(x+.095*sign,G+.56,z+sign*.083,.11,.72,.125,dark)
+   ring(x,z,G+.58,G+1.38,.35,.22,9,dark,0x14101d)
+   ring(x,z,G+1.38,G+1.6,.24,.26,9,dark)
+   ring(x,z,G+1.6,G+1.74,.26,.111,9,dark)
+   ring(x,z,G+1.74,G+1.98,.11,.122,8,dark)
+   box(x+.19,G+1.77,z,.024,.97,.024,dark)
+   const rib=(i,r,h)=>[x+.19+r*Math.cos(i*Math.PI/8),G+h+.19*r*Math.cos(i*Math.PI/8),z+r*Math.sin(i*Math.PI/8)]
+   for(let i=0;i<16;i++){
+     const paint=i%2?color:((color&0xfefefe)>>1)
+     quad(rib(i,.023,2.31),rib(i+1,.023,2.31),rib(i+1,.47,2.17),rib(i,.47,2.17),paint)
+     quad(rib(i,.47,2.17),rib(i+1,.47,2.17),rib(i+1,.79,1.95+i%2*.055),rib(i,.79,2.005-i%2*.055),paint)
    }
  }
  // Terraces: street, a row of narrow houses, back yards, another row, street again. Nothing lines up.

@@ -1,3 +1,4 @@
+import {cloudStudy} from './clouds.js'
 import {hotel} from './hotel.js'
 import {glass} from './glass.js'
 import {illumination} from './lighting.js'
@@ -29,12 +30,33 @@ export const noise=`
  float gfbm(vec2 p){
   return .5*gsn(p)+.25*gsn(p*2.03+7.)+.125*gsn(p*4.1+13.)+.0625*gsn(p*8.3+29.);
  }
+ // One broad sweep of the brush shared by the whole city, leaning on the
+ // diagonal, so neighbouring towers group into a few connected masses.
+ float massing(vec3 p){
+  vec2 s=vec2(p.x*.82+p.z*.57+p.y*.3,p.y*.95-p.x*.2);
+  return gfbm(s*.0062+vec2(5.,11.));
+ }
+ float shaftHash(float x){return fract(sin(x*127.1+11.3)*43758.5453);}
+ // Fixed in the world: cool shafts stand up out of the abyss, ember shafts
+ // lean down from the clouds. Few, soft-sided, brushed along their length.
+ vec2 lightShafts(vec3 p){
+  float a=(p.x*.86+p.z*.5+p.y*.1)/150.,ia=floor(a),ha=shaftHash(ia);
+  float wa=.035+.06*shaftHash(ia+9.);
+  float cool=step(.45,ha)*(1.-smoothstep(.35*wa,wa,abs(fract(a)-.5-.3*(ha-.5))));
+  cool*=(.45+.75*gsn(vec2(p.y*.011,ia*7.)))*(1.-smoothstep(-200.,170.,p.y));
+  float b=(p.x*.62-p.z*.35-p.y*.7)/210.,ib=floor(b),hb=shaftHash(ib+17.);
+  float wb=.05+.07*shaftHash(ib+5.);
+  float ember=step(.52,hb)*(1.-smoothstep(.3*wb,wb,abs(fract(b)-.5-.3*(hb-.5))));
+  ember*=(.4+.8*gsn(vec2(p.y*.009+3.,ib*5.)))*smoothstep(-160.,120.,p.y);
+  return vec2(cool,ember);
+ }
 `
 export function sky(uniforms){
  const g=new T.SphereGeometry(3600,32,16)
- const mat=new T.ShaderMaterial({uniforms,side:T.BackSide,depthWrite:false,
+ const mat=new T.ShaderMaterial({uniforms:{...uniforms,clouds:{value:cloudStudy()}},side:T.BackSide,depthWrite:false,
  vertexShader:`varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
  fragmentShader:noise+`
+ uniform sampler2D clouds;
  varying vec3 v;
  void main(){
   vec3 d=normalize(v);
@@ -59,8 +81,8 @@ export function sky(uniforms){
   float t1=smoothstep(.43-soft,.43+soft,e);
   float t2=smoothstep(.52-soft*.6,.52+soft*.6,e+.03*(mid-.47));
   float gr=length(vec2(d.x+.045,(d.y-.1)*1.5));
-  vec3 open=mix(vec3(1.,.4,.11),vec3(.8,.13,.05),smoothstep(0.,.42,gr));
-  open=mix(open,vec3(.4,.035,.04),smoothstep(.3,1.05,gr));
+  vec3 open=mix(vec3(1.,.36,.13),vec3(.8,.1,.065),smoothstep(0.,.42,gr));
+  open=mix(open,vec3(.42,.03,.05),smoothstep(.3,1.05,gr));
   open=mix(open,vec3(.12,.014,.04),smoothstep(.45,1.,d.y));
   vec3 body=mix(vec3(.4,.055,.04),vec3(.15,.018,.04),smoothstep(.05,.75,gr));
   vec3 core=mix(vec3(.16,.022,.035),vec3(.055,.01,.03),smoothstep(0.,.6,gr));
@@ -71,7 +93,16 @@ export function sky(uniforms){
   c+=vec3(.75,.2,.05)*under*(1.-.55*t2)*exp(-1.6*gr)*.55;
   c*=1.+.22*(bristle-.5)*(.4+.6*t1)+.24*(gfbm(q*2.7+5.)-.47);
   c=mix(c,vec3(.41,.56,.61),1.-smoothstep(-.48,.056,d.y));
-  gl_FragColor=vec4(c,1.);
+  // Unroll the brush marks on the vault. Thin iron-oxide red over blue charcoal.
+  float azimuth=atan(d.x,-d.z)*.15915494+.5+clock*.00032;
+  float alt=.82-.88*d.y;
+  vec2 coord=vec2(azimuth,alt);
+  float marks=texture2D(clouds,coord).r-.5;
+  float paste=texture2D(clouds,coord*vec2(2.,.89)+vec2(.14,.06)).r-.5;
+  float veil=smoothstep(-.04,.16,d.y)*(1.-smoothstep(.65,.9,d.y));
+  float stroke=(marks+.37*paste)*veil;
+  c=c*(1.+stroke*.88)+vec3(.23,.069,.061)*stroke;
+  gl_FragColor=vec4(max(c,vec3(.003)),1.);
  }`})
  const m=new T.Mesh(g,mat);m.renderOrder=5; return m
 }
@@ -83,7 +114,7 @@ export function paint(uniforms,boxes,kind){
  varying float glassy;
  #ifdef BOXES
  varying vec3 lp,ext,bn;
- flat varying vec3 org;
+ flat varying vec3 org,mid;
  #endif
  #ifdef PANES
  attribute vec3 paneId;varying vec3 pane;
@@ -95,7 +126,7 @@ export function paint(uniforms,boxes,kind){
    if(normal.y<0.)hue*=.52;
    glassy=step(.99,instanceColor.r);
    ext=.5*vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
-   lp=position*2.*ext; bn=normal; org=instanceMatrix[3].xyz;`:`vec4 pos=modelMatrix*vec4(position,1.); hue=tint; glassy=step(.99,tint.r);`}
+   lp=position*2.*ext; bn=normal; org=instanceMatrix[3].xyz; mid=(modelMatrix*vec4(org,1.)).xyz;`:`vec4 pos=modelMatrix*vec4(position,1.); hue=tint; glassy=step(.99,tint.r);`}
    world=pos.xyz;
    #ifdef PANES
     pane=paneId;
@@ -109,7 +140,7 @@ export function paint(uniforms,boxes,kind){
  uniform float sightline;
  #ifdef BOXES
  varying vec3 lp,ext,bn;
- flat varying vec3 org;
+ flat varying vec3 org,mid;
  #endif
  #ifdef PANES
  varying vec3 pane;
@@ -357,11 +388,17 @@ export function paint(uniforms,boxes,kind){
    #endif
    vec2 ec=vec2(dot(world,vec3(1.,.7,1.3)),dot(world,vec3(-.6,1.1,.4)))*ef;
    float found=smoothstep(.46,.6,.6*n(ec)+.5*n(ec*.11+9.));
-   c+=edgeTint*line*found*top;
-   c*=1.-.5*line*(1.-top)*(1.-found);
+   // Only lit edges are drawn, as a loaded knife stroke; turned edges stay lost in the mass.
+   c+=edgeTint*line*found*top*1.5;
   }
   #endif
-  float layer=1.-exp(-.00076*max(0.,dist-80.));
+  float fd=dist;
+  #ifdef BOXES
+   // Far blocks take one atmospheric value each, so the city stacks into
+   // flat painted planes rather than a smooth camera-centred gradient.
+   fd=mix(dist,distance(mid,cameraPosition),.75*smoothstep(140.,420.,dist));
+  #endif
+  float layer=1.-exp(-.00076*max(0.,fd-80.));
   float mist=wash(vec2(wall.x*.012+clock*.015,world.y*.045+world.z*.003));
   float depth=-world.y+65.*(mist-.5);
   float low=smoothstep(0.,405.,depth);
@@ -382,16 +419,38 @@ export function paint(uniforms,boxes,kind){
   fog=mix(fog,vec3(.17,.31,.39),opening);
   // On descent the nearby air clears before street lamps emerge.
   layer*=mix(1.,smoothstep(6.,150.,dist),smoothstep(45.,200.,-cameraPosition.y));
+  // The shafts live in the air: luminous cool from the abyss, ember from the clouds.
+  vec2 sh=lightShafts(world)*smoothstep(60.,260.,dist);
+  fog=mix(fog,vec3(.42,.76,.82),sh.x*.6*(1.-high));
+  layer+=(1.-layer)*sh.x*.32*(1.-high);
+  fog=mix(fog,vec3(.86,.24,.11),sh.y*.4*high);
+  layer+=(1.-layer)*sh.y*.18*high;
   float street=smoothstep(210.,304.,-cameraPosition.y);
   if(street>0.){
     vec3 above=c;
     float wetLight=wash(world.xz*vec2(3.3,.76));
-    float lampDist=length(vec2(abs(world.x)-5.4,mod(world.z-60.+8.5,17.)-8.5));
-    c+=vec3(.83,.36,.12)*exp(-lampDist*.4-abs(world.y+319.)*.15)*(.34+wetLight);
+    float lampDist=length(vec2(abs(world.x)-4.95,mod(world.z-60.+8.5,17.)-8.5));
+    c+=vec3(.55,.205,.067)*exp(-lampDist*.54-abs(world.y+319.)*.71)*(.34+wetLight);
     c+=vec3(.044,.095,.112)*wetLight;
     if(world.y<-324.68){
-      float stripe=exp(-1.35*abs(abs(world.x)-4.7));
-      c+=vec3(.19,.11,.045)*stripe*wetLight*2.+vec3(.04,.07,.1)*wetLight;
+      // Paint the lamp's virtual image below the tracks. Puddles pull it into
+      // long ribbons and break it sideways into short flakes of coloured light.
+      vec2 road=world.xz;
+      float dye=gsn(road*vec2(1.2,5.1));
+      float scratch=n(road*vec2(7.,16.));
+      float height=max(.4,cameraPosition.y-world.y);
+      vec2 virtualLamp=road+(road-cameraPosition.xz)*(6./height);
+      float across=abs(virtualLamp.x)-4.95+(dye-.5)*.87;
+      float along=mod(virtualLamp.y-60.+8.5,17.)-8.5;
+      float nick=smoothstep(.29,.76,dye*.68+scratch*.32);
+      float streak=exp(-abs(across)*1.72-abs(along)*.32);
+      float flash=exp(-abs(across)*3.1-abs(along)*.5);
+      float cool=exp(-abs(road.x+.28)*.78)*smoothstep(.2,.74,wetLight);
+      c=mix(c*.52,c,.48*wetLight);
+      c+=vec3(.78,.26,.064)*streak*(.25+1.6*nick)+vec3(.96,.86,.52)*flash*nick;
+      c+=vec3(.12,.32,.47)*cool*(.35+dye);
+      float stripe=exp(-2.2*abs(abs(world.x)-4.85));
+      c+=vec3(.32,.091,.029)*stripe*wetLight+vec3(.03,.045,.08)*wetLight;
     }
     c=mix(above,c,street);
     fog=mix(fog,mix(vec3(.13,.24,.32),vec3(.31,.46,.51),smoothstep(25.,180.,dist)),street);

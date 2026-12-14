@@ -53,17 +53,29 @@ vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist){
  float dark=1.-smoothstep(.19,.58,max(old.r,max(old.b,old.g)));
  float wet=smoothstep(.17,.78,n(p.xz*.26+vec2(.03,p.y*.033)));
  float rim=pow(1.-max(0.,dot(N,V)),3.);
- float gleam=pow(max(0.,dot(normalize(V+moon),N)),12.);
- // The higher ledges see the sky. Lower shafts pick up reflected blue light.
+ // Moonlight is laid in shaped pools: one sweep across the city decides which
+ // masses it finds, so neighbouring blocks share a light or share a shadow.
+ float pool=smoothstep(.36,.58,massing(p)+.1*(wet-.5));
+ float key=light*face*(.3+.7*pool);
+ float high=smoothstep(32.,177.,p.y),abyss=1.-smoothstep(-260.,110.,p.y);
+ vec2 sh=lightShafts(p)*smoothstep(25.,110.,dist);
+ // Shadow is ink, not grey: values gather toward one deep indigo body.
+ float v=dot(c,vec3(.3,.5,.2));
+ vec3 ink=mix(c,v*vec3(.66,.82,1.2),.45)*vec3(.5,.58,.8);
+ ink=mix(ink,vec3(.013,.017,.036),.3*(1.-pool));
+ vec3 surface=mix(ink,c*vec3(1.22,1.34,1.46),key);
  vec3 cool=vec3(.38,.74,.93);
- float edge=light*(face*(.45+.95*wet)+rim*.7+gleam*(.28+wet));
- // Moonlit planes are designed shapes: a pale slate wash against ink shadow.
- vec3 surface=c*mix(vec3(.46,.56,.74),vec3(1.22,1.36,1.48),light*face);
- surface+=vec3(.03,.048,.066)*light*face*(.55+.8*wet);
- surface+=cool*(.102*edge+.028*max(0.,-N.y));
- surface+=vec3(.32,.075,.029)*(.19+.81*wet)*smoothstep(32.,177.,p.y)*(.48+.52*N.x);
+ float edge=light*face*((.4+.9*wet)*(.5+.5*pool)+.3*rim);
+ surface+=vec3(.03,.048,.066)*key*(.55+.8*wet);
+ surface+=cool*(.1*edge+.026*max(0.,-N.y));
+ // The abyss breathes up the walls; its shafts carry luminous cool much higher.
+ surface+=vec3(.04,.11,.14)*(abyss*(.2+.6*max(0.,-N.y))+sh.x*(.55+.45*wet))*(1.-.5*key);
+ // Ember from the sky: on the crowns where the sweep allows, lower inside its shafts.
+ float em=max(high*(.25+.75*pool),sh.y*smoothstep(-140.,40.,p.y));
+ surface+=vec3(.32,.072,.03)*(.19+.81*wet)*em*max(0.,.48+.52*N.x);
  vec3 lit=mix(c,surface,dark);
- edgeTint=cool*(.03+.08*light)+vec3(.09,.021,.009)*smoothstep(32.,177.,p.y);
+ // Knife edges take the colour of whatever light finds them.
+ edgeTint=mix(vec3(.045,.15,.19),vec3(.3,.08,.03),max(high,sh.y))*(.3+.7*light)*(.45+.55*pool)+cool*.12*sh.x;
  #ifdef RAIL
    vec3 r=p-vec3(0.,-44.,-127.);
    vec2 track=mat2(.932327,-.361615,.361615,.932327)*r.xz;
@@ -78,9 +90,9 @@ vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist){
    vec3 lamp=vec3(sign(p.x)*2.32,p.x<0.?.17:1.16,-3.38);
    vec3 ray=lamp-p;
    float attn=1./(.15+dot(ray,ray));
-   float key=max(0.,dot(N,normalize(ray)));
+   float lampKey=max(0.,dot(N,normalize(ray)));
    // Lamplight is laid on in strokes and turns ember red where it gives out into shadow.
-   float glowI=attn*(.08+.3*key)*brushK;
+   float glowI=attn*(.08+.3*lampKey)*brushK;
    vec3 warm=mix(vec3(.82,.17,.045),vec3(1.,.47,.13),smoothstep(.04,.4,glowI));
    lit+=warm*min(.6,glowI)*(.4+.6*wet)*dark;
    edgeTint=edgeTint*.5+vec3(1.,.5,.16)*min(.55,attn*.5);

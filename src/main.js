@@ -136,7 +136,7 @@ function visit(place){
    yaw=0
  }else if(place!==3){
    yaw=0
-   pitch=({1:-.1,2:-.925,4:-.265})[place]
+   pitch=({1:-.028,2:-.925,4:-.265})[place]
  }
  camera.rotation.set(pitch,bearing+yaw,0,'YXZ')
  help.textContent=$('places').querySelector('option[value="'+place+'"]').textContent
@@ -236,7 +236,7 @@ function tick(ms){
    camera.rotation.y+=(bearing+yaw-camera.rotation.y)*blend
    camera.zoom+=(zoom-camera.zoom)*blend
    if(overlooks[floorView])camera.position.fromArray(overlooks[floorView])
-   else if(floorView===1)camera.position.set(-1.6,-320,-33)
+   else if(floorView===1)camera.position.set(-1.35,-322.46,-33)
    else if(floorView===4)camera.position.set(0,157,15)
    else camera.position.set(0,0,-4.36*T.MathUtils.smoothstep(-camera.rotation.x,.05,.53))
    // A longer lens as the gaze tips up or down keeps verticals from splaying at the frame edge.

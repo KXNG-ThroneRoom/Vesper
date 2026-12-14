@@ -23,8 +23,19 @@ vec3 windowLight(vec3 paintColor,vec3 pane,vec3 p,vec3 N){
  float lamp=exp(-5.*length((interior-vec2(.2+.53*lit,.41))*vec2(1.25,1.)));
  float floorLine=.1+.19*desk;
  float furniture=(1.-smoothstep(floorLine,floorLine+dp.y,interior.y))*step(.35,desk);
- vec3 room=paintColor*(1.43-.56*curtain-.52*blind-.6*furniture)*(.76+.31*q.y);
- room+=vec3(1.,.61,.24)*lamp*.66;
+ // No two rooms keep the same hours: neighbourhoods of the facade burn together,
+ // from low ember to hot cream, with the odd room in a cold lamp.
+ float tier=fract(key*7.31),warmth=fract(key*3.77);
+ float block=gsn(p.xz*.035+p.y*.06);
+ float glow=mix(.42,1.22,smoothstep(.15,.85,.55*tier+.65*block-.1));
+ vec3 windowTint=mix(vec3(1.12,.84,.6),vec3(1.,1.,1.03),warmth);
+ windowTint=mix(windowTint,vec3(1.18,.56,.4),step(.86,warmth)*step(tier,.6));
+ windowTint=mix(windowTint,vec3(.8,.98,1.1),step(.965,tier));
+ paintColor*=windowTint*glow;
+ vec3 room=paintColor*(1.43-.56*curtain-.52*blind-.6*furniture)*(.68+.42*q.y);
+ // the glass itself is laid in with a dragged brush, not a flat fill
+ room*=.88+.24*n(vec2(q.x*7.+key*61.,q.y*1.3+key*17.));
+ room+=vec3(1.,.61,.24)*windowTint*lamp*.66*glow;
  // Someone is home: now and then a figure stands at the glass, head and shoulders against the lamp.
  vec2 fp=vec2(interior.x-(.32+.36*fract(key*13.7)),interior.y);
  float head=length((fp-vec2(0.,.5))/vec2(.115,.07));
