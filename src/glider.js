@@ -43,7 +43,7 @@ vec3 paint(vec3 base, vec3 N, vec3 V, float n, float gloss, float r0, float gold
          + vec3(.90, .78, .50) * fr * fr * fr * .35;          // antique gold
   c = mix(c, g, gold);
   c *= .86 + .28 * n;                                         // brush grain
-  return c + (hash(gl_FragCoord.xy) - .5) / 255.;
+  return c;
 }
 `;
 

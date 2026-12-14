@@ -1,3 +1,4 @@
+import {pigmentGLSL} from './pigment.js'
 import {cloudStudy} from './clouds.js'
 import {hotel} from './hotel.js'
 import {glass} from './glass.js'
@@ -110,7 +111,8 @@ export function sky(uniforms){
 export function paint(uniforms,boxes,kind){
  return new T.ShaderMaterial({uniforms,defines:{[kind]:1,...(boxes?{BOXES:1}:{}),...(!boxes&&kind==="BUILDING"?{PANES:1}:{})},side:boxes?T.FrontSide:T.DoubleSide,
  vertexShader:`
- varying vec3 world,hue;
+ varying vec3 world,hue,assetP;
+ flat varying vec3 assetN,worldN;
  varying float glassy;
  #ifdef BOXES
  varying vec3 lp,ext,bn;
@@ -121,20 +123,26 @@ export function paint(uniforms,boxes,kind){
  #endif
  ${boxes?'':'attribute vec3 tint;'}
  void main(){
-   ${boxes?`vec4 pos=modelMatrix*instanceMatrix*vec4(position,1.);
+   ${boxes?`assetP=(instanceMatrix*vec4(position,1.)).xyz;
    hue=instanceColor*(1.-abs(normal.x)*.33+normal.y*.25);
    if(normal.y<0.)hue*=.52;
    glassy=step(.99,instanceColor.r);
    ext=.5*vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
-   lp=position*2.*ext; bn=normal; org=instanceMatrix[3].xyz; mid=(modelMatrix*vec4(org,1.)).xyz;`:`vec4 pos=modelMatrix*vec4(position,1.); hue=tint; glassy=step(.99,tint.r);`}
+   lp=position*2.*ext; bn=normal; org=instanceMatrix[3].xyz; mid=(modelMatrix*vec4(org,1.)).xyz;`:`assetP=position; hue=tint; glassy=step(.99,tint.r);`}
+   // Boxes bake dimensions into instanceMatrix. Stop before modelMatrix
+   // so the paint moves with the whole assembly, including moving trains.
+   assetN=normal;
+   worldN=mat3(modelMatrix)*normal;
+   vec4 pos=modelMatrix*vec4(assetP,1.);
    world=pos.xyz;
    #ifdef PANES
     pane=paneId;
    #endif
    gl_Position=projectionMatrix*viewMatrix*pos;
  }`,
- fragmentShader:noise+illumination+stone+glass+hotel+`
- varying vec3 world,hue;
+ fragmentShader:noise+illumination+stone+glass+hotel+pigmentGLSL+`
+ varying vec3 world,hue,assetP;
+ flat varying vec3 assetN,worldN;
  varying float glassy;
  uniform vec3 hotelOrigin;
  uniform float sightline;
@@ -290,7 +298,7 @@ export function paint(uniforms,boxes,kind){
   float dist=distance(world,cameraPosition);
   vec2 wall=vec2(world.x+world.z*.83,world.y);
   
-  vec3 N=normalize(cross(dFdx(world),dFdy(world)));
+  vec3 N=normalize(worldN)*(gl_FrontFacing?1.:-1.);
   vec3 tone=hue;
   #ifdef PANES
    // Floodlit recesses are bare stone underneath; their tint is the lamp's colour.
@@ -304,7 +312,7 @@ export function paint(uniforms,boxes,kind){
     vec3 baseColor=mix(tone,tone*.19+vec3(.008,.019,.024),smoothstep(.8,.99,N.y));
     c=material(baseColor,world,N,dist);
   #else
-    vec3 raw=c,gp=world,gN=N;
+    vec3 raw=c;
     float gu=.025;
     float bright=smoothstep(.19,.58,max(tone.r,max(tone.g,tone.b)));
     float keep=glassy;
@@ -312,14 +320,10 @@ export function paint(uniforms,boxes,kind){
      gu=.4;
     #endif
     #ifdef ENGINE
-     // The train carries its own paint: strokes ride with the carriages.
-     mat2 rot=mat2(.932327,-.361615,.361615,.932327);
-     vec3 er=world-vec3(0.,-44.,-127.);
-     vec2 et=rot*er.xz,en=rot*N.xz;
-     gp=vec3(et.x-nose,er.y,et.y);gN=vec3(en.x,N.y,en.y);gu=.3;
+     gu=.3;
      keep=smoothstep(.6,.85,max(tone.r,max(tone.g,tone.b)));
     #endif
-    c=gouache(c,gp,gN,gu);
+    c=gouache(c,assetP,assetN,gu);
     #ifdef TERRACE
      // Brass and inlay only exist where the lantern finds them; below, shadow takes the drawing.
      vec3 lampP=vec3(sign(world.x)*2.32,world.x<0.?.17:1.16,-3.38);
@@ -346,7 +350,7 @@ export function paint(uniforms,boxes,kind){
   #ifdef PANES
    float relief=clamp(dot(c,vec3(.34))/.04,.35,2.3);
   #endif
-  c=lightScene(c,tone,world,N,dist);
+  c=lightScene(c,tone,world,N,dist,assetP);
   #ifdef PANES
    if(pane.z>.5)c=windowLight(hue,pane,world,N);
    if(washK>.5){
@@ -386,7 +390,7 @@ export function paint(uniforms,boxes,kind){
      float ef=1.1;
     #endif
    #endif
-   vec2 ec=vec2(dot(world,vec3(1.,.7,1.3)),dot(world,vec3(-.6,1.1,.4)))*ef;
+   vec2 ec=vec2(dot(assetP,vec3(1.,.7,1.3)),dot(assetP,vec3(-.6,1.1,.4)))*ef;
    float found=smoothstep(.46,.6,.6*n(ec)+.5*n(ec*.11+9.));
    // Only lit edges are drawn, as a loaded knife stroke; turned edges stay lost in the mass.
    c+=edgeTint*line*found*top*1.5;
@@ -410,7 +414,7 @@ export function paint(uniforms,boxes,kind){
   float vapor=smoothstep(.37,.8,mist)*smoothstep(25.,190.,depth);
   float shelf=smoothstep(125.,520.,dist)*exp(-.00046*(depth-45.)*(depth-45.));
   vec3 vapourColor=vec3(.19,.39,.52);
-  c=mix(c,vapourColor,shelf*(.18+.32*mist));
+
   layer+=(1.-layer)*vapor*.42;
   // Looking into the lowest street with the long lens reveals the
   // pockets between drifting banks, keeping the wider canyon luminous.
@@ -456,6 +460,18 @@ export function paint(uniforms,boxes,kind){
     fog=mix(fog,mix(vec3(.13,.24,.32),vec3(.31,.46,.51),smoothstep(25.,180.,dist)),street);
     layer=mix(layer,1.-exp(-.013*max(dist-11.,0.)),street);
   }
+  // Bind even the light reflected by the wet street to the painted stone.
+  #if defined(ENGINE)
+   const float paintScale=.12;
+  #elif defined(TERRACE)
+   const float paintScale=.025;
+  #elif defined(RAIL)
+   const float paintScale=.45;
+  #else
+   const float paintScale=1.;
+  #endif
+  c=layPigment(c,assetP,assetN,paintScale);
+  c=mix(c,vapourColor,shelf*(.18+.32*mist)*(1.-street));
   c=mix(c,fog,layer);
   gl_FragColor=vec4(c,1.);
  }`})

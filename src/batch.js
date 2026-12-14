@@ -34,6 +34,8 @@ export function assemble(draw,uniforms,kind="BUILDING"){
   if(vertices.length){
     const g=new T.BufferGeometry()
     g.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+    // The triangles are unindexed, so each retains its own flat normal.
+    g.computeVertexNormals()
     if(panes.length)g.setAttribute('paneId',new T.Float32BufferAttribute(panes,3))
     g.setAttribute('tint',new T.Float32BufferAttribute(colors,3))
     group.add(new T.Mesh(g,paint(uniforms,false,kind)))

@@ -13,6 +13,7 @@ import {weather} from './weather.js'
 import * as T from 'three'
 import {assemble} from './batch.js'
 import {sky,brush} from './paint.js'
+import {makePigment} from './pigment.js'
 import {lens} from './lens.js'
 import {skyline,gallery} from './city.js'
 import {landmark} from './landmark.js'
@@ -24,14 +25,14 @@ const $=id=>document.getElementById(id),canvas=$('view')
 function error(text){$('problem').hidden=false;$('problem').textContent=text}
 const expressSpeed=32 // metres per second
 const routeLength=800
-const u={hotelOrigin:{value:new T.Vector3(-85,0,-280)},shadowMatrix:{value:new T.Matrix4()},shadowMapStatic:{value:null},texel:{value:0},
+const u={pigment:{value:makePigment()},hotelOrigin:{value:new T.Vector3(-85,0,-280)},shadowMatrix:{value:new T.Matrix4()},shadowMapStatic:{value:null},texel:{value:0},
  moon:{value:new T.Vector3(-.75,1,.42).normalize()},sightline:{value:0},nose:{value:39},clock:{value:0},paper:{value:brush()}}
 let renderer
 try{renderer=new T.WebGLRenderer({canvas,powerPreference:'high-performance'})}
 catch(e){error('This view needs WebGL 2. Try opening Vesper.html in Chrome or Safari with hardware acceleration enabled.');throw e}
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(59,1,.24,4600)
 camera.rotation.order='YXZ'
-const film=lens(renderer,u)
+const film=lens(renderer)
 const heavens=sky(u);scene.add(heavens)
 function add(draw,x=0,y=0,z=0,angle=0){
  const g=assemble(draw,u,draw===terrace?"TERRACE":draw===viaduct?"RAIL":"BUILDING")

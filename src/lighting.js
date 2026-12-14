@@ -46,12 +46,12 @@ float exposed(vec3 p,vec3 N){
  float bottom=mix(step(d,texture2D(shadowMapStatic,b+a.yx).x),step(d,texture2D(shadowMapStatic,b+a.xx).x),f.x);
  return mix(mix(top,bottom,f.y),.35,smoothstep(.44,.5,edge));
 }
-vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist){
+vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist, vec3 surfaceP){
  vec3 V=normalize(cameraPosition-p);
  float light=exposed(p,N);
  float face=max(0.,dot(moon,N));
  float dark=1.-smoothstep(.19,.58,max(old.r,max(old.b,old.g)));
- float wet=smoothstep(.17,.78,n(p.xz*.26+vec2(.03,p.y*.033)));
+ float wet=smoothstep(.17,.78,n(surfaceP.xz*.26+vec2(.03,surfaceP.y*.033)));
  float rim=pow(1.-max(0.,dot(N,V)),3.);
  // Moonlight is laid in shaped pools: one sweep across the city decides which
  // masses it finds, so neighbouring blocks share a light or share a shadow.
