@@ -1,5 +1,6 @@
 import {rail} from './district.js'
 import {prepareSamples} from './samples.js'
+import {WICK, MARKET_PATH} from './spine.js'
 // score.js — "2 A.M., Rain on the Balcony"
 // Original late-night jazz ballad in C minor for felt piano, upright bass and brushes.
 // Fully synthesized with the Web Audio API. No assets, no libraries.
@@ -12,25 +13,31 @@ export function createScore() {
   if (ctx.state === 'running') ctx.suspend().catch(() => {});
   // Resume inside the click for Safari. Build the graph only once and honour a
   // mute, a second click or a tab switch while the worker is still rendering.
-  let graph, pending, requested = false;
+  let graph, pending, requested = false, blimp = null;
   return {
     async play() {
       requested = true;
       const unlocked = ctx.resume();
       pending ??= prepareSamples(ctx, rail).then(samples => {
         graph = connectScore(ctx, samples);
+        if (blimp) graph.setBlimp(blimp);
         if (!requested) graph.pause();
       });
       await Promise.all([unlocked, pending]);
       if (requested) return graph.play();
     },
     pause() { requested = false; graph?.pause(); },
-    listen(position) { graph?.listen(position); }
+    listen(position) { graph?.listen(position); },
+    // Optional: a getter returning the blimp's world position ([x,y,z] or {x,y,z}).
+    setBlimp(fn) { blimp = typeof fn === 'function' ? fn : null; graph?.setBlimp(blimp); },
+    // Musical beat as heard (4 per bar, rubato and ritardando included); null when the music is off.
+    beat() { return requested && graph ? graph.beat() : null; }
   };
 }
 
 function connectScore(ctx, samples) {
-  const {rainBuf, windBuf, crackleBuf, thumpBuf, tapBuf, brushBuf, irBuf, cityIR, trainBuf, steamBuf, marketBuf, chasmBuf, airBuf} = samples;
+  const {rainBuf, windBuf, crackleBuf, thumpBuf, tapBuf, brushBuf, irBuf, cityIR, trainBuf, steamBuf, marketBuf, chasmBuf, airBuf,
+    dripBuf, creakBuf, fireBuf, tickBuf} = samples;
   const rnd = Math.random;
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
   const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -108,6 +115,10 @@ function connectScore(ctx, samples) {
   const pianoSend = ctx.createGain(); pianoSend.gain.value = 0.38;
   pianoBus.connect(body); body.connect(felt); felt.connect(musicBus);
   felt.connect(pianoSend); pianoSend.connect(revSend);
+  // The band's sections, so altitude can thin the arrangement down to the tune alone.
+  const compBus = ctx.createGain(), melBus = ctx.createGain(), hornBus = ctx.createGain();
+  compBus.connect(pianoBus); melBus.connect(pianoBus);
+  hornBus.connect(musicBus); hornBus.connect(revSend);
 
   const bassBus = ctx.createGain();
   const bassSend = ctx.createGain(); bassSend.gain.value = 0.07;
@@ -163,7 +174,7 @@ function connectScore(ctx, samples) {
   const CAR = 24, CARS = 8, TRAIN_V = rail.speed, TAIL = 216, SOUND = 343;
   // ---------------------------------------------------------- district graph
   // Built once. listen() only moves parameters; it never creates nodes.
-  const envBus = ctx.createGain(); envBus.connect(master);
+  const envBus = ctx.createGain(); // -> envWarm -> envTone -> master (below)
   const cityIn = ctx.createGain();
   const cityVerb = ctx.createConvolver(); cityVerb.buffer = cityIR;
   const cityOut = ctx.createGain(); cityOut.gain.value = 0.8;
@@ -229,8 +240,176 @@ function connectScore(ctx, samples) {
   const airGain = ctx.createGain(); airGain.gain.value = 0;
   airGust.connect(airBp); airBp.connect(airGain); airGain.connect(envBus);
 
+  // ================================================= the vertical arc (2026-12-15)
+  // Floor (y -325): close, warm, muffled, human. The record sinks behind walls and the
+  // same station leaks from radios in the lodgings; drips, steam, a stall murmur.
+  // Mid city: the full band. Above the towers (300-800 m): sparse, cold and wide;
+  // the rain falls away below, wind and a held high G, distant bells, and the band
+  // thins section by section until the tune walks on alone.
+  const envWarm = biquad('peaking', 260, 0.7); envWarm.gain.value = 0;
+  const envTone = biquad('lowpass', 16000, 0.5);
+  envBus.connect(envWarm); envWarm.connect(envTone); envTone.connect(master);
+
+  // Radios: the station itself, band-limited and a little overdriven.
+  const radioIn = biquad('highpass', 420, 0.7), radioLp = biquad('lowpass', 2900, 0.9);
+  const radioMid = biquad('peaking', 1300, 1.1); radioMid.gain.value = 6;
+  const radioPre = ctx.createGain(); radioPre.gain.value = 1.4;
+  const radioDrive = ctx.createWaveShaper();
+  {
+    const n = 512, c = new Float32Array(n), k = 2.2;
+    for (let i = 0; i < n; i++) c[i] = Math.tanh(k * ((i / (n - 1)) * 2 - 1)) / Math.tanh(k);
+    radioDrive.curve = c;
+  }
+  const radio = ctx.createGain();
+  musicBus.connect(radioIn); radioIn.connect(radioLp); radioLp.connect(radioMid);
+  radioMid.connect(radioPre); radioPre.connect(radioDrive); radioDrive.connect(radio);
+  // Two windows somewhere along the floor streets, a beat apart, through brick.
+  const floorRadio = ctx.createGain(); floorRadio.gain.value = 0;
+  for (const [d, p, f] of [[0.071, -0.62, 1500], [0.123, 0.55, 2100]]) {
+    const dl = ctx.createDelay(0.2); dl.delayTime.value = d;
+    const lp = biquad('lowpass', f, 0.6), pn = ctx.createStereoPanner(); pn.pan.value = p;
+    radio.connect(dl); dl.connect(lp); lp.connect(pn); pn.connect(floorRadio);
+  }
+  floorRadio.connect(envBus);
+
+  // Floor beds that belong to the whole street level, not to one spot.
+  const dripSrc = loopSrc(dripBuf);
+  const dripAmb = ctx.createGain(); dripAmb.gain.value = 0;
+  const dripWet = ctx.createGain(); dripWet.gain.value = 0.4;
+  dripSrc.connect(dripAmb); dripAmb.connect(envBus); dripAmb.connect(dripWet); dripWet.connect(cityIn);
+  const yardChatSrc = loopSrc(marketBuf); yardChatSrc.playbackRate.value = 0.92;
+  const floorChatLp = biquad('lowpass', 900, 0.5);
+  const floorChat = ctx.createGain(); floorChat.gain.value = 0;
+  yardChatSrc.connect(floorChatLp); floorChatLp.connect(floorChat); floorChat.connect(envBus);
+
+  // Wick Yard: stall talk, a radio on a trestle, the trough, steam from the arcade grate.
+  const yardChatS = spatial(yardChatSrc, 12, 1, 2400);
+  const yardRadioS = spatial(radio, 8, 1, 3200);
+  const troughSrc = loopSrc(dripBuf); troughSrc.playbackRate.value = 0.81;
+  const troughS = spatial(troughSrc, 5, 1, 7000);
+  const ventHp = biquad('highpass', 1500, 0.6);
+  airSrc.connect(ventHp);
+  const ventS = spatial(breathe(ventHp, 0.11, 0.45), 6, 1, 9000);
+
+  // Lamplighters' Bridge: gas mantles hissing at each lamp, and the planks easing.
+  const hissHp = biquad('highpass', 3200, 0.5);
+  airSrc.connect(hissHp);
+  const hissS = spatial(hissHp, 4, 1, 12000);
+  const creakSrc = loopSrc(creakBuf);
+  const creakS = spatial(creakSrc, 8, 1, 5000);
+
+  // Tallow Roof: the stove, the tables, and a gramophone playing the same station.
+  const fireSrc = loopSrc(fireBuf);
+  const fireS = spatial(fireSrc, 5, 1, 9000);
+  const roofChatSrc = loopSrc(marketBuf); roofChatSrc.playbackRate.value = 1.09;
+  const roofChatS = spatial(roofChatSrc, 10, 1, 2800);
+  const gramS = spatial(radio, 6, 1, 3400);
+
+  // Loggia of Hours: the brass clock ticks, and chimes the tune's first three notes.
+  const tickSrc = loopSrc(tickBuf);
+  const tickS = spatial(tickSrc, 5, 1, 9000);
+  const clockIn = ctx.createGain();
+  const chimeS = spatial(clockIn, 10, 1, 7000);
+
+  // Moon Belvedere: wind singing across the column ring, Bb and Eb.
+  const singSrc = loopSrc(airBuf); singSrc.playbackRate.value = 1.13;
+  const sing = ctx.createGain();
+  for (const [f, r, d] of [[932.3, 0.061, 0.6], [1244.5, 0.043, 0.7]]) {
+    const bp = biquad('bandpass', f, 18);
+    singSrc.connect(bp); breathe(bp, r, d).connect(sing);
+  }
+  const singS = spatial(sing, 14, 1, 6000);
+
+  // Above the towers: a cold whistle in the wind.
+  const galeSrc = loopSrc(airBuf); galeSrc.playbackRate.value = 0.71;
+  const galeBp = biquad('bandpass', 760, 4);
+  lfo(0.031, 260, galeBp.frequency);
+  const galeGain = ctx.createGain(); galeGain.gain.value = 0;
+  const galePan = ctx.createStereoPanner();
+  lfo(0.017, 0.6, galePan.pan);
+  galeSrc.connect(galeBp); galeBp.connect(galeGain); galeGain.connect(galePan); galePan.connect(envBus);
+
+  // A held high G (in every chord of the tune), two voices a slow beat apart.
+  const noteLp = biquad('lowpass', 2400, 0.5);
+  for (const [f, p, a] of [[mtof(79) * 0.9997, -0.55, 0.5], [mtof(79) * 1.0004, 0.55, 0.5], [mtof(91), 0.1, 0.06]]) {
+    const o = ctx.createOscillator(), g = ctx.createGain(), pn = ctx.createStereoPanner();
+    o.frequency.value = f; g.gain.value = a; pn.pan.value = p;
+    o.connect(g); g.connect(pn); pn.connect(noteLp); o.start();
+  }
+  const noteGain = ctx.createGain(); noteGain.gain.value = 0;
+  const noteWet = ctx.createGain(); noteWet.gain.value = 0.5;
+  breathe(noteLp, 0.047, 0.35).connect(noteGain);
+  noteGain.connect(envBus); noteGain.connect(noteWet); noteWet.connect(cityIn);
+
+  // Distant bells, far across the roofs; always rung, heard only up high.
+  const bellBus = ctx.createGain();
+  const bellLp = biquad('lowpass', 1900, 0.5);
+  const bellGain = ctx.createGain(); bellGain.gain.value = 0;
+  const bellWet = ctx.createGain(); bellWet.gain.value = 0.9;
+  bellBus.connect(bellLp); bellLp.connect(bellGain); bellGain.connect(envBus);
+  bellGain.connect(bellWet); bellWet.connect(cityIn);
+
+  // Sirens somewhere far off across the city: mostly canyon reverb, a little dry.
+  // Clearer up high, smothered in the depths. Original wail, a few every few minutes.
+  const sirenWave = ctx.createPeriodicWave(new Float32Array(7), Float32Array.from([0, 1, 0.42, 0.3, 0.14, 0.09, 0.04]));
+  const sirenBus = ctx.createGain();
+  const sirenLp = biquad('lowpass', 1600, 0.5);
+  const sirenGain = ctx.createGain(); sirenGain.gain.value = 0;
+  const sirenDry = ctx.createGain(); sirenDry.gain.value = 0.35;
+  sirenBus.connect(sirenLp); sirenLp.connect(sirenGain); sirenGain.connect(sirenDry); sirenDry.connect(envBus);
+  sirenGain.connect(cityIn);
+  function siren(t, dest, len, pan) {
+    const o = ctx.createOscillator(), sweep = ctx.createOscillator(), depth = ctx.createGain();
+    const amp = ctx.createGain(), pn = ctx.createStereoPanner();
+    const lo = 540 + rnd() * 90, hi = lo * (1.55 + rnd() * 0.12);
+    o.setPeriodicWave(sirenWave);
+    o.frequency.value = (lo + hi) / 2;
+    sweep.frequency.value = 1 / (3.4 + rnd() * 1.4); depth.gain.value = (hi - lo) / 2;
+    sweep.connect(depth); depth.connect(o.frequency);
+    o.detune.setValueAtTime(12, t); o.detune.linearRampToValueAtTime(-22, t + len); // passing by, far off
+    amp.gain.setValueAtTime(0, t);
+    amp.gain.linearRampToValueAtTime(0.7, t + len * 0.4);
+    amp.gain.linearRampToValueAtTime(0.55, t + len * 0.65);
+    amp.gain.linearRampToValueAtTime(0, t + len);
+    pn.pan.setValueAtTime(pan, t); pn.pan.linearRampToValueAtTime(clamp(pan + (rnd() - 0.5) * 0.6, -0.9, 0.9), t + len);
+    o.connect(amp); amp.connect(pn); pn.connect(dest);
+    o.start(t); sweep.start(t); o.stop(t + len + 0.05); sweep.stop(t + len + 0.05);
+    o.onended = () => pn.disconnect();
+  }
+  let sirenAt = -1;
+
+  // The blimp (optional): a slow two-engine drone with propeller throb, placed where
+  // the getter says, and now and then a siren passing beneath it. Built on first use.
+  let blimpFn = null, blimpS = null, blimpSirenIn = null, blimpSirenS = null;
+  function setBlimp(fn) {
+    blimpFn = typeof fn === 'function' ? fn : null;
+    if (!blimpFn || blimpS) return;
+    const hum = ctx.createGain();
+    for (const [f, a] of [[mtof(31) * 0.998, 0.5], [mtof(31) * 1.004, 0.5], [mtof(43), 0.18]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.setPeriodicWave(wBass); o.frequency.value = f; g.gain.value = a;
+      o.connect(g); g.connect(hum); o.start();
+    }
+    const throb = breathe(hum, 5.6, 0.4);
+    const lp = biquad('lowpass', 340, 0.6); throb.connect(lp);
+    blimpS = spatial(lp, 45, 1, 800);
+    blimpSirenIn = ctx.createGain();
+    blimpSirenS = spatial(blimpSirenIn, 50, 1, 2600);
+  }
+
+  // Wide, slow echoes of the tune: two delay lines thrown far left and right.
+  const wideSend = ctx.createGain(); wideSend.gain.value = 0;
+  const wideTone = biquad('lowpass', 2400, 0.5);
+  melBus.connect(wideSend); wideSend.connect(wideTone);
+  for (const [d, p] of [[0.43, -0.85], [0.61, 0.85]]) {
+    const dl = ctx.createDelay(1), fb = ctx.createGain(), pn = ctx.createStereoPanner();
+    dl.delayTime.value = d; fb.gain.value = 0.38; pn.pan.value = p;
+    wideTone.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(pn); pn.connect(musicBus);
+  }
+
   const trainStart = ctx.currentTime;
-  for (const s of [trainSrc, steamSrc, marketSrc, chasmSrc, airSrc]) s.start(trainStart);
+  for (const s of [trainSrc, steamSrc, marketSrc, chasmSrc, airSrc, dripSrc, yardChatSrc, troughSrc,
+    creakSrc, fireSrc, roofChatSrc, tickSrc, singSrc, galeSrc]) s.start(trainStart);
 
   const K = {
     rec: knob(recGain.gain, 0.003), recTone: knob(tone.frequency, 25), crackle: knob(crackleGain.gain, 0.003), rev: knob(revRet.gain, 0.003),
@@ -238,10 +417,28 @@ function connectScore(ctx, samples) {
     wind: knob(windGain.gain, 0.002), windF: knob(windBp.frequency, 4),
     chasm: knob(chasmGain.gain, 0.002), chasmLp: knob(chasmLp.frequency, 8),
     air: knob(airGain.gain, 0.0008), airF: knob(airBp.frequency, 10),
+    comp: knob(compBus.gain, 0.003), mel: knob(melBus.gain, 0.003), bass: knob(bassBus.gain, 0.003),
+    brush: knob(brushBus.gain, 0.003), horn: knob(hornBus.gain, 0.003), pianoSend: knob(pianoSend.gain, 0.003),
+    wide: knob(wideSend.gain, 0.002), rumble: knob(rumble.frequency, 2), cityOut: knob(cityOut.gain, 0.003),
+    envTone: knob(envTone.frequency, 30), envWarm: knob(envWarm.gain, 0.05),
+    floorRadio: knob(floorRadio.gain, 0.001), drip: knob(dripAmb.gain, 0.001), floorChat: knob(floorChat.gain, 0.001),
+    gale: knob(galeGain.gain, 0.001), siren: knob(sirenGain.gain, 0.001), sirenLp: knob(sirenLp.frequency, 10), note: knob(noteGain.gain, 0.0004), bell: knob(bellGain.gain, 0.003),
   };
 
   // ------------------------------------------------------------------ listen
   const L = { x: 0, y: 0, z: 0, rx: 1, rz: 0 };
+  const WX = WICK.x, WZ = WICK.z;
+  // Nearest point on the bridge deck (plan view), so its lamps follow you along it.
+  function onBridge(x, z) {
+    let best = Infinity, bx = 0, bz = 0;
+    for (let i = 0; i + 1 < MARKET_PATH.length; i++) {
+      const [ax, , az] = MARKET_PATH[i], [ex, , ez] = MARKET_PATH[i + 1];
+      const dx = ex - ax, dz = ez - az, q = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+      const px = ax + dx * q, pz = az + dz * q, d = (x - px) ** 2 + (z - pz) ** 2;
+      if (d < best) { best = d; bx = px; bz = pz; }
+    }
+    return [bx, bz];
+  }
   const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
   const smooth = (e0, e1, x) => { const q = clamp((x - e0) / (e1 - e0), 0, 1); return q * q * (3 - 2 * q); };
   const TDx = Math.cos(rail.turn), TDz = -Math.sin(rail.turn);
@@ -280,7 +477,8 @@ function connectScore(ctx, samples) {
     // sound swell back in slowly as the glider emerges into open air.
     const cover = clamp(num(o.cover, 0), 0, 1);
     const tau = cover > .2 ? .16 : .74;
-    steer(K.rain, .33 - .21 * cover, tau);
+    const yy = num(o.y, 0);
+    steer(K.rain, (.33 - .21 * cover) * (1 - 0.4 * smooth(-215, -305, yy)) * (1 - 0.8 * smooth(250, 560, yy)), tau);
 
     // Train
     const tx = num(o.trainX, NaN), ty = num(o.trainY, NaN), tz = num(o.trainZ, NaN);
@@ -320,22 +518,71 @@ function connectScore(ctx, samples) {
     place(glassS, cx, cy, cz, 0.5 * smooth(420, 120, dC), 12);
     // The record opens out, grand, at the exposed high vista and closes in, darker and
     // nearer, far below; long time constants keep every change a soft cross-fade.
+    // Below the abyss floor line the record sinks behind walls; above the towers it opens,
+    // cold and thin, and the arrangement falls away to the tune alone.
     const vista = smooth(55, 150, L.y) * (1 - cover), under = smooth(-25, -150, L.y);
-    steer(K.rec, (1 - 0.22 * p) * (0.9 + 0.1 * vista) * (1 - 0.24 * under), 1.8);
-    steer(K.recTone, 6000 + 1600 * vista - 3300 * under, 2.2);
-    steer(K.crackle, 0.5 * (1 - 0.75 * p), 0.7);
-    steer(K.rev, 0.85 + 0.3 * p - .38 * cover, tau);
+    const floor = smooth(-215, -305, L.y), sky = smooth(250, 560, L.y), lone = smooth(430, 760, L.y);
+    steer(K.rec, (1 - 0.22 * p) * (0.9 + 0.1 * vista) * (1 - 0.24 * under) * (1 - 0.3 * floor), 1.8);
+    steer(K.recTone, 6000 + 1600 * vista - 3300 * under - 1400 * floor, 2.2);
+    steer(K.crackle, 0.5 * (1 - 0.75 * p) * (1 - 0.4 * sky), 0.7);
+    steer(K.rev, 0.85 + 0.3 * p - .38 * cover + 0.25 * sky, tau);
+    steer(K.comp, 1 - 0.55 * sky - 0.33 * lone, 2.4);
+    steer(K.bass, 1 - 0.72 * sky - 0.24 * lone, 2.4);
+    steer(K.brush, (1 - 0.85 * sky) * (1 - lone), 2.4);
+    steer(K.horn, 1 - 0.6 * sky, 2.4);
+    steer(K.mel, 1 + 0.22 * sky + 0.12 * lone, 2.4);
+    steer(K.pianoSend, 0.38 + 0.32 * sky, 2.4);
+    steer(K.wide, 0.42 * sky, 2.4);
+    steer(K.rumble, 36 + 150 * sky, 2.4);
 
     // Market
     place(marketS, num(o.marketX, -48), num(o.marketY, -118), num(o.marketZ, -181), 0.24, 35);
 
+    // The floor and the sky as places in their own right.
+    steer(K.envTone, 16000 - 10500 * floor, 2);
+    steer(K.envWarm, 4 * floor, 2);
+    steer(K.cityOut, 0.8 * (1 - 0.45 * floor), 2);
+    steer(K.floorRadio, 0.05 * floor, 2);
+    steer(K.drip, 0.12 * floor, 2);
+    steer(K.floorChat, 0.06 * floor, 2);
+    steer(K.gale, 0.12 * sky * (1 - 0.6 * cover), 2.2);
+    steer(K.note, 0.02 * smooth(300, 650, L.y), 3);
+    steer(K.bell, 0.55 * sky, 2.5);
+    const far = smooth(-260, 420, L.y);
+    steer(K.siren, 0.028 + 0.05 * far, 2.5);
+    steer(K.sirenLp, 650 + 2200 * far, 2.5);
+    if (blimpFn && blimpS) {
+      let q; try { q = blimpFn(); } catch { q = null; }
+      const bx = num(q?.[0] ?? q?.x, NaN), by = num(q?.[1] ?? q?.y, NaN), bz = num(q?.[2] ?? q?.z, NaN);
+      if (bx === bx && by === by && bz === bz) {
+        place(blimpS, bx, by, bz, 0.035, 15);
+        place(blimpSirenS, bx, by - 30, bz, 0.05, 20);
+      } else { steer(blimpS.g, 0, 0.5); steer(blimpS.wet, 0, 0.5); steer(blimpSirenS.g, 0, 0.5); steer(blimpSirenS.wet, 0, 0.5); }
+    }
+
+    // The Wick's places (spine.js); each speaks only near its own landing.
+    const G = WICK.ground;
+    place(yardChatS, WX, G + 1.6, WZ - 15, 0.2, 9);
+    place(yardRadioS, WX + 3, G + 1.3, WZ - 15, 0.09, 0);
+    place(troughS, WX - 9, G + 0.6, WZ - 7, 0.35, 0);
+    place(ventS, WX, G + 0.8, WZ - 5.5, 0.05, 2);
+    const b = onBridge(L.x, L.z);
+    place(hissS, b[0], WICK.market + 1.3, b[1], 0.04, 3);
+    place(creakS, b[0], WICK.market - 0.4, b[1], 0.1, 4);
+    place(fireS, WX + 25.5, WICK.tallow + 1, WZ - 4, 0.14, 0);
+    place(roofChatS, WX + 21, WICK.tallow + 1.6, WZ + 2, 0.13, 6);
+    place(gramS, WX + 17.5, WICK.tallow + 1.2, WZ + 6, 0.05, 0);
+    place(tickS, WX + 4.05, WICK.loggia + 12, WZ, 0.45, 0);
+    place(chimeS, WX + 4.05, WICK.loggia + 12, WZ, 0.7, 0);
+    place(singS, WX, WICK.belvedere + 3.5, WZ, 0.25, 8);
+
     // Height: the chasm opens below, wind and exposed rain above, air with speed.
     const depth = smooth(-30, -280, L.y), alt = smooth(-60, 190, L.y);
-    steer(K.chasm, 0.05 + 0.13 * depth, 0.8);
-    steer(K.chasmLp, 450 + 1100 * depth, 0.8);
-    steer(K.rainLp, (3800 + 8000 * (1 - depth)) * (1 - .82 * cover), tau);
-    steer(K.rainVerb, 0.03 + 0.12 * depth, 0.8);
-    steer(K.wind, (0.075 + 0.11 * alt + 0.04 * s) * (1 - .48 * cover), tau);
+    steer(K.chasm, 0.05 + 0.13 * depth - 0.05 * floor + 0.03 * sky, 0.8);
+    steer(K.chasmLp, 450 + 1100 * depth - 750 * floor - 150 * sky, 0.8);
+    steer(K.rainLp, (3800 + 8000 * (1 - depth)) * (1 - .82 * cover) * (1 - 0.55 * sky), tau);
+    steer(K.rainVerb, 0.03 + 0.12 * depth - 0.06 * floor, 0.8);
+    steer(K.wind, (0.075 + 0.11 * alt + 0.08 * sky + 0.04 * s) * (1 - .48 * cover) * (1 - 0.6 * floor), tau);
     steer(K.windF, 230 + 160 * alt, 0.8);
     steer(K.air, 0.16 * Math.pow(s, 1.6) * (0.75 + 0.25 * alt), 0.25);
     steer(K.airF, 380 + 2400 * Math.pow(s, 1.3), 0.3);
@@ -350,12 +597,12 @@ function connectScore(ctx, samples) {
     s.start(t);
   }
 
-  function piano(t, midi, vel, dur) {
+  function piano(t, midi, vel, dur, dest = pianoBus) {
     const f = mtof(midi);
     const wave = midi < 54 ? wLow : midi < 73 ? wMid : wHigh;
     const pan = ctx.createStereoPanner();
     pan.pan.value = clamp((midi - 62) / 50, -0.3, 0.3);
-    pan.connect(pianoBus);
+    pan.connect(dest);
 
     const amp = ctx.createGain();
     const lp = ctx.createBiquadFilter();
@@ -454,9 +701,28 @@ function connectScore(ctx, samples) {
     amp.gain.linearRampToValueAtTime(level*.56,t+length*.9);
     amp.gain.setTargetAtTime(0,t+length,.084);
     osc.connect(air).connect(amp);
-    amp.connect(musicBus);amp.connect(revSend);
+    amp.connect(hornBus);
     for(const source of [osc,vibrato]){source.start(t);source.stop(t+length+.6)}
     osc.onended=()=>amp.disconnect();
+  }
+
+  // A struck bell: hum, prime, minor tierce, quint, nominal and upper partials,
+  // each slightly stretched and dying at its own rate.
+  const BELL = [[0.5, 0.45, 1], [1, 0.55, 0.7], [1.2, 0.5, 0.55], [1.5, 0.18, 0.35], [2.003, 0.8, 0.4], [2.52, 0.22, 0.2], [3.01, 0.12, 0.12]];
+  function bell(t, midi, vel, dest, pan, life) {
+    const f = mtof(midi), pn = ctx.createStereoPanner();
+    pn.pan.value = pan; pn.connect(dest);
+    for (const [ratio, a, tau] of BELL) {
+      const o = ctx.createOscillator(), g = ctx.createGain(), T60 = tau * life;
+      o.frequency.value = f * ratio * (1 + (rnd() - 0.5) * 0.002);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(a * vel, t + 0.004);
+      g.gain.setTargetAtTime(0, t + 0.004, T60);
+      o.connect(g); g.connect(pn);
+      o.start(t); o.stop(t + T60 * 5 + 0.1);
+      // The hum (first, longest) ends last and takes the panner with it.
+      o.onended = ratio === 0.5 ? () => { g.disconnect(); pn.disconnect(); } : () => g.disconnect();
+    }
   }
 
   // ------------------------------------------------------------------ score
@@ -521,6 +787,19 @@ function connectScore(ctx, samples) {
 
   // -------------------------------------------------------------- scheduler
   let bar = 0, pass = 0, total = 0, nextT = 0;
+  const ledger = []; // recent bars as scheduled: start, beat length, ritardando, bar number
+
+  // The beat being heard now: invert each bar's T(b) = t0 + bd (b + r b^2 / 4).
+  function beat() {
+    if (!playing || !ledger.length) return null;
+    const now = ctx.currentTime - (ctx.outputLatency || 0);
+    let B = ledger[0];
+    for (let i = ledger.length - 1; i >= 0; i--) if (ledger[i].t0 <= now) { B = ledger[i]; break; }
+    const x = now - B.t0;
+    if (x < 0) return Math.max(0, B.n * 4 + x / B.bd);
+    const b = B.r ? (Math.sqrt(1 + (B.r * x) / B.bd) - 1) / (B.r / 2) : x / B.bd;
+    return B.n * 4 + Math.min(4, b);
+  }
 
   function scheduleBar() {
     const B = BARS[bar];
@@ -543,6 +822,26 @@ function connectScore(ctx, samples) {
       horn(T(1),root+(bar===20?6:7),bd*2.45,intensity);
       if (B.lift) horn(T(1.06),root,bd*2.22,.049);
     }
+    // The Loggia clock chimes the tune's opening three notes just before the piano
+    // plays them; distant bells answer on the tonic and dominant, rung only on chords
+    // where a minor tierce agrees. Both are always scheduled; position decides who hears.
+    const chord = B.c[0][1];
+    if (bar === 0 || bar === 8 || bar === 24) {
+      [[0, 79], [0.5, 82], [1, 86]].forEach(([b, m], k) => bell(T(b), m, 0.12 - k * 0.015, clockIn, 0, 0.32));
+    }
+    if (sirenAt < 0) sirenAt = t0 + 14 + rnd() * 20;
+    if (t0 >= sirenAt) {
+      const len = 9 + rnd() * 6, pan = (rnd() * 2 - 1) * 0.8;
+      if (blimpS && rnd() < 0.35) siren(t0, blimpSirenIn, len, 0);
+      else siren(t0, sirenBus, len, pan);
+      sirenAt = t0 + 40 + rnd() * 65;
+    }
+    const peal = { Cm9: [55, 60], Fm9: [60], Eb: [55], Cm69: [60] }[chord];
+    if (peal && rnd() < 0.5) {
+      const m = peal[(rnd() * peal.length) | 0], side = (rnd() * 2 - 1) * 0.75;
+      bell(T(rnd() * 2), m, 0.32 + rnd() * 0.12, bellBus, side, 1.6);
+      if (rnd() < 0.3) bell(T(2.5 + rnd()), m - 5, 0.24, bellBus, -side * 0.6, 1.8);
+    }
     const lift = B.lift ? 1.12 : 1;
     const last = bar >= 24;
 
@@ -555,12 +854,12 @@ function connectScore(ctx, samples) {
       const roll = 0.016 + rnd() * 0.024;
       const base = (0.26 + rnd() * 0.08) * lift;
       ch.v.forEach((n, k) => {
-        piano(tc + k * roll, n, base + (k === ch.v.length - 1 ? 0.05 : 0) + (rnd() - 0.5) * 0.04, dur);
+        piano(tc + k * roll, n, base + (k === ch.v.length - 1 ? 0.05 : 0) + (rnd() - 0.5) * 0.04, dur, compBus);
       });
       if (B.c.length === 1 && !B.hush && rnd() < 0.55) {
         const rb = rnd() < 0.5 ? 2.5 : 3;
         const tr = T(rb) + (rnd() - 0.5) * 0.04;
-        ch.v.slice(1).forEach((n, k) => piano(tr + k * 0.02, n, 0.18 + rnd() * 0.05, T(4.2) - T(rb)));
+        ch.v.slice(1).forEach((n, k) => piano(tr + k * 0.02, n, 0.18 + rnd() * 0.05, T(4.2) - T(rb), compBus));
       }
     }
 
@@ -571,8 +870,8 @@ function connectScore(ctx, samples) {
       const tm = T(beat) + 0.025 + rnd() * 0.045 + (beats < 1 ? (rnd() - 0.5) * 0.04 : 0);
       const v = clamp(vel * mScale + (rnd() - 0.5) * 0.08, 0.2, 0.8);
       const dur = T(beat + beats) - T(beat) + 0.3;
-      if (beats >= 1.5 && rnd() < 0.16) piano(tm - 0.075, midi + up - (rnd() < 0.5 ? 1 : 2), v * 0.55, 0.12);
-      piano(tm, midi + up, v, dur);
+      if (beats >= 1.5 && rnd() < 0.16) piano(tm - 0.075, midi + up - (rnd() < 0.5 ? 1 : 2), v * 0.55, 0.12, melBus);
+      piano(tm, midi + up, v, dur, melBus);
     }
 
     // Upright bass
@@ -619,6 +918,8 @@ function connectScore(ctx, samples) {
     }
 
     nextT = T(4) + r * 2; // a small breath after each ritardando
+    ledger.push({ t0, bd, r, n: total });
+    if (ledger.length > 24) ledger.shift();
     total++;
     if (++bar >= BARS.length) { bar = 0; pass++; }
   }
@@ -659,5 +960,5 @@ function connectScore(ctx, samples) {
     suspendTimer = setTimeout(() => { if (!playing) ctx.suspend(); }, 1000);
   }
 
-  return { play, pause, listen };
+  return { play, pause, listen, beat, setBlimp };
 }

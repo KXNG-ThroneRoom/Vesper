@@ -1,5 +1,5 @@
 import {pigmentGLSL} from './pigment.js'
-import {cloudStudy} from './clouds.js'
+import {cloudStudy,seaGLSL} from './clouds.js'
 import {hotel} from './hotel.js'
 import {glass} from './glass.js'
 import {illumination} from './lighting.js'
@@ -24,9 +24,10 @@ export const noise=`
   return .48*n(p)+.27*n(p*2.12)+.14*n(p*4.4)+.075*n(p*9.3)+.035*n(p*19.);
  }
  // Smooth-edged value noise for large painted shapes: no bilinear creases when magnified.
+ // Sampled at the top level: the cell seams would otherwise jump mip levels and draw a lattice.
  float gsn(vec2 p){
   vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-  return texture2D(paper,(i+f+.5)/256.).r;
+  return textureLod(paper,(i+f+.5)/256.,0.).r;
  }
  float gfbm(vec2 p){
   return .5*gsn(p)+.25*gsn(p*2.03+7.)+.125*gsn(p*4.1+13.)+.0625*gsn(p*8.3+29.);
@@ -56,14 +57,22 @@ export function sky(uniforms){
  const g=new T.SphereGeometry(3600,32,16)
  const mat=new T.ShaderMaterial({uniforms:{...uniforms,clouds:{value:cloudStudy()}},side:T.BackSide,depthWrite:false,
  vertexShader:`varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
- fragmentShader:noise+`
+ fragmentShader:noise+seaGLSL+`
  uniform sampler2D clouds;
+ uniform vec3 moon;
  varying vec3 v;
  void main(){
   vec3 d=normalize(v);
+  // The sky knows where the eye is. In the canyon it is the painted ceiling; climbing
+  // toward the deck its masses swell overhead; above y≈480 the deck lies below as a
+  // cloud sea under a clear dark night; down in the abyss it is a slot seen through haze.
+  float H=cameraPosition.y;
+  float aloft=smoothstep(445.,500.,H),nearing=smoothstep(240.,430.,H);
+  float pit=1.-smoothstep(-280.,-110.,H);
   // A cloud deck in true perspective: broad masses overhead that flatten
-  // and stack toward the ember horizon, as on a painted backdrop.
-  vec2 p=d.xz/(max(d.y,0.)+.34);
+  // and stack toward the ember horizon, as on a painted backdrop. Below the horizon
+  // the projection is mirrored rather than clamped, so nothing smears into streaks.
+  vec2 p=d.xz*mix(1.,.45,nearing)/(abs(d.y)+.34);
   p+=clock*vec2(.0045,.0012);
   vec2 w=vec2(gfbm(p*.55+3.),gfbm(p*.55+vec2(31.,17.)))-.47;
   vec2 q=p+1.25*w;
@@ -73,7 +82,7 @@ export function sky(uniforms){
   float lee=gfbm((s+vec2(.05,.2))*vec2(.5,1.15));
   float mass=big*.7+mid*.3;
   // One heavy bank of smoke leans in from the left; the right stays open.
-  mass+=.22*(gfbm(p*.19+vec2(11.,4.))-.47)-.045*d.x*(1.-max(d.y,0.));
+  mass+=.22*(gfbm(p*.19+vec2(11.,4.))-.47)-.045*d.x*(1.-max(d.y,0.))+.07*nearing;
   float bristle=.6*n(s*vec2(5.,64.)+big*3.)+.4*n(s*vec2(11.,170.));
   // Three grouped values. Edges are lost on one flank and found on another,
   // and break up where the brush runs dry.
@@ -98,19 +107,73 @@ export function sky(uniforms){
   float backlight=smoothstep(.45,.91,-d.z)*exp(-4.2*dot(north,north));
   c+=vec3(.62,.089,.025)*backlight*(.47+.53*t1-.7*t2)*(.9+.46*under);
   c*=1.+.22*(bristle-.5)*(.4+.6*t1)+.24*(gfbm(q*2.7+5.)-.47);
-  c=mix(c,vec3(.41,.56,.61),1.-smoothstep(-.48,.056,d.y));
+  // Under the horizon: the abyss haze from inside the canyon, dark ember once above the roofs.
+  vec3 beneath=mix(vec3(.41,.56,.61),vec3(.12,.035,.042),smoothstep(110.,400.,H));
+  c=mix(c,beneath,1.-smoothstep(-.48,.056,d.y));
   // Unroll the brush marks on the vault. Thin iron-oxide red over blue charcoal.
   float azimuth=atan(d.x,-d.z)*.15915494+.5+clock*.00032;
   float alt=.82-.88*d.y;
   vec2 coord=vec2(azimuth,alt);
   float marks=texture2D(clouds,coord).r-.5;
   float paste=texture2D(clouds,coord*vec2(2.,.89)+vec2(.14,.06)).r-.5;
-  float veil=smoothstep(-.04,.16,d.y)*(1.-smoothstep(.65,.9,d.y));
+  // Overhead the unrolled vault pinches, so the zenith takes the study laid flat instead.
+  float zen=smoothstep(.55,.85,d.y);
+  vec2 flat2=d.xz/(d.y+.25)*vec2(.16,.62)+vec2(.31+clock*.0004,.5);
+  marks=mix(marks,textureGrad(clouds,flat2,dFdx(flat2),dFdy(flat2)).r-.5,zen);
+  paste=mix(paste,textureGrad(clouds,flat2*vec2(1.7,1.3)+.2,dFdx(flat2)*1.7,dFdy(flat2)*1.3).r-.5,zen);
+  float veil=smoothstep(-.04,.16,d.y)*mix(1.,.75,zen)*(1.-aloft);
   float stroke=(marks+.37*paste)*veil;
   c=c*(1.+stroke*.88)+vec3(.23,.069,.061)*stroke;
+  // Above the deck: a clear, dark upper night over an ember horizon, thin high
+  // streaks of the same charcoal study, and the moon at last, softened by haze.
+  float el=max(d.y,0.);
+  vec3 up=mix(SEA_EDGE,vec3(.2,.035,.04),smoothstep(0.,.11,el));
+  up=mix(up,vec3(.05,.014,.035),smoothstep(.06,.4,el));
+  up=mix(up,vec3(.012,.009,.024),smoothstep(.35,.9,el));
+  // A few long cirrus bars lying over the glow, drawn with the same charcoal.
+  float hi=texture2D(clouds,vec2(azimuth*1.5+.37,.15+2.2*el)).r-.5;
+  up*=1.+.55*hi*smoothstep(.01,.05,el)*(1.-smoothstep(.12,.3,el));
+  // Stars, only up here: a sparse scatter fixed to the heavens, a few warmer and brighter.
+  vec3 sd=d*260.;vec3 si=floor(sd),sf=fract(sd)-.5;
+  float sh=fract(sin(dot(si,vec3(127.1,311.7,74.7)))*43758.5);
+  float star=step(.9965,sh)*smoothstep(.2,.0,length(sf))*smoothstep(.06,.3,el);
+  up+=star*mix(vec3(.55,.5,.6),vec3(1.,.8,.6),fract(sh*91.))*(.4+.6*fract(sh*517.));
+  float mo=max(dot(d,normalize(moon)),0.);
+  up+=vec3(1.,.87,.72)*smoothstep(.99955,.99975,mo)*.85+vec3(.55,.26,.17)*pow(mo,140.)*.3+vec3(.32,.09,.06)*pow(mo,10.)*.1;
+  c=mix(c,up,aloft);
+  if(H>330.){
+   vec4 sea=cloudSea(cameraPosition,d,1e6);
+   c=mix(c,sea.rgb,sea.a*smoothstep(330.,430.,H));
+  }
+  // From the floor the slot of sky is seen through three hundred metres of haze:
+  // the same dull ember that the high stone fades to, with the red glowing through it.
+  c=mix(c,pitHaze(d.y),.72*pit);
+  // ...and the red smoulders far above, brightest straight overhead.
+  c+=vec3(.36,.075,.035)*pow(max(d.y,0.),6.)*.45*pit;
   gl_FragColor=vec4(max(c,vec3(.003)),1.);
  }`})
- const m=new T.Mesh(g,mat);m.renderOrder=5; return m
+ const m=new T.Mesh(g,mat);m.renderOrder=5
+ // The deck's floor as an occluder. Above the cloud sea, wherever the deck is thick
+ // enough to hide what lies beneath, this sheet (just under the deck) is painted first
+ // and writes depth, so the drowned city below is rejected before it is shaded. It
+ // draws nothing while the eye is below the deck. Its quad sits far below the world so
+ // the shadow bake never sees it; the shader places it under the camera each frame.
+ const floorMat=new T.ShaderMaterial({uniforms,
+  vertexShader:`varying vec3 wp;
+  void main(){
+   wp=vec3(cameraPosition.x+position.x*6000.,427.,cameraPosition.z+position.y*6000.);
+   gl_Position=cameraPosition.y<492.?vec4(2.,2.,2.,1.):projectionMatrix*viewMatrix*vec4(wp,1.);
+  }`,
+  fragmentShader:noise+seaGLSL+`varying vec3 wp;
+  void main(){
+   float t=distance(wp,cameraPosition);
+   vec4 sea=cloudSea(cameraPosition,(wp-cameraPosition)/t,t);
+   if(sea.a<.996)discard;
+   gl_FragColor=vec4(sea.rgb,1.);
+  }`})
+ const deck=new T.Mesh(new T.PlaneGeometry(2,2).translate(0,0,-1e5),floorMat)
+ deck.frustumCulled=false;deck.renderOrder=-1;m.add(deck)
+ return m
 }
 
 export function paint(uniforms,boxes,kind){
@@ -145,7 +208,7 @@ export function paint(uniforms,boxes,kind){
    #endif
    gl_Position=projectionMatrix*viewMatrix*pos;
  }`,
- fragmentShader:noise+illumination+stone+glass+hotel+pigmentGLSL+`
+ fragmentShader:noise+seaGLSL+illumination+stone+glass+hotel+pigmentGLSL+`
  varying vec3 world,hue,assetP;
  flat varying vec3 assetN,worldN;
  varying float glassy;
@@ -301,6 +364,14 @@ export function paint(uniforms,boxes,kind){
     if(world.y < -290. - .05*world.x*world.x && abs(world.x)<16. && world.z > -175.)discard;
   #endif
   float dist=distance(world,cameraPosition);
+  // The cloud sea between the eye and this surface. Stone lost inside the deck is
+  // never painted: from above the clouds that is most of the city, and it costs nothing.
+  vec4 sea=vec4(0.);
+  if(cameraPosition.y>330.){
+   sea=cloudSea(cameraPosition,(world-cameraPosition)/max(dist,1e-3),dist);
+   sea.a*=smoothstep(330.,430.,cameraPosition.y);
+   if(sea.a>.996){gl_FragColor=vec4(sea.rgb,1.);return;}
+  }
   vec2 wall=vec2(world.x+world.z*.83,world.y);
   
   vec3 N=normalize(worldN)*(gl_FrontFacing?1.:-1.);
@@ -418,6 +489,7 @@ export function paint(uniforms,boxes,kind){
   fog=mix(fog,vec3(.095,.12,.23),ridge*.71);
   fog=mix(fog,vec3(.21,.47,.57),smoothstep(-20.,160.,depth));
   fog=mix(fog,vec3(.49,.69,.73),low*low);
+
   layer+= (1.-layer)*low*.98;
   float vapor=smoothstep(.37,.8,mist)*smoothstep(25.,190.,depth);
   float shelf=smoothstep(125.,520.,dist)*exp(-.00046*(depth-45.)*(depth-45.));
@@ -437,6 +509,9 @@ export function paint(uniforms,boxes,kind){
   layer+=(1.-layer)*sh.x*.32*(1.-high);
   fog=mix(fog,vec3(.86,.24,.11),sh.y*.4*high);
   layer+=(1.-layer)*sh.y*.18*high;
+  // Seen from above the roofs the abyss is not a lit aquarium: its haze goes dark.
+  float aboveRoofs=smoothstep(280.,470.,cameraPosition.y);
+  fog=mix(fog,fog*vec3(.3,.2,.24)+vec3(.025,.008,.012),aboveRoofs*smoothstep(-40.,160.,depth));
   float street=smoothstep(210.,304.,-cameraPosition.y);
   if(street>0.){
     vec3 above=c;
@@ -465,7 +540,10 @@ export function paint(uniforms,boxes,kind){
       c+=vec3(.32,.091,.029)*stripe*wetLight+vec3(.03,.045,.08)*wetLight;
     }
     c=mix(above,c,street);
-    fog=mix(fog,mix(vec3(.13,.24,.32),vec3(.31,.46,.51),smoothstep(25.,180.,dist)),street);
+    // From the floor, the high stone fades toward the same dull ember as the veiled sky.
+    vec3 streetFog=mix(vec3(.13,.24,.32),vec3(.31,.46,.51),smoothstep(25.,180.,dist));
+    streetFog=mix(streetFog,pitHaze((world.y-cameraPosition.y)/dist),smoothstep(60.,260.,dist));
+    fog=mix(fog,streetFog,street);
     layer=mix(layer,1.-exp(-.013*max(dist-11.,0.)),street);
   }
   // Bind even the light reflected by the wet street to the painted stone.
@@ -481,6 +559,7 @@ export function paint(uniforms,boxes,kind){
   c=layPigment(c,assetP,assetN,paintScale);
   c=mix(c,vapourColor,shelf*(.18+.32*mist)*(1.-street));
   c=mix(c,fog,layer);
+  c=mix(c,sea.rgb,sea.a);
   gl_FragColor=vec4(c,1.);
  }`})
 }
@@ -492,6 +571,9 @@ export function halo(uniforms){
  vec4 pos=modelViewMatrix*vec4(centerRadius.xyz,1.);
  q=position.xy;pos.xy+=q*centerRadius.w;pos.z+=centerRadius.w*.1;
  tint=radiance;tint.a*=mix(1.,.34*exp(-max(0.,-pos.z-8.)*.036),smoothstep(210.,304.,-cameraPosition.y));tint.a*=exp(-max(0.,-pos.z-180.)*.0025);
+ // Lamps under the cloud sea are hidden from the eye above it (deck y≈428–486).
+ float hy=(modelMatrix*vec4(centerRadius.xyz,1.)).y;
+ tint.a*=1.-.96*smoothstep(455.,495.,cameraPosition.y)*(1.-smoothstep(440.,486.,hy));
  gl_Position=projectionMatrix*pos;
  }`,
  fragmentShader:`varying vec2 q;varying vec4 tint;

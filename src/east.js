@@ -37,29 +37,10 @@ export function crescent({box,quad,glow}){
     B(x,y+6.3,z,.42,.32,.42,C.brass);B(x,y+6.6,z,.1,.3,.1,C.gold)
     glow(x,y+5.55,z,2.6,0xffc98a,1)
   }
-  function fig(x,y,z,coat,umb,hat){
-    // Drawn silhouette: long coat flaring to the hem, narrow waist, sloped shoulders, small head.
-    B(x-.07,y+.2,z,.08,.4,.09,0x0f1115);B(x+.07,y+.2,z,.08,.4,.09,0x0f1115)
-    B(x,y+.62,z,.4,.44,.26,coat);B(x,y+1.0,z,.32,.34,.22,coat);B(x,y+1.3,z,.38,.26,.22,coat)
-    B(x,y+1.46,z,.26,.08,.18,coat);B(x,y+1.53,z,.08,.08,.08,0x3b2b22);B(x,y+1.66,z,.17,.2,.17,0x3b2b22)
-    if(umb!=null){B(x+.1,y+1.95,z,.025,.7,.025,C.ink)
-      B(x+.1,y+2.2,z,1.15,.04,1.15,umb);B(x+.1,y+2.25,z,.86,.05,.86,umb);B(x+.1,y+2.31,z,.52,.06,.52,umb);B(x+.1,y+2.37,z,.2,.06,.2,umb)}
-    else if(hat){B(x,y+1.77,z,.36,.03,.36,C.ink);B(x,y+1.84,z,.2,.12,.2,C.ink)}
-  }
-  function cab(x,y,z,ax,dir,body,trim){
-    const cb=(a,h0,b,la,h,lb,c)=>ax==='x'?B(x+a*dir,y+h0,z+b,la,h,lb,c):B(x+b,y+h0,z+a*dir,lb,h,la,c)
-    // Streamline body: stepped so the hood, cabin and tail read as one drawn curve.
-    cb(0,.6,0,4.1,.42,1.5,body);cb(1.25,.92,0,1.75,.26,1.05,body);cb(1.85,.88,0,.7,.16,.8,body)
-    cb(-1.75,.88,0,.9,.22,1.3,body);cb(-2.1,.8,0,.4,.16,1.1,body);cb(2.2,.74,0,.14,.48,.66,C.brass)
-    cb(-.45,1.13,0,1.9,.4,1.42,C.glass);cb(-.45,1.38,0,2.1,.1,1.46,trim);cb(-.5,1.46,0,1.6,.08,1.3,trim)
-    cb(-.45,1.55,0,.42,.14,.2,0xf0b45a)
-    for(const s of[-1,1]){
-      for(const a of[1.5,-1.45]){cb(a,.62,s*.86,1.2,.36,.3,trim);cb(a,.84,s*.84,.9,.14,.28,trim);cb(a,.94,s*.8,.5,.08,.24,trim)}
-      cb(.05,.36,s*.88,1.6,.05,.22,trim)
-      cb(2.05,.98,s*.55,.18,.22,.22,C.cream);cb(-2.22,.82,s*.6,.08,.14,.16,0xc0303a)
-      // wheels: crossed boxes give an octagonal profile, a brass hub reads as a drawn circle
-      for(const a of[1.5,-1.45]){cb(a,.3,s*.8,.62,.36,.22,C.ink);cb(a,.3,s*.8,.36,.62,.22,C.ink);cb(a,.3,s*.92,.16,.16,.04,C.brass)}}
-  }
+  // life: the box figures and box cabs that stood here are now drawn by src/life.js (people in
+  // coats and hats, pontoon-fendered cabs). The calls below stay as a record of where they stood.
+  function fig(){}
+  function cab(){}
   function kiosk(x,y,z){
     prism(rr(x,z,1.1,1.1,.55,1),y,y+1.05,0x3e1620,null,null)
     prism(rr(x,z,1.05,1.05,.5,1),y+1.05,y+1.9,0xf0b874,null,null)
@@ -147,7 +128,6 @@ export function crescent({box,quad,glow}){
   for(const x of[184,192]){B(x,11.6,-218.6,.14,.9,.14,C.brass);B(x,12.1,-218.6,.3,.12,.3,C.gold)}
   glow(188,13,-218.2,5.5,0xffcf8e,.6)
   cab(186.4,Y,-221.8,'z',1,0x3b1a1c,0xd8c9a0)
-  for(const x of[185.8,187])glow(x,Y+.82,-224.1,.9,0xff3a2a,.9)
   fig(190.9,Y+.15,-219.2,0x1b1d24,null,true)
   // painted kerb chevrons: amber arrows guiding the turn-in, painted onto the deck surface
   for(let j=0;j<3;j++){const z=-226-j*3.2
@@ -239,10 +219,9 @@ export function crescent({box,quad,glow}){
   q=atT(p,-4.4,1.7,0);fig(q[0],Y+.15,q[2],0x2b2a30,null,true)
   q=atT(p,-4.6,-1.6,0);fig(q[0],Y+.15,q[2],0x4a1c24,null,false)
   q=atT(S1.P[5],4.4,.6,0);fig(q[0],Y+.15,q[2],0x22252c,0x1d2a3a)
-  q=at(S1.P[2],2.1,0);cab(q[0],Y,q[2],'x',1,0x5a1a22,0xd9c9a2);glow(q[0]+2.3,Y+.98,q[2],1.6,0xfff0c8,.6)
+  q=at(S1.P[2],2.1,0);cab(q[0],Y,q[2],'x',1,0x5a1a22,0xd9c9a2)
   q=at(S2a.P[1],4.2,0);fig(q[0],Y+.15,q[2],0x2a2228,0x1d2a3a)
   p=S2b.P[7];for(const t of[.3,-.3]){q=atT(p,-5.25,t,0);fig(q[0],Y+.15,q[2],t>0?0x2b2230:0x4a1c24,null,t>0)}
-  q=atT(p,-5.25,0,0);B(q[0],Y+2.1,q[2],.04,.7,.04,C.ink);B(q[0],Y+2.45,q[2],1.3,.08,1.3,C.garnet2);B(q[0],Y+2.53,q[2],.65,.08,.65,C.garnet2)
   q=at(S3.P[9],3.2,0);fig(q[0],Y+.15,q[2],0x26242a,0xcfc3a0)
   kiosk(166.2,PY,-257.5);kiosk(170.4,PY,-269.7)
   fig(167.6,PY,-258.9,0x2b2a30,null,true);fig(164.9,PY,-256,0x3a2a24,null,false);fig(172.2,PY,-270.5,0x22252c,null,true)

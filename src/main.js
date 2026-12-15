@@ -16,6 +16,7 @@ import {lens} from './lens.js'
 import {train} from './viaduct.js'
 import {paving} from './terrace.js'
 import {createScore} from './score.js'
+import {blimpPosition} from './blimp.js'
 import {createQuality} from './quality.js'
 import {stops} from './stops.js'
 import {createAtlas,mergePlaces,guidance,short} from './atlas.js'
@@ -23,7 +24,7 @@ import {createAtlas,mergePlaces,guidance,short} from './atlas.js'
 const $=id=>document.getElementById(id),canvas=$('view')
 function error(text){$('problem').hidden=false;$('problem').textContent=text}
 const {speed:expressSpeed,run:routeLength}=rail
-const u={railFromWorld:{value:new T.Matrix4()},pigment:{value:makePigment()},hotelOrigin:{value:new T.Vector3(...district.hotel)},shadowMatrix:{value:new T.Matrix4()},shadowMapStatic:{value:null},texel:{value:0},
+const u={beat:()=>{try{return original?.beat?.()??null}catch{return null}},railFromWorld:{value:new T.Matrix4()},pigment:{value:makePigment()},hotelOrigin:{value:new T.Vector3(...district.hotel)},shadowMatrix:{value:new T.Matrix4()},shadowMapStatic:{value:null},texel:{value:0},
  moon:{value:new T.Vector3(-.75,1,.42).normalize()},sightline:{value:0},nose:{value:39},clock:{value:0},paper:{value:brush()}}
 let renderer
 try{renderer=new T.WebGLRenderer({canvas,powerPreference:'high-performance'})}
@@ -321,7 +322,7 @@ let original,playing=false,lastListen=-Infinity
 // desktop can block for hundreds of milliseconds. Browsers requiring a gesture
 // for construction get a second attempt in start(). No samples play on load.
 if (!matchMedia('(pointer:coarse)').matches) {
-  try { original=createScore() } catch { /* retry on the first music request */ }
+  try { original=createScore();original?.setBlimp?.(blimpPosition) } catch { /* retry on the first music request */ }
 }
 const right=new T.Vector3(),engine=new T.Vector3(),overhead=new T.Vector3()
 const [clubX,clubY,clubZ]=district.club,[marketX,marketY,marketZ]=district.market
@@ -345,7 +346,7 @@ async function start(){
  $('problem').hidden=true
  playing=true;play.textContent='Mute'
  try{
-   original??=createScore()
+   if(!original){original=createScore();original?.setBlimp?.(blimpPosition)}
    lastListen=-Infinity
    await original.play()
    if(playing)listen(performance.now())

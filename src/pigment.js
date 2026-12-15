@@ -167,6 +167,21 @@ export const pigmentGLSL=`
   vec4 fin=texture2D(pigment,mat2(.995,-.0998,.0998,.995)*w/7.3+vec2(.27,.71));
   float over=smoothstep(.5,.72,fin.a);
   vec4 d=mix(lay,fin,over)-.5;
+  // Up close (inside ~40 m) a sixth-size octave of the same sheet comes in: short bristle
+  // strokes 2–6 cm wide, still running down each face, while the broad lay-in steps back.
+  // It is fixed to the surface like every other tap; only its weight follows the footprint
+  // of a pixel on the wall, so nothing swims and the far city is untouched.
+  float mpp=max(length(dFdx(uv)),length(dFdy(uv)));
+  float near=1.-smoothstep(.02,.075,mpp);
+  if(near>0.){
+   // The swathes' warp shears the near strokes into marble, so the fine octave takes
+   // only a gentle bend of its own, and the warped lay-in is held well back.
+   vec2 wn=uv+.35*(mass.rg-.5);
+   vec4 hair=texture2D(pigment,mat2(.999,.044,-.044,.999)*wn/1.22+vec2(.61,.19));
+   vec4 fine=texture2D(pigment,mat2(.995,-.0998,.0998,.995)*wn/3.4+vec2(.17,.43));
+   vec4 dn=mix(fine,hair,smoothstep(.4,.68,hair.a))-.5;
+   d=mix(d,.28*d+.9*dn,near);
+  }
   float value=.6*(mass.r-.5)+(.6+.8*mass.a)*d.r;
   float tintShift=.7*(mass.g-.5)+d.g;
   float lum=max(c.r,max(c.g,c.b));

@@ -101,3 +101,46 @@ export function terrace({box,quad,glow}){
    glow(x,b+.37,z+.236,.54,0xfca75a,.37)
  }
 }
+
+// ---- Market lantern strings (Edges, 2026-12-15). strung(draw,a,b,n,sag,k) hangs n paper lanterns on
+// a drawn catenary between two fixed points a and b ([x,y,z]); the caller owns the anchors, which
+// must be real: a wall, a canopy or a pole. Three shapes in three colours, amber dominant: amber
+// globes, the odd oxblood drum with a lit waist, and a pale paper hexagon. Each has a dark cap, a
+// short dropper and a tassel, so a string reads as lanterns and not as bulbs. Same batch as the
+// caller: no extra draw calls. About 30 quads a lantern.
+const ORDER='AAOAPAAAOAAP'
+const SHADE=(c,f)=>{let o=0;for(const s of [16,8,0])o|=Math.min(255,Math.round((c>>s&255)*f))<<s;return o}
+export function strung({box,quad},a,b,n,sag,k=0){
+ const cord=0x0b0b12,cap=0x15101a,brass=0x94763a,TAU=Math.PI*2
+ const at=t=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t-sag*4*t*(1-t),a[2]+(b[2]-a[2])*t]
+ const dx=b[0]-a[0],dz=b[2]-a[2],len=Math.hypot(dx,dz)||1,px=-dz/len*.016,pz=dx/len*.016
+ // The cord: an upright ribbon and a flat one, so it draws from the street, from above and end on.
+ const S=Math.max(14,Math.ceil(len/1.1))
+ for(let i=0;i<S;i++){
+   const p=at(i/S),q=at((i+1)/S)
+   quad(p,q,[q[0],q[1]-.034,q[2]],[p[0],p[1]-.034,p[2]],cord)
+   quad([p[0]+px,p[1],p[2]+pz],[q[0]+px,q[1],q[2]+pz],[q[0]-px,q[1],q[2]-pz],[p[0]-px,p[1],p[2]-pz],cord)
+ }
+ for(const e of [a,b]){box(e[0],e[1],e[2],.16,.16,.16,brass);box(e[0],e[1]-.02,e[2],.24,.05,.24,cap)}
+ for(let i=0;i<n;i++){
+   const [x,y,z]=at((i+.5)/n),kind=ORDER[(i+k*5)%ORDER.length],ph=(i*2.4+k)%TAU,drop=.1+.09*((i*7+k)%3)
+   const P=(t,r,h)=>[x+Math.sin(t)*r,y-drop-h,z+Math.cos(t)*r]
+   // Turned paper: rows of [radius, depth below the cap, colour]. Facets alternate a little so the form turns.
+   const lathe=(m,rows)=>{
+     for(let j=1;j<rows.length;j++){
+       const [r0,h0]=rows[j-1],[r1,h1,c]=rows[j]
+       for(let f=0;f<m;f++){const t=ph+f*TAU/m,e=t+TAU/m;quad(P(t,r0,h0),P(e,r0,h0),P(e,r1,h1),P(t,r1,h1),SHADE(c,f%2?1:.9))}
+     }
+   }
+   quad([x-px,y,z-pz],[x+px,y,z+pz],[x+px,y-drop,z+pz],[x-px,y-drop,z-pz],cord)
+   let foot
+   if(kind==='A'){ // amber globe
+     lathe(6,[[.03,0],[.075,.035,cap],[.17,.12,0xffb655],[.2,.24,0xffc66a],[.17,.37,0xffa63e],[.085,.46,0xd9762a],[.07,.5,cap]]);foot=.5
+   }else if(kind==='O'){ // oxblood drum, lit at the waist
+     lathe(6,[[.03,0],[.12,.04,cap],[.125,.07,brass],[.15,.2,0xb02a1e],[.152,.26,0xffb655],[.15,.32,0xb02a1e],[.125,.47,0x8a1f19],[.12,.5,brass],[.05,.53,cap]]);foot=.53
+   }else{ // pale paper hexagon drawn to a point
+     lathe(6,[[.03,0],[.09,.035,cap],[.14,.1,0xf6e3b8],[.14,.24,0xfff0cf],[.14,.4,0xf0d6a4],[.02,.56,0xd9b98a]]);foot=.56
+   }
+   quad(P(ph,.012,foot),P(ph+TAU/2,.012,foot),P(ph+TAU/2,.03,foot+.2),P(ph,.03,foot+.2),kind==='O'?0xffb655:0x8a1f19)
+ }
+}

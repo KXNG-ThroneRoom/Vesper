@@ -4,7 +4,10 @@
 // counterweighted cage on twin rails with a great sheave wheel under the vault ribs.
 // Deterministic, no imports, no IO. World coordinates. Everything hugs the pier (r<5.4 m)
 // so the guided circuit and every existing route keep their clearance.
+// life: people on the Hollow's ledges, refilled on every build and read by src/life.js.
+export const hollowFolk=[]
 export function hollow({box,quad,glow}){
+  hollowFolk.length=0
   const cx=174,cz=-262,R=3
   const C={shell:0x1d2129,shell2:0x262b36,dark:0x0c0f15,gold:0xc8963f,brass:0x7a5a2c,
     lamp:0xffd492,warm:0x4a3524,cloth:0xb9a98a,cloth2:0x6b2a2e}
@@ -118,9 +121,8 @@ export function hollow({box,quad,glow}){
   for(const [k,u,y,coat,umb] of home){
     const t=tiers.find(q=>q[0]===y),[x,z]=P(k,u,R+1.1+.5+.5)
     void t
-    B(x,y+.35,z,.16,.7,.16,0x0f1115);B(x,y+.95,z,.34,.5,.26,coat);B(x,y+1.32,z,.24,.3,.2,coat)
-    B(x,y+1.56,z,.15,.18,.15,0x3b2b22)
-    if(umb){B(x,y+1.9,z,.03,.6,.03,0x0b0d13);B(x,y+2.18,z,.95,.05,.95,0x1d2a3a);B(x,y+2.25,z,.6,.06,.6,0x1d2a3a);B(x,y+2.31,z,.25,.05,.25,0x1d2a3a)}
+    // life: recorded here, drawn by src/life.js as a proper silhouette (was a stack of boxes)
+    hollowFolk.push([x,y,z,coat,umb,F[k][0],F[k][1]])
   }
 
   // Festoons strung by the residents between the vault ribs under the rondel: warm, uneven,

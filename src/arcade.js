@@ -5,6 +5,7 @@
 //   · the Sink           — a terraced lower town of wet lanes stepping down to y -191
 //   · the Fluted Lift, the Stair Wall and the Stair House tie every level together.
 // Zone x -158..-17, z -260..-165, y -329..-70. Units are metres.
+import {strung} from './lanterns.js'   // EDGES 2026-12-15: lantern strings
 const INK = 0x0a1022, NIGHT = 0x111a33, SLATE = 0x1b2644, STONE = 0x27324f, PALE = 0x3a4666;
 const AMBER = 0xffb04a, HONEY = 0xe58a2b, EMBER = 0x6b3f17, CREAM = 0xf3dca6;
 const VERM = 0xd23a24, TEAL = 0x2c6b66, BRASS = 0x94763a, BRASSD = 0x5a4a2a, SKIN = 0xc9a27a;
@@ -26,7 +27,11 @@ const dim = (c, k) => {
   return f(16) << 16 | f(8) << 8 | f(0);
 };
 
+// life: where the market's people stand, refilled on every build and read by src/life.js.
+export const arcadeFolk = [];
+
 export function arcade({ box, quad, glow }) {
+  arcadeFolk.length = 0;
   // ───────────────────────── deterministic chance ─────────────────────────
   let seed = 0x5eed1e;
   const rnd = () => {
@@ -121,13 +126,10 @@ export function arcade({ box, quad, glow }) {
     quad([x - rx, y + .04, z + rz], [x + rx, y + .04, z + rz], [x + rx, y + .04, z - rz], [x - rx, y + .04, z - rz], EMBER, true);
 
   /** Tiny figure, sometimes under an umbrella. */
+  // life: folk are no longer drawn here as boxes. Each is recorded (same random draws as before,
+  // so nothing else in the quarter moves) and src/life.js draws them as proper silhouettes.
   const folk = (x, y, z, brolly) => {
-    box(x, y + .6, z, .42, 1.2, .3, pick(COATS));
-    box(x, y + 1.36, z, .24, .26, .24, SKIN);
-    if (brolly) {
-      box(x + .18, y + 1.6, z, .04, 1.1, .04, INK);
-      hip(x + .18, y + 2.1, z, .85, .85, .34, .1, pick(CLOTH));
-    }
+    arcadeFolk.push([x, y, z, pick(COATS), brolly ? pick(CLOTH) : null]);
   };
   const crowd = (x0, x1, z0, z1, y, n, p = .3) => { for (let i = 0; i < n; i++) folk(R(x0, x1), y, R(z0, z1), chance(p)); };
 
@@ -142,12 +144,10 @@ export function arcade({ box, quad, glow }) {
   };
 
   /** Sagging string of bulbs between two points. */
+  // EDGES 2026-12-15 (critic #8): bulbs were loose cubes. Now paper lanterns on a drawn cord, built in src/lanterns.js.
+  let strings = 0;
   const festoon = (x0, y0, z0, x1, y1, z1, n, sag, s = 0) => {
-    for (let i = 0; i <= n; i++) {
-      const t = i / n;
-      box(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t - sag * 4 * t * (1 - t), z0 + (z1 - z0) * t, .17, .17, .17,
-        i % 4 === 2 ? VERM : i % 2 ? AMBER : CREAM, true);
-    }
+    strung({ box, quad }, [x0, y0, z0], [x1, y1, z1], n, sag, strings++);
     if (s) halo((x0 + x1) / 2, (y0 + y1) / 2 - sag, (z0 + z1) / 2, s);
   };
 
@@ -461,7 +461,7 @@ export function arcade({ box, quad, glow }) {
 
     for (const [x, s] of [[-62, 0], [-54, 5], [-42, 0], [-34, 5], [-27, 0], [-20.5, 5]]) {  // festoons fanning from the marquee
       box(x, U + 2.5, -173.6, .1, 5, .1, INK);
-      festoon(-48 + (x + 48) * .15, U + 9.4, tN + 4.6, x, U + 5, -173.6, 12, 1.6, s);
+      festoon(-48 + (x + 48) * .15, U + 9.5, tN + 2.06, x, U + 5, -173.6, 12, 1.6, s);   // EDGES: tied to the marquee's brass head, not the air in front of it
     }
     festoon(-20, U + 5, -202, -20, U + 5, -234, 14, 1.2, 5);
     for (const z of [-202, -234]) box(-20, U + 2.5, z, .1, 5, .1, INK);
@@ -599,6 +599,7 @@ export function arcade({ box, quad, glow }) {
     lamp(x,L+5.7,-173.6,.65,3.5)
     E(x-.9,x+.9,L+6.35,L+6.53,-175.4,-173.5,AMBER,true)
   }
+  for (const x of [-78,-49]) box(x,U+2.5,-173.5,.1,5,.1,INK)   // EDGES: poles for the two string ends that had none
   festoon(-78,U+4.5,-173.5,-49,U+4.8,-173.5,20,1.8,2)
   festoon(-49,U+4.8,-173.5,-20,U+4.5,-173.5,20,1.8,1)
   liftShaft(-72, -186);

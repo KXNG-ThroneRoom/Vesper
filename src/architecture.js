@@ -6,9 +6,13 @@ import {belfry} from './belfry.js'
 import {heights} from './heights.js'
 import {arcade} from "./arcade.js"
 import {crown} from "./crown.js"
-import {outskirts} from "./outskirts.js"
+import {outskirts,bridgeTram,tramAt,tramRide} from "./outskirts.js" // EDGES 2026-12-15: bridge tram
 import {station} from "./station.js"
 import {spine} from "./spine.js"
+import {sky,rig} from "./sky.js"
+import {depths,lamplighter,lamplighterAt,kitchenPuff,kitchenPuffAt} from "./depths.js"
+import {life,traffic,ink} from './life.js'
+import {blimp} from './blimp.js'
 import {createWorld} from './collision.js'
 import {levels} from './levels.js'
 import {strata} from './strata.js'
@@ -46,6 +50,9 @@ export function architecture(scene,u,captureShadows=()=>{}){
   add(arcade)
   // The Wick: public stair-tower from the abyss floor to the Moon Belvedere (src/spine.js).
   add(spine)
+  ink(add(life)) // life
+  rig(add(sky),u)
+  add(depths) // the Old Quarter and floor pockets (src/depths.js)
   captureShadows()
   // Gather static collision surfaces before adding the moving train and weather.
   const south=add(draw=>skyline(draw,true),0,0,0,Math.PI)
@@ -54,11 +61,22 @@ export function architecture(scene,u,captureShadows=()=>{}){
   hall.rotation.y=Math.PI;south.add(hall)
   south.visible=false
   const world=createWorld(scene)
+  traffic(scene,u) // life: moving cabs
+  // The marquee blimp (src/blimp.js) circles 250-340 m up on the scene clock; it wraps world.cast so its hull is solid.
+  blimp(scene,u,world)
   // The lamp-lift cage moves on the scene clock; it rides inside its rails, outside collision.
   const cage=add(liftCage,...liftAt)
   cage.children.forEach(m=>{m.frustumCulled=false;m.onBeforeRender=()=>{
     m.position.y=liftRide(u.clock?.value??0)-liftAt[1];m.updateMatrixWorld(true)}})
+  // Depths (src/depths.js): the lamplighter's round and two puffs of kitchen steam ride the scene clock, outside collision.
+  for(const [draw,at] of[[lamplighter,lamplighterAt],[kitchenPuff(1.3),t=>kitchenPuffAt(t,0)],[kitchenPuff(1.7),t=>kitchenPuffAt(t,.5)]]){
+    const g=add(draw);g.children.forEach(m=>{m.frustumCulled=false;m.onBeforeRender=()=>{
+      m.position.fromArray(at(u.clock?.value??0));m.updateMatrixWorld(true)}})}
   // Beyond the flight bounds, distant silhouettes need no collision geometry.
   add(outskirts)
+  // EDGES 2026-12-15: a lit tram crosses the Long Bridge on the east horizon (one draw call, no collision).
+  const tram=add(bridgeTram,...tramAt)
+  tram.children.forEach(m=>{m.frustumCulled=false;m.onBeforeRender=()=>{
+    m.position.z=tramRide(u.clock?.value??0);m.updateMatrixWorld(true)}})
   return {world,south,track}
 }

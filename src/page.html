@@ -25,10 +25,10 @@ button:focus-visible{outline:2px solid var(--accent)}
 #auto[aria-pressed=true]{background:var(--inset);box-shadow:inset 0 -2px 0 var(--accent)}
 #map[aria-expanded=true]{background:var(--inset);box-shadow:inset 0 -2px 0 var(--accent)}
 /* District atlas: ink night map, ivory/amber/brass hairlines, restrained Deco type. */
-#atlas{--i:#0a0d13;--iv:#efe6d2;--am:#e8a54b;--br:#a88a5a;position:fixed;inset:0;z-index:5;display:grid;place-items:center;background:rgba(5,7,11,.62);backdrop-filter:blur(2px);padding:max(10px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom))}
+#atlas{--i:#0a0d13;--iv:#efe6d2;--am:#e8a54b;--br:#a88a5a;position:fixed;inset:0;z-index:5;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;background:rgba(5,7,11,.62);backdrop-filter:blur(2px);padding:max(10px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom))}
 #atlas[hidden]{display:none}
-.atlas-card{width:min(1040px,100%);max-height:100%;display:flex;flex-direction:column;background:var(--i);color:var(--iv);border:1px solid var(--br);outline:1px solid rgba(168,138,90,.35);outline-offset:-5px;border-radius:2px;padding:12px 14px;font:13px "Optima","Avenir Next","Gill Sans",system-ui,sans-serif;box-shadow:0 20px 60px #000c}
-.atlas-card header,.atlas-card footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.atlas-card{width:min(1080px,100%);height:min(700px,100%);display:flex;flex-direction:column;background:var(--i);color:var(--iv);border:1px solid var(--br);outline:1px solid rgba(168,138,90,.35);outline-offset:-5px;border-radius:2px;padding:12px 14px;font:13px "Optima","Avenir Next","Gill Sans",system-ui,sans-serif;box-shadow:0 20px 60px #000c}
+.atlas-card header,.atlas-card footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
 .atlas-card h2{margin:0;font:400 15px "Didot","Bodoni 72","Optima",serif;letter-spacing:.32em;text-transform:uppercase;color:var(--iv)}
 .atlas-card h2 span{color:var(--am);letter-spacing:.24em;font-size:11px;margin-left:.6em}
 .atlas-card header{border-bottom:1px solid var(--br);padding-bottom:8px;margin-bottom:10px;position:relative}
@@ -36,15 +36,27 @@ button:focus-visible{outline:2px solid var(--accent)}
 .atlas-card button{color:var(--iv);font:500 12px inherit;font-family:inherit;letter-spacing:.08em;height:32px}
 .atlas-card button:hover,.atlas-card button:focus-visible{background:rgba(232,165,75,.14);outline:1px solid var(--am)}
 .atlas-x,.atlas-clear{border:1px solid rgba(168,138,90,.6)!important;text-transform:uppercase;font-size:11px!important}
-.atlas-body{display:grid;grid-template-columns:minmax(0,1fr) 170px 230px;gap:10px;min-height:0;flex:1}
+.atlas-body{display:grid;grid-template-columns:minmax(0,1fr) 172px 250px;grid-template-rows:minmax(0,1fr);gap:10px;min-height:0;flex:1}
 .atlas-body figure{margin:0;display:flex;flex-direction:column;min-height:0}
-.atlas-body canvas{width:100%;flex:1;min-height:0;display:block;height:min(62vh,560px)}
+.atlas-body canvas{width:100%;flex:1 1 0;min-height:0;height:0;display:block}
 .atlas-body figcaption{font-size:10px;letter-spacing:.06em;color:rgba(239,230,210,.6);padding-top:5px}
-.atlas-list{list-style:none;margin:0;padding:0;overflow:auto;max-height:min(62vh,580px);border-left:1px solid rgba(168,138,90,.35);padding-left:8px}
-.atlas-list button{width:100%;display:grid;grid-template-columns:8px 1fr auto;gap:8px;align-items:center;text-align:left;padding:0 6px;border-radius:0;border-bottom:1px solid rgba(168,138,90,.14)}
+/* The list: one scroll inside the card, grouped by altitude band under sticky Deco headers. */
+.atlas-list{list-style:none;margin:0;padding:0 4px 0 9px;overflow:auto;overscroll-behavior:contain;min-height:0;border-left:1px solid rgba(168,138,90,.35);scrollbar-width:thin;scrollbar-color:rgba(168,138,90,.45) transparent}
+.atlas-list ol{list-style:none;margin:0 0 6px;padding:0}
+.atlas-list h3{position:sticky;top:0;z-index:1;margin:0;display:flex;align-items:center;gap:7px;height:30px;background:var(--i);font:600 9.5px/1 "Optima","Avenir Next","Gill Sans",system-ui,sans-serif;letter-spacing:.26em;text-transform:uppercase;color:rgba(168,138,90,.95);white-space:nowrap}
+.atlas-list h3 em{flex:none;width:5px;height:5px;transform:rotate(45deg);border:1px solid var(--br)}
+.atlas-list h3 s{flex:1 1 6px;min-width:6px;height:3px;border-top:1px solid rgba(168,138,90,.5);border-bottom:1px solid rgba(168,138,90,.22)}
+.atlas-list h3 small{flex:none;font:400 9.5px "Optima","Avenir Next",system-ui,sans-serif;letter-spacing:.04em;text-transform:none;color:rgba(239,230,210,.5);font-variant-numeric:tabular-nums}
+.atlas-list .on>h3{color:var(--iv)}
+.atlas-list .on>h3 em{background:var(--am);border-color:var(--am)}
+.atlas-list .on>h3 s{border-top-color:var(--am)}
+.atlas-list [data-here]>h3 small{color:var(--am)}
+.atlas-list button{width:100%;display:grid;grid-template-columns:8px 1fr auto;gap:8px;align-items:center;text-align:left;padding:0 6px 0 4px;border-radius:0;border-bottom:1px solid rgba(168,138,90,.12);scroll-margin:34px 0 4px}
+.atlas-list .on button{border-bottom-color:rgba(168,138,90,.2)}
 .atlas-list i{width:6px;height:6px;transform:rotate(45deg)}
 .atlas-list b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.06em}
-.atlas-list small{color:rgba(239,230,210,.55);font-size:10px;font-variant-numeric:tabular-nums}
+.atlas-list button small{color:rgba(239,230,210,.55);font-size:10px;font-variant-numeric:tabular-nums}
+.atlas-list button:focus{background:rgba(232,165,75,.12);box-shadow:inset 0 0 0 1px rgba(232,165,75,.55)}
 .atlas-list [aria-current=true]{box-shadow:inset 2px 0 0 var(--am);color:var(--am)}
 .atlas-card footer{border-top:1px solid rgba(168,138,90,.35);margin-top:10px;padding-top:8px;font-size:11px;color:rgba(239,230,210,.66);letter-spacing:.05em}
 #course{position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:max-content;max-width:94vw;padding:3px 4px 3px 10px;background:rgba(10,13,19,.72);color:#efe6d2;border:1px solid rgba(168,138,90,.55);border-radius:2px;font:12px "Optima","Avenir Next",system-ui,sans-serif;letter-spacing:.05em}
@@ -57,7 +69,8 @@ button:focus-visible{outline:2px solid var(--accent)}
 #lift button{width:44px;height:44px;border:1px solid rgba(168,138,90,.7);background:rgba(10,13,19,.45);color:#efe6d2;border-radius:2px;touch-action:none;user-select:none;-webkit-user-select:none}
 @media (pointer:fine){#lift{display:none!important}}
 @media (max-width:490px){#course span{white-space:normal;line-height:1.4}#course i{font-size:15px}}
-@media (max-width:760px){.atlas-body{grid-template-columns:minmax(0,1fr) 118px;overflow:auto}.atlas-body canvas{flex:none;height:min(46vh,420px)}.atlas-list{grid-column:1/-1;max-height:none;border-left:0;padding-left:0;columns:2;column-gap:8px}.atlas-list li{break-inside:avoid}.atlas-card footer span{display:none}.atlas-card{padding:10px}}
+@media (max-width:760px){.atlas-card{padding:10px;height:100%}.atlas-body{grid-template-columns:minmax(0,1fr) 120px;grid-template-rows:min(36vh,330px) minmax(0,1fr);gap:8px}.atlas-body figcaption{display:none}.atlas-list{grid-column:1/-1;border-left:0;border-top:1px solid rgba(168,138,90,.35);padding:0 2px}.atlas-list button{height:37px}.atlas-card footer{margin-top:8px}.atlas-card footer span{display:none}}
+@media (max-height:520px) and (min-width:761px){.atlas-body figcaption{display:none}.atlas-card{padding:8px 12px}.atlas-card header{margin-bottom:6px;padding-bottom:5px}.atlas-card footer{margin-top:6px;padding-top:5px}}
 @media (max-width:490px){button,.places{padding:0 5px;font-size:12px}#glide,#play{min-width:0}nav{width:max-content}}
 @media (max-width:365px){nav{flex-wrap:wrap;justify-content:center}#help{bottom:105px}}
 </style></head>

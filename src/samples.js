@@ -304,7 +304,83 @@ export function synthesize(sr, rail) {
   }), 0.8);
 
 
-  const sounds = {rainBuf, windBuf, crackleBuf, thumpBuf, tapBuf, brushBuf, irBuf, cityIR, trainBuf, steamBuf, marketBuf, chasmBuf, airBuf};
+  // ------------------------------------------- the Wick's places (2026-12-15)
+  // Small, low-rate loops; together they add about 0.6 s of audio-rate work in the
+  // worker and nothing on the main thread beyond the buffer copy.
+
+  // Wick Yard: water finding its way down 650 m of city. Sparse drops with the
+  // little upward chirp of a drop into a shallow puddle, a faint trickle beneath.
+  const dripBuf = normalize(stereoBed(6.3, (raw, m) => {
+    const aT = lp1(900), aT2 = lp1(2600);
+    let t1 = 0, t2 = 0;
+    for (let i = 0; i < m; i++) { const x = sn(); t1 += aT * (x - t1); t2 += aT2 * (x - t2); raw[i] = (t2 - t1) * 0.05; }
+    const drops = Math.floor((m / LR) * 2.2), len = Math.floor(0.09 * LR);
+    for (let k = 0; k < drops; k++) {
+      const at = Math.floor(srnd() * (m - len)), f0 = 700 + srnd() * 900, amp = 0.15 + srnd() * srnd() * 0.85;
+      let ph = 0;
+      for (let j = 0; j < len; j++) {
+        const t = j / LR, f = f0 * (1 + 0.9 * (1 - Math.exp(-t * 70)));
+        ph += f / LR;
+        raw[at + j] += amp * Math.sin(TAU * ph) * Math.exp(-t * 55) * (1 - Math.exp(-t * 4000));
+      }
+    }
+  }), 0.8);
+
+  // Lamplighters' Bridge: planks and rope easing under the wind. Each creak is a
+  // stick-slip pulse train whose rate glides, rung through two woody resonances.
+  const creakBuf = normalize(monoAt(8.3, (d, m) => {
+    const x = new Float32Array(m);
+    for (const [s, dur, fa, fb] of [[0.6, 0.9, 55, 120], [3.9, 0.6, 90, 70], [6.1, 1.2, 48, 96]]) {
+      const at = Math.floor(s * LR), n = Math.floor(dur * LR);
+      let ph = 0;
+      for (let j = 0; j < n; j++) {
+        const q = j / n, f = fa + (fb - fa) * q + 9 * Math.sin(q * 17);
+        ph += f / LR;
+        if (ph >= 1) { ph -= 1; x[at + j] += Math.sin(Math.PI * q) * (0.6 + 0.4 * srnd()); }
+      }
+    }
+    for (const [fc, q, g] of [[520, 9, 1], [1250, 12, 0.6], [2300, 14, 0.25]]) {
+      const w = (TAU * fc) / LR, r = Math.exp(-w / (2 * q)), c1 = 2 * r * Math.cos(w), c2 = -r * r;
+      let y1 = 0, y2 = 0;
+      for (let i = 0; i < m; i++) { const y = x[i] + c1 * y1 + c2 * y2; y2 = y1; y1 = y; d[i] += y * g; }
+    }
+  }), 0.8);
+
+  // Tallow Roof: the stove. A low soft roar with wood pops and the odd sputter.
+  const fireBuf = normalize(stereoBed(5.9, (raw, m) => {
+    const aR = lp1(240), aR2 = lp1(60);
+    let r1 = 0, r2 = 0;
+    for (let i = 0; i < m; i++) { const x = sn(); r1 += aR * (x - r1); r2 += aR2 * (r1 - r2); raw[i] = (r1 - r2) * 1.6; }
+    const pops = Math.floor((m / LR) * 7), len = Math.floor(0.03 * LR);
+    for (let k = 0; k < pops; k++) {
+      const at = Math.floor(srnd() * (m - len * 3)), amp = 0.2 + srnd() * srnd() * 1.6, fc = 1400 + srnd() * 2600;
+      const burst = srnd() < 0.2 ? 3 : 1, a = lp1(fc);
+      for (let b = 0; b < burst; b++) {
+        let y = 0, z = 0;
+        const off = at + b * Math.floor((0.006 + srnd() * 0.02) * LR);
+        for (let j = 0; j < len; j++) { const t = j / LR; y += a * (sn() - y); z = y - z * 0.2; raw[off + j] += z * amp * Math.exp(-t * 260); }
+      }
+    }
+  }), 0.8);
+
+  // Loggia of Hours: the brass clock's escapement, tick and tock a tone apart.
+  const tickBuf = normalize(monoAt(2, (d, m) => {
+    for (const [s, f1, f2, amp] of [[0, 3100, 4300, 1], [0.018, 2500, 3900, 0.35], [1, 2650, 3700, 0.9], [1.018, 2200, 3300, 0.3]]) {
+      const at = Math.floor(s * LR), n = Math.floor(0.05 * LR);
+      for (let j = 0; j < n; j++) {
+        const t = j / LR, e = Math.exp(-t * 140);
+        d[at + j] += amp * e * (Math.sin(TAU * f1 * t) + 0.6 * Math.sin(TAU * f2 * t) + sn() * 0.5 * Math.exp(-t * 900));
+      }
+    }
+  }), 0.8);
+  function monoAt(seconds, fill) {
+    const b = ctx.createBuffer(1, Math.floor(seconds * LR), LR);
+    fill(b.getChannelData(0), b.length);
+    return b;
+  }
+
+  const sounds = {rainBuf, windBuf, crackleBuf, thumpBuf, tapBuf, brushBuf, irBuf, cityIR, trainBuf, steamBuf, marketBuf, chasmBuf, airBuf,
+    dripBuf, creakBuf, fireBuf, tickBuf};
   return Object.fromEntries(Object.entries(sounds).map(([name, {sampleRate,channels}]) =>
     [name, {sampleRate, channels}]));
 }

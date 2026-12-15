@@ -60,7 +60,8 @@ export const stone=`
   s*=(1.-.3*pil*near*(.5-.5*cos(7.854*q.x)))*(1.+.6*fz*near*saw);
   // bronze: reeded, verdigris gathering where the wash pools
   float stain=gfbm(q*mix(vec2(.3,.035),vec2(.08),up)+3.);
-  float rd=15.708*q.y, km=1.-smoothstep(.04,.16,px);
+  // atmos 2026-12-15: reeds (0.4 m) only within a few metres; further out they alias into scanlines.
+  float rd=15.708*q.y, km=1.-smoothstep(.004,.012,px);
   float pat=metal*smoothstep(.44,.62,stain+.2*km*(.5-.5*cos(rd))+.3*pull);
   s*=1.+.3*metal*km*sin(rd);
   s=mix(s,vec3(.24,.66,.6)*lum*(1.+.6*pull),pat*.7);

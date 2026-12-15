@@ -2,7 +2,11 @@
 // between the jewel tower (117,-323) and the east support tower (222,-311).
 // A streamline liner in the sky: stepped hull, two-storey curved glass,
 // tiered terraces, a sunburst crest, and one long arch flung east.
+// life: guests of the high rooms, refilled on every build and read by src/life.js.
+export const crownFolk = [];
+
 export function crown({ box, quad, glow }) {
+  crownFolk.length = 0;
   const INK = 0x0a1024, NAVY = 0x141d3a, SLATE = 0x232b4a, STONE = 0x343a55,
     CREAM = 0xcdbf9c, GOLD = 0xd0a04a, BRASS = 0x7d5f28, GILT = 0xb9822c,
     AMBER = 0xffb24d, HONEY = 0xffd58a, EMBER = 0xd9772a, COVE = 0xa85a22,
@@ -57,9 +61,9 @@ export function crown({ box, quad, glow }) {
     const p = (u, y) => [f.x + f.tx * u + f.nx * off, y, f.z + f.tz * u + f.nz * off];
     quad(p(u1, y0), p(u0, y0), p(v0, y1), p(v1, y1), c, e);
   };
-  const figure = (f, u, y, s = 1, off) => {
-    pane(f, u - 0.2 * s, u + 0.2 * s, y, y + 1.42 * s, SHADE, undefined, u - 0.27 * s, u + 0.27 * s, off);
-    pane(f, u - 0.12 * s, u + 0.12 * s, y + 1.46 * s, y + 1.76 * s, SHADE, undefined, undefined, undefined, off);
+  // life: the flat cards that stood here are recorded and drawn by src/life.js as silhouettes.
+  const figure = (f, u, y, s = 1, off = 0.16) => {
+    crownFolk.push([f.x + f.tx * u + f.nx * off, y, f.z + f.tz * u + f.nz * off, f.nx, f.nz, s]);
   };
 
   // ── furniture ────────────────────────────────────────────────────────────

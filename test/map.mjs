@@ -35,10 +35,28 @@ for(const mobile of [false,true]){
  const names=await page.locator('.atlas-list b').allTextContents()
  console.log(tag,'places',names.length,names.join(' | '))
  for(const want of ['Meridian','Oriole','Lyric','Belfry','Gardens','Market','Hollow','Crescent','Old Quarter','Terrace','Moon Belvedere','Lamplighters'])assert(names.some(n=>n.includes(want)),'missing '+want)
+ // Bands: grouped high to low under headers, heights sorted inside each, one scroll inside the card.
+ const bands=await page.locator('.atlas-list h3 span').allTextContents()
+ console.log(tag,'bands',bands.join(' | '))
+ assert(bands.length>=4&&bands[0]==='Above the Clouds'&&bands.at(-1)==='The Depths','bands '+bands)
+ const hs=await page.locator('.atlas-list button small').allTextContents(),num=hs.map(t=>+t.replace('−','-').replace(/[^-\d]/g,''))
+ assert(num.every((v,i)=>!i||v<=num[i-1]),'sorted by height '+num)
+ const lay=await page.evaluate(()=>{const c=document.querySelector('.atlas-card').getBoundingClientRect(),l=document.querySelector('.atlas-list');return {card:[c.top,c.bottom,c.left,c.right],scroll:l.scrollHeight>l.clientHeight,list:l.getBoundingClientRect().height,here:document.querySelectorAll('.atlas-list [data-here]').length,active:document.activeElement?.dataset.id}})
+ console.log(tag,'layout',JSON.stringify(lay))
+ assert(lay.card[0]>=0&&lay.card[1]<=vp.height+1&&lay.card[2]>=0&&lay.card[3]<=vp.width+1,'card inside viewport');assert(lay.scroll,'list scrolls in card');assert(lay.list>(mobile?180:300),'list tall enough');assert.equal(lay.here,1,'your band marked');assert(lay.active,'a row has focus on open')
+ // Keyboard: walking to the end keeps the selection in view (auto-scroll), and Home returns.
+ if(!mobile){
+  await page.keyboard.press('End');await page.waitForTimeout(80)
+  const vis=()=>page.evaluate(()=>{const b=document.activeElement.getBoundingClientRect(),l=document.querySelector('.atlas-list').getBoundingClientRect();return b.top>=l.top+28&&b.bottom<=l.bottom+1})
+  assert(await vis(),'End row visible')
+  for(let k=0;k<8;k++)await page.keyboard.press('ArrowUp')
+  assert(await vis(),'row visible after ArrowUp');await page.keyboard.press('Home');assert(await vis(),'Home row visible')
+  await page.screenshot({path:`after/atlas-${tag}-home.jpg`,quality:90})
+ }
  // Choose a destination: atlas closes, flight resumes, course shows.
  const pick=mobile?'wick-yard':'moon-belvedere'
- if(mobile)await page.tap(`.atlas-list button[data-id="${pick}"]`)
- else{const i=await page.locator('.atlas-list button').evaluateAll((b,id)=>b.findIndex(x=>x.dataset.id===id),pick);for(let k=0;k<i;k++)await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter')}
+ if(mobile){await page.locator(`.atlas-list button[data-id="${pick}"]`).scrollIntoViewIfNeeded();await page.screenshot({path:`after/atlas-${tag}-scrolled.jpg`,quality:90});await page.tap(`.atlas-list button[data-id="${pick}"]`)}
+ else{const [i,f]=await page.locator('.atlas-list button').evaluateAll((b,id)=>[b.findIndex(x=>x.dataset.id===id),b.indexOf(document.activeElement)],pick);assert(i>=0&&f>=0);for(let k=0;k<Math.abs(i-f);k++)await page.keyboard.press(i>f?'ArrowDown':'ArrowUp');assert.equal(await page.evaluate(()=>document.activeElement.dataset.id),pick);await page.keyboard.press('Enter')}
  await page.waitForTimeout(300)
  let s=await st();assert.equal(s.open,false);assert.equal(s.paused,false);assert.equal(s.target,pick);assert.equal(await glide(),'Pause')
  assert.deepEqual(s.keys,[],'no stuck keys');assert(await page.locator('#course').isVisible(),'course visible')

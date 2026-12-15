@@ -14,8 +14,10 @@ export function weather(scene,uniforms){
     fragmentShader:noise+`
     varying vec2 q;uniform vec3 tint;uniform float strength;
     void main(){float f=abs(q.x-.5)*2./(.078+.922*q.y);
+    // The beams live under the cloud sea; from above the deck they are hidden.
+    if(cameraPosition.y>490.)discard;
     float air=.82+.34*n(q*vec2(2.,13.)+clock*.055);
-    gl_FragColor=vec4(tint,strength*air*(1.-smoothstep(.03,1.,f))*pow(1.-q.y,1.6));}`})
+    gl_FragColor=vec4(tint,strength*air*(1.-smoothstep(.03,1.,f))*pow(1.-q.y,1.6)*(1.-smoothstep(440.,490.,cameraPosition.y)));}`})
    const mesh=new T.Mesh(new T.PlaneGeometry(width,length).translate(0,length/2,0),material)
    mesh.position.set(x,y,z);mesh.rotation.z=angle;scene.add(mesh)
  }
@@ -57,6 +59,8 @@ export function weather(scene,uniforms){
     gl_Position=projectionMatrix*vec4(v,1.);
     streak=uv;
     float weight=smoothstep(1.,4.2,reach)*(1.-smoothstep(20.,37.,reach))*(.102+.243*drop.w);
+    // It rains from the cloud sea down; above the deck the night is dry.
+    weight*=1.-smoothstep(475.,520.,cameraPosition.y);
     vec3 lamp=vec3(sign(p.x)*2.32,p.x<0.?.17:1.16,-3.38);
     float gold=exp(-.58*length(p-lamp));
     tint=weight*(vec3(.56,.81,1.)+gold*vec3(3.2,1.34,.32));

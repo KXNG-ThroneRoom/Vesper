@@ -202,7 +202,6 @@ export function strata({box,quad,glow}){
 
  // II. Above the gallery: private lifts, a glass rotunda, hanging gardens. Only undersides are owed to the street.
  const iron=0x0a0911,bronze=0x58332a,trim=0xae683a,gold=0xe2a650,lite=0xffdb8b,Z=-26
- const leaf=[0x12261d,0x1b3627,0x274832]
  function ring(x,z,y0,y1,r0,r1,n,c,c2=c){
    for(let i=0;i<n;i++){
      const a=(i+.5)/n*Math.PI*2,b=(i+1.5)/n*Math.PI*2,ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b)
@@ -254,26 +253,180 @@ export function strata({box,quad,glow}){
    box(x,y+17,Z,1.6,1.6,1.6,lite);box(x,y+18,Z,2,.2,2,gold);box(x,y+21,Z,.24,6,.24,gold)
    glow(x,y+4,Z+9,16,0xffb361,.28);glow(x,y-1.5,Z,13,0xff9a3c,.22)
  }
- // Hanging gardens stepped off the east tower: brass rails, clipped cypress, vines let down over the edge.
- function garden(y,xo,z0,z1){
-   const xc=(28+xo)/2,w=28-xo,zc=(z0+z1)/2,d=z1-z0,n=Math.max(1,Math.round((d-4)/4.5))
-   box(xc,y-.4,zc,w,.8,d,iron);box(xc,y+.06,zc,w+.3,.12,d+.3,gold)
-   box(xo-1.2,y-.4,zc,2.4,.8,d*.5,iron);box(xo-1.2,y+.06,zc,2.7,.12,d*.5+.3,gold)
+ // Hanging Gardens stepped off the east tower (replanted by Edges, 2026-12-15): the private paradise
+ // of the people who never touch the ground. Two bracketed decks, each a composed garden: clipped
+ // hedges and topiary, umbrella pines, a jade pool, a lit glasshouse, a pergola walk and a little
+ // temple on the upper prow. Vines are let down over every balustrade into the drop.
+ // Second pass (2026-12-15): foliage is drawn as soft dark silhouettes. Every plant is one tone per
+ // course on ten or twelve sides, never two tones alternating round a form, and the glasshouse and
+ // lamps carry the colour. Lawns and water are laid as shallow 38° ridges because the building
+ // shader blackens anything that faces straight up; ridged, they keep their colour from the air.
+ const dark=[0x07130e,0x0b1c13,0x10271a],pave=0x191a22,bark=0x140f0e,jade=0x2f9aa0,bloom=0x8d7fa6
+ const disc=(x,z,y,r,n,c,c2=c)=>ring(x,z,y,y,r,0,n,c,c2)
+ // Turned form: rows of [height, radius] as fractions; the upper courses take the lighter tone.
+ function turned(x,z,y,h,r,rows,n=10){
+   for(let i=1;i<rows.length;i++){
+     const c=dark[rows[i][0]>.8?1:0]
+     ring(x,z,y+rows[i-1][0]*h,y+rows[i][0]*h,rows[i-1][1]*r,rows[i][1]*r,n,c)
+   }
+ }
+ const BALL=[[0,0],[.07,.5],[.22,.85],[.42,1],[.62,.93],[.8,.7],[.93,.4],[1,0]]
+ const FLAME=[[0,.3],[.06,.68],[.16,.92],[.3,1],[.48,.86],[.66,.6],[.84,.3],[1,0]]
+ const CROWN=[[0,.2],[.1,.7],[.26,.95],[.45,1],[.66,.86],[.85,.55],[1,0]]
+ const MOUND=[[0,.55],[.3,1],[.62,.92],[.86,.55],[1,0]]
+ const ball=(x,y,z,r)=>turned(x,z,y-r,2*r,r,BALL)
+ const cypress=(x,z,y,h,r=.95)=>turned(x,z,y,h,r,FLAME,9)
+ function pine(x,z,y,h,r){ // umbrella pine: bare forked trunk, a low wide canopy of rounded lobes
+   box(x,y+h/2,z,.3,h,.3,bark);box(x+.45,y+h*.82,z-.3,.15,h*.36,.15,bark);box(x-.4,y+h*.86,z+.35,.13,h*.28,.13,bark)
+   for(const [dx,dz,k,dy] of [[0,0,1,0],[r*.62,-r*.4,.66,.35],[-r*.55,r*.5,.6,-.2],[r*.1,r*.7,.5,.15],[-r*.5,-r*.55,.48,.3]])
+     turned(x+dx,z+dz,y+h+dy-.7,r*k*.95,r*k,CROWN,12)
+ }
+ function hedge(x0,z0,x1,z1,y,h){
+   const w=Math.abs(x1-x0),d=Math.abs(z1-z0),cx=(x0+x1)/2,cz=(z0+z1)/2
+   box(cx,y+h/2,cz,w,h,d,dark[0]);box(cx,y+h+.05,cz,Math.max(.2,w-.22),.1,Math.max(.2,d-.22),dark[1])
+ }
+ // Ridged ground: strips 0.2 m wide rising 0.16, alternately facing each way.
+ function ridged(x0,z0,x1,z1,y,c,c2=c){
+   const n=Math.max(2,Math.round((x1-x0)/.2)),w=(x1-x0)/n
+   for(let i=0;i<n;i++){const a=x0+i*w,b=a+w,u=i%2;quad([a,y+(u?.16:0),z0],[b,y+(u?0:.16),z0],[b,y+(u?0:.16),z1],[a,y+(u?.16:0),z1],u?c2:c)}
+ }
+ const lawn=(x0,z0,x1,z1,y)=>ridged(x0,z0,x1,z1,y+.2,0x12301c,0x0e2616)
+ function planter(x,z,y,s=1.3){box(x,y+.6,z,s,1,s,bronze);box(x,y+1.14,z,s+.2,.1,s+.2,gold)}
+ function bollard(x,z,y){box(x,y+.45,z,.14,.7,.14,iron);box(x,y+.9,z,.24,.22,.24,lite);glow(x,y+.8,z,2.4,0xffc875,.3)}
+ // Vines over an edge: rounded clumps sitting on the rail, and fine strands of small paired leaves
+ // let down into the drop. ax 1: the edge runs along x at z=fixed.
+ function vines(ax,fixed,from,to,y,out,reach,rail=.55){
+   for(let u=from;u<to;u+=.22+R()*.4){
+     const high=R()<rail,top=high?1.16:.1,l=.5+R()*R()*reach,o=fixed+out*(.1+R()*.2),sway=(R()-.5)*.36,c=pick(dark)
+     const P=(du,dy)=>ax?[u+du,y+dy,o]:[o,y+dy,u+du]
+     if(R()<.75){const r=.36+R()*.3,q=o+out*.22,cx=ax?u:q,cz=ax?q:u;turned(cx,cz,y+top-r*1.25,r*1.55,r,MOUND,7)}
+     quad(P(-.025,top),P(.025,top),P(sway+.02,top-l),P(sway-.02,top-l),dark[0])
+     for(let t=.2+R()*.2;t<l;t+=.17+R()*.14){
+       const cc=sway*t/l,a=.13+R()*.12,yy=top-t
+       for(const s of [-1,1])quad(P(cc,yy),P(cc+s*a,yy+.05),P(cc+s*a*1.15,yy-.1),P(cc+s*a*.3,yy-.17),c)
+     }
+     if(R()<.05)quad(P(sway-.1,top-l),P(sway+.1,top-l),P(sway+.04,top-l-.6),P(sway-.04,top-l-.6),bloom)
+   }
+ }
+ // An old creeper let go for years: a soft tapering beard of leaf in three crossed planes, scalloped
+ // down its edges, so it shows from the street below, from the air beside it and from above.
+ function cascade(x,z,y,len,w){
+   turned(x,z,y-.2,w*.9,w*.62,BALL,9)
+   for(const [ax,az,k] of [[1,0,0],[0,1,1],[.7,-.7,0]]){
+     const n=9,W=[],J=[]
+     for(let i=0;i<=n;i++){const t=i/n;W.push(w*(1-t)**.7*(.85+R()*.3));J.push(i?J[i-1]+(R()-.5)*w*.14:0)}
+     const P=(u,dy)=>[x+ax*u,y+dy,z+az*u]
+     for(let i=0;i<n;i++){
+       const y0=-len*(i/n)**1.15,y1=-len*((i+1)/n)**1.15,bulge=W[i]*.12
+       quad(P(J[i]-W[i]/2-bulge,y0-.15),P(J[i]+W[i]/2+bulge,y0-.15),P(J[i+1]+W[i+1]/2,y1),P(J[i+1]-W[i+1]/2,y1),dark[k])
+       quad(P(J[i]-W[i]/2,y0),P(J[i]+W[i]/2,y0),P(J[i]+W[i]/2+bulge,y0-.15),P(J[i]-W[i]/2-bulge,y0-.15),dark[k])
+     }
+   }
+ }
+ // The bracketed deck every garden stands on: coffered and lit beneath, brass rail, paved top.
+ function deck(y,xo,z0,z1,reach){
+   const xc=(28+xo)/2,w=28-xo,zc=(z0+z1)/2,d=z1-z0
+   box(xc,y-.4,zc,w,.8,d,iron);box(xc,y+.06,zc,w+.3,.12,d+.3,gold);box(xc,y+.14,zc,w-.2,.1,d-.2,pave)
+   box(xo-1.2,y-.4,zc,2.4,.8,d*.5,iron);box(xo-1.2,y+.06,zc,2.7,.12,d*.5+.3,gold);box(xo-1.2,y+.14,zc,2.3,.1,d*.5-.2,pave)
    corbels(28,y-.8,-1,3)
    for(let x=xo+2;x<27;x+=3.4)for(let zz=z0+2;zz<z1-1;zz+=3.4)box(x,y-.84,zz,2.4,.1,2.4,R()>.45?0x7e3f27:0xf49945)
    for(const zz of [z0+.2,z1-.2]){box(xc,y+1.1,zz,w,.12,.12,gold);for(let x=xo+.3;x<28;x+=1.7)box(x,y+.6,zz,.1,1,.1,trim)}
-   box(xo+.2,y+1.1,zc,.12,.12,d,gold);for(let zz=z0+.3;zz<z1;zz+=1.7)box(xo+.2,y+.6,zz,.1,1,.1,trim)
-   for(let i=0;i<=n;i++){
-     const x=xo+1.6,zz=z0+2+(d-4)*i/n,h=5.5+R()*3
-     box(x,y+.6,zz,1.3,1.2,1.3,bronze);box(x,y+1.24,zz,1.5,.1,1.5,gold)
-     ring(x,zz,y+1.2,y+1.2+h*.3,.45,1,6,leaf[0],leaf[1]);ring(x,zz,y+1.2+h*.3,y+1.2+h,1,0,6,leaf[0],leaf[1])
-     glow(x,y+1.6,zz+.9,3,0xffc875,.3)
-   }
-   for(const zz of [z0-.1,z1+.1])for(let x=xo+.5;x<27.5;x+=.7+R()*1.1){const l=1.5+R()*R()*9;box(x,y-.3-l/2,zz,.35+R()*.3,l,.2,pick(leaf))}
-   for(let zz=z0+.5;zz<z1;zz+=.9+R()*1.4){const l=1+R()*R()*6;box(xo-(Math.abs(zz-zc)<d*.25?2.5:.1),y-.3-l/2,zz,.2,l,.35+R()*.3,pick(leaf))}
-   for(const zz of [z0+3,z1-3]){box(23.4,y+2.2,zz,.2,4.4,.2,trim);box(25.7,y+4.4,zz,4.6,.2,.3,gold)}
-   box(23.4,y+4.55,zc,.3,.14,d-4,gold)
-   glow(xc,y+2,z1,12,0xffb361,.16);glow(xc,y-1.5,zc,10,0xff9a3c,.16)
+   // the rail returns round the prow, so nobody steps off the edge
+   const pa=zc-d*.25,pb=zc+d*.25,px=xo-2.3
+   for(const [a,b] of [[z0,pa],[pb,z1]]){box(xo+.2,y+1.1,(a+b)/2,.12,.12,b-a,gold);for(let zz=a+.3;zz<b;zz+=1.7)box(xo+.2,y+.6,zz,.1,1,.1,trim)}
+   box(px,y+1.1,zc,.12,.12,pb-pa,gold);for(let zz=pa+.2;zz<pb;zz+=1.4)box(px,y+.6,zz,.1,1,.1,trim)
+   for(const zz of [pa+.1,pb-.1]){box(xo-1.1,y+1.1,zz,2.5,.12,.12,gold);for(let x=px;x<xo+.3;x+=1.2)box(x,y+.6,zz,.1,1,.1,trim)}
+   vines(1,z0,xo+.4,27.6,y,-1,reach);vines(1,z1,xo+.4,27.6,y,1,reach)
+   vines(0,xo,z0+.3,pa,y,-1,reach*.8);vines(0,xo,pb,z1-.3,y,-1,reach*.8);vines(0,px-.1,pa,pb,y,-1,reach*1.25)
+   // long trailers at the corners, where a gardener has let them go for years
+   for(const zz of [z0,z1])for(let k=0;k<5;k++){const l=6+R()*reach*1.1;box(xo+.3+R()*1.6,y-l/2,zz+(zz===z0?-.12:.12),.16+R()*.2,l,.12,pick(dark))}
+   cascade(xo+.5,z0-.2,y+.7,reach*1.1+R()*5,1.7);cascade(xo+.6,z1+.2,y+.7,reach*.8+R()*5,1.5);cascade(px-.15,pa+.8,y+.7,reach*.9+R()*4,1.3)
+   cascade(24.5,z1+.2,y+.7,reach*.6+R()*4,1.4);cascade(22,z0-.2,y+.7,reach*.7+R()*4,1.2)
+   glow(xc,y-1.5,zc,10,0xff9a3c,.16)
+   return {xc,zc,pa,pb,px}
  }
- garden(128,15,-36,-16);garden(152,19,-33,-19)
+ // Lean-to glasshouse against the tower wall: iron bars, lit panes, palms pressed to the glass.
+ function glasshouse(x0,x1,z0,z1,y){
+   const eave=3.3,ridge=7.5,glass=[0xf5ae65,0xcd7535,0xd9b25c],n=Math.round((z1-z0)/1.05),dz=(z1-z0)/n
+   box((x0+x1)/2,y+.45,(z0+z1)/2,x1-x0,.6,z1-z0,bronze);box((x0+x1)/2,y+.78,(z0+z1)/2,x1-x0+.16,.08,z1-z0+.16,gold)
+   for(let i=0;i<n;i++){
+     const a=z0+i*dz,b=a+dz,door=i===Math.floor(n/2)
+     quad([x0,y+.8,a],[x0,y+.8,b],[x0,y+eave,b],[x0,y+eave,a],door?0xffdb8b:glass[i%2])
+     for(let k=0;k<3;k++){ // roof panes climbing to the wall, cooler toward the ridge
+       const u0=k/3,u1=(k+1)/3,X=u=>x0+(x1-x0)*u,Y=u=>y+eave+(ridge-eave)*u
+       quad([X(u0),Y(u0),a],[X(u0),Y(u0),b],[X(u1),Y(u1),b],[X(u1),Y(u1),a],glass[(i+k)%3])
+     }
+     quad([x0-.03,y+eave,a-.05],[x0-.03,y+eave,a+.05],[x1,y+ridge+.03,a+.05],[x1,y+ridge+.03,a-.05],iron)   // rafter
+     box(x0,y+2.15,a,.12,2.7,.12,iron)
+   }
+   box(x0,y+2.15,z1,.12,2.7,.12,iron);box(x0,y+eave,(z0+z1)/2,.2,.16,z1-z0+.2,gold);box(x0,y+2.3,(z0+z1)/2,.1,.08,z1-z0,iron)
+   box(x1-.1,y+ridge+.2,(z0+z1)/2,.3,.3,z1-z0+.3,gold)
+   for(const zz of [z0,z1]){ // glazed gable ends
+     const m=Math.round((x1-x0)/1.1)
+     for(let i=0;i<m;i++){
+       const a=x0+(x1-x0)*i/m,b=x0+(x1-x0)*(i+1)/m,Y=x=>y+eave+(ridge-eave)*(x-x0)/(x1-x0)
+       quad([a,y+.8,zz],[b,y+.8,zz],[b,Y(b),zz],[a,Y(a),zz],glass[i%2]);box(a,y+2.15,zz,.12,2.7,.12,iron)
+     }
+   }
+   // palms and ferns inside, drawn against the lit glass
+   for(let zz=z0+.7;zz<z1-.5;zz+=1.3+R()*1.2){
+     const h=1.4+R()*1.5,f=x0-.05
+     quad([f,y+.8,zz-.06],[f,y+.8,zz+.06],[f,y+.8+h,zz+.06],[f,y+.8+h,zz-.06],dark[0])
+     for(const s of [-1,1])for(let k=0;k<3;k++){const l=.6+R()*.7,r=.25+k*.3
+       quad([f,y+.8+h,zz],[f,y+.8+h+.1,zz],[f,y+.8+h-r*l*.6+.25,zz+s*l],[f,y+.8+h-r*l-.05,zz+s*l*.95],dark[k%2])}
+   }
+   glow(x0-1.2,y+2.2,(z0+z1)/2,9,0xffb361,.34);glow((x0+x1)/2,y+6,(z0+z1)/2,8,0xffc875,.22)
+ }
+ // A little round temple: eight slim columns, stepped copper roof, one lamp under the ceiling.
+ function temple(x,z,y,r){
+   disc(x,z,y+.34,r+.5,8,pave,0x20212b);ring(x,z,y+.1,y+.34,r+.5,r+.5,8,iron);disc(x,z,y+.36,r*.62,8,0x7a441e,0x9a5927)
+   for(let i=0;i<8;i++){const a=(i+.5)/8*Math.PI*2,cx=x+Math.cos(a)*r,cz=z+Math.sin(a)*r
+     box(cx,y+1.95,cz,.2,3.2,.2,iron);box(cx,y+.5,cz,.34,.3,.34,trim);box(cx,y+3.5,cz,.34,.14,.34,gold)}
+   disc(x,z,y+3.58,r+.25,8,0xf5ae65,0xcd7535)                                     // lit ceiling, owed to the street below
+   ring(x,z,y+3.6,y+4.05,r+.3,r+.3,8,iron);ring(x,z,y+4.05,y+4.2,r+.5,r+.5,8,gold)
+   ring(x,z,y+4.2,y+5.1,r+.45,r*.62,8,0x1f3f3a,0x16302d);ring(x,z,y+5.1,y+5.25,r*.66,r*.66,8,gold)
+   ring(x,z,y+5.25,y+6.5,r*.6,0,8,0x16302d,0x1f3f3a);box(x,y+7,z,.14,1.2,.14,gold)
+   box(x,y+3.1,z,.06,.9,.06,trim);box(x,y+2.5,z,.5,.6,.5,lite);glow(x,y+2.4,z,6.5,0xffb361,.5)
+ }
+ { // Lower garden, y 128: glasshouse to the north, pool and pine to the south, a pergola walk to the prow.
+   const y=128,xo=15,z0=-36,z1=-16,{zc,pa,pb,px}=deck(y,xo,z0,z1,10)
+   glasshouse(22.4,27.7,z0+.7,-29.8,y)
+   lawn(16.2,z0+1,21.6,-29.4,y);ball(18,y+1.25,-33.4,1);ball(20.3,y+1,-31.2,.75);ball(19.6,y+.85,-34.3,.6);cypress(17,-30.3,y+.2,4.6,.8)
+   hedge(16,z0+.55,22,z0+1.1,y+.2,.9)
+   // jade pool with a brass kerb and one thin jet
+   ridged(17.2,-23,22.4,-18.2,y+.22,jade,0x278a90);for(const [a,b,c,dd] of [[19.8,-23.1,5.5,.2],[19.8,-18.1,5.5,.2],[17.1,-20.6,.2,5],[22.5,-20.6,.2,5]])box(a,y+.3,b,c,.24,dd,trim)
+   box(19.8,y+.95,-20.6,.07,1.3,.07,0xbfe6e2);box(19.8,y+.36,-20.6,.5,.12,.5,gold);glow(19.8,y+.6,-20.6,6,0x4fb7b3,.36)
+   lawn(22.9,-23.4,27.6,-17.6,y);pine(25.4,-19.6,y+.2,6.4,3.1);ball(23.6,y+.95,-22.3,.72)
+   hedge(16,z1-1.1,27.6,z1-.55,y+.2,.9);hedge(22.9,-23.9,27.6,-23.5,y+.2,.6)
+   // planters either side of the prow opening
+   for(const zz of [z0+2.2,pa-.9,pb+.9,z1-2.2]){planter(xo+1.5,zz,y+.1);cypress(xo+1.5,zz,y+1.2,5+R()*2.6);glow(xo+1.5,y+1.6,zz+.9,3,0xffc875,.28)}
+   // pergola from the lift door to the prow: vine roof, three hanging lamps
+   for(const zz of [zc-1.6,zc+1.6]){
+     for(const x of [16.2,19.4,22.6])box(x,y+1.8,zz,.16,3.2,.16,trim)
+     box(19.4,y+3.45,zz,7.4,.14,.2,gold)
+   }
+   for(let x=15.9;x<23;x+=.8){box(x,y+3.58,zc,.1,.08,3.9,trim);if(R()<.85)turned(x,zc+(R()-.5)*2.4,y+3.55,.5+R()*.3,.6+R()*.5,BALL,8)}
+   vines(1,zc-1.75,16,23,y+3.5,-1,2.2,0);vines(1,zc+1.75,16,23,y+3.5,1,2.2,0)
+   for(const x of [17.8,21]){box(x,y+3.1,zc,.05,.7,.05,trim);box(x,y+2.62,zc,.34,.42,.34,lite);glow(x,y+2.5,zc,4.5,0xffb361,.42)}
+   // on the prow: a lamp standard and two clipped balls, the last thing before the drop
+   box(px+.9,y+1.5,zc,.14,2.7,.14,iron);box(px+.9,y+3,zc,.46,.5,.46,lite);box(px+.9,y+3.32,zc,.66,.1,.66,gold);glow(px+.9,y+2.9,zc,7,0xffb361,.45)
+   for(const zz of [pa+.9,pb-.9]){planter(px+1,zz,y+.1,1);ball(px+1,y+1.9,zz,.7)}
+   bollard(22.7,-24.6,y+.2);bollard(22.7,-17.4,y+.2);bollard(21.9,-29.2,y+.2)
+   glow((28+xo)/2,y+2,z1,12,0xffb361,.16)
+ }
+ { // Upper garden, y 152: the temple on the prow between two parterres.
+   const y=152,xo=19,z0=-33,z1=-19,{zc,pa,pb,px}=deck(y,xo,z0,z1,13)
+   temple(xo-.1,zc,y+.1,2.15)
+   for(const s of [-1,1]){
+     const a=s<0?z0+.6:z1-3.9,b=a+3.3
+     for(const [x0,x1,za,zb] of [[20.2,27.4,a,a+.4],[20.2,27.4,b-.4,b],[20.2,20.6,a,b],[27,27.4,a,b]])hedge(x0,za,x1,zb,y+.2,.55)
+     lawn(20.6,a+.4,27,b-.4,y)
+     // a chevron of darker box in the lawn, and three balls stepping down in size
+     for(let k=0;k<3;k++)ball(21.9+k*1.7,y+.62,(a+b)/2+(k-1)*.5*s,.42)
+     ball(26.2,y+1.15,(a+b)/2,.95);cypress(20.9,s<0?a+.9:b-.9,y+.2,4.4,.7)
+     bollard(21.9,s<0?b+.5:a-.5,y+.2)
+   }
+   pine(24.2,z1-2.2,y+.2,5.4,2.6)
+   glow((28+xo)/2,y+2,z1,10,0xffb361,.16)
+ }
 }

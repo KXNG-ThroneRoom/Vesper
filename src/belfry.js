@@ -1,5 +1,5 @@
-// Belfry: a slender charcoal broadcasting tower. Fluted core, four detached
-// corner buttresses carrying open lanterns and spires, great traceried lancets,
+// Belfry: a slender charcoal broadcasting tower. Fluted core, four engaged
+// corner piers (free above the second setback) carrying open lanterns and spires, great traceried lancets,
 // and a stained-glass jewel lantern under a winged needle.
 // Local metres, centre x=z=0, y absolute up, +z faces the camera.
 export function belfry({box, quad, glow}) {
@@ -234,10 +234,30 @@ export function belfry({box, quad, glow}) {
       const off = (p, s) => [p[0] + d[0] * s, p[1], p[2] + d[2] * s]
       Q(E0, off(E0, 1.2), off(E1, .12), E1, ex === sx && ez === sz ? C.gilt : C.copper)
     }
-    // bridges across the slot to the core
-    for (const y of [38, 54, 76, 98, 114]) {
-      const h = y < 72 ? 3 : y < 102 ? 2.6 : 2.1
-      B(sx * (HX - 1), sx * (PX - h + 1.2), y, y + 1.1, sz * (HZ - 1), sz * (PZ - h + 1.2), C.slate)
+    // Web between core and pier (Edges, 2026-12-15). The slot used to be crossed by five loose tie
+    // slabs, which read from below as boxes hanging beside the shaft. It is now closed by a stepped
+    // web up to the second setback, so each pier is engaged and the tower stands as one mass with
+    // stepped corners. The old tie levels survive as belt courses; stair slits light the web.
+    // Above y 102 the pier stands free again, tied once to the parapet on corbels.
+    for (const [h, y0, y1, e] of [[3, -44, 72, 1.3], [2.6, 72, 102, .6]]) {
+      const ex = PX - h + e, ez = PZ - h + e
+      B(sx * (HX - 1), sx * ex, y0, y1, sz * (HZ - 1), sz * ez, C.stone)
+      B(sx * (HX - 1), sx * (ex + .25), y1 - .55, y1, sz * (HZ - 1), sz * (ez + .25), C.slate)
+      for (const y of y0 < 72 ? [38, 54] : [76, 98]) {
+        B(sx * (HX - 1), sx * (ex + .2), y, y + .6, sz * (HZ - 1), sz * (ez + .2), C.slate)
+        B(sx * (HX - 1), sx * (ex + .26), y + .6, y + .72, sz * (HZ - 1), sz * (ez + .26), C.bronze)
+      }
+      // one narrow stair light on each outward face of the web, a few storeys lit
+      const wx = sx * (HX + 2.3), wz = sz * (HZ + 1.9), fx = sx * (ex + .06), fz = sz * (ez + .06)
+      for (let y = Math.max(y0 + 8, -30); y + 4 < y1 - 2; y += 13) {
+        if (rnd() < .5) { Q([wx - .4, y, fz], [wx + .4, y, fz], [wx + .4, y + 3.4, fz], [wx - .4, y + 3.4, fz], roomTint(), true); B(wx - .6, wx + .6, y - .3, y, fz - sz * .1, fz + sz * .25, C.slate) }
+        if (rnd() < .5) { Q([fx, y, wz - .4], [fx, y, wz + .4], [fx, y + 3.4, wz + .4], [fx, y + 3.4, wz - .4], roomTint(), true); B(fx - sx * .1, fx + sx * .25, y - .3, y, wz - .6, wz + .6, C.slate) }
+      }
+    }
+    B(sx * (HX - 1), sx * (PX - .9), 114, 115.1, sz * (HZ - 1), sz * (PZ - .9), C.slate)
+    for (const j of [1, 2]) {
+      B(sx * (HX - 1), sx * (HX + 3.2 - j * 1.3), 114 - j * .9, 115 - j * .9, sz * (HZ - 1), sz * (HZ + 2.6 - j * 1.1), C.body)
+      B(sx * (PX - 2.1 - 2.6 + j * 1.1), sx * (PX - .9), 114 - j * .9, 115 - j * .9, sz * (PZ - 2.1 - 2.2 + j * .9), sz * (PZ - .9), C.body)
     }
     // flying strut to the crown
     const p0 = [sx * (PX - 2.1), 122.6, sz * (PZ - 2.1)], p1 = [sx * 10.6, 128.6, sz * 8.6]
