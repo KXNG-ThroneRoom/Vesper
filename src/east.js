@@ -38,18 +38,27 @@ export function crescent({box,quad,glow}){
     glow(x,y+5.55,z,2.6,0xffc98a,1)
   }
   function fig(x,y,z,coat,umb,hat){
-    B(x,y+.4,z,.32,.8,.24,0x0f1115);B(x,y+1.15,z,.46,.72,.32,coat);B(x,y+1.64,z,.2,.24,.2,0x3b2b22)
-    if(umb!=null){B(x+.1,y+1.9,z,.04,.62,.04,C.ink);B(x+.1,y+2.24,z,1.1,.08,1.1,umb);B(x+.1,y+2.32,z,.55,.08,.55,umb)}
-    else if(hat)B(x,y+1.79,z,.34,.06,.34,C.ink)
+    // Drawn silhouette: long coat flaring to the hem, narrow waist, sloped shoulders, small head.
+    B(x-.07,y+.2,z,.08,.4,.09,0x0f1115);B(x+.07,y+.2,z,.08,.4,.09,0x0f1115)
+    B(x,y+.62,z,.4,.44,.26,coat);B(x,y+1.0,z,.32,.34,.22,coat);B(x,y+1.3,z,.38,.26,.22,coat)
+    B(x,y+1.46,z,.26,.08,.18,coat);B(x,y+1.53,z,.08,.08,.08,0x3b2b22);B(x,y+1.66,z,.17,.2,.17,0x3b2b22)
+    if(umb!=null){B(x+.1,y+1.95,z,.025,.7,.025,C.ink)
+      B(x+.1,y+2.2,z,1.15,.04,1.15,umb);B(x+.1,y+2.25,z,.86,.05,.86,umb);B(x+.1,y+2.31,z,.52,.06,.52,umb);B(x+.1,y+2.37,z,.2,.06,.2,umb)}
+    else if(hat){B(x,y+1.77,z,.36,.03,.36,C.ink);B(x,y+1.84,z,.2,.12,.2,C.ink)}
   }
   function cab(x,y,z,ax,dir,body,trim){
     const cb=(a,h0,b,la,h,lb,c)=>ax==='x'?B(x+a*dir,y+h0,z+b,la,h,lb,c):B(x+b,y+h0,z+a*dir,lb,h,la,c)
-    cb(0,.62,0,4.4,.5,1.62,body);cb(1.2,.98,0,1.7,.28,1.15,body);cb(2.26,.78,0,.12,.56,.72,C.brass)
-    cb(-.45,1.16,0,2.1,.46,1.48,C.glass);cb(-.45,1.46,0,2.25,.16,1.52,trim);cb(-.45,1.62,0,.46,.16,.22,0xf0b45a)
+    // Streamline body: stepped so the hood, cabin and tail read as one drawn curve.
+    cb(0,.6,0,4.1,.42,1.5,body);cb(1.25,.92,0,1.75,.26,1.05,body);cb(1.85,.88,0,.7,.16,.8,body)
+    cb(-1.75,.88,0,.9,.22,1.3,body);cb(-2.1,.8,0,.4,.16,1.1,body);cb(2.2,.74,0,.14,.48,.66,C.brass)
+    cb(-.45,1.13,0,1.9,.4,1.42,C.glass);cb(-.45,1.38,0,2.1,.1,1.46,trim);cb(-.5,1.46,0,1.6,.08,1.3,trim)
+    cb(-.45,1.55,0,.42,.14,.2,0xf0b45a)
     for(const s of[-1,1]){
-      cb(1.5,.6,s*.9,1.15,.5,.32,trim);cb(-1.45,.6,s*.9,1.25,.5,.32,trim);cb(.05,.36,s*.92,1.8,.07,.26,trim)
+      for(const a of[1.5,-1.45]){cb(a,.62,s*.86,1.2,.36,.3,trim);cb(a,.84,s*.84,.9,.14,.28,trim);cb(a,.94,s*.8,.5,.08,.24,trim)}
+      cb(.05,.36,s*.88,1.6,.05,.22,trim)
       cb(2.05,.98,s*.55,.18,.22,.22,C.cream);cb(-2.22,.82,s*.6,.08,.14,.16,0xc0303a)
-      cb(1.5,.3,s*.8,.62,.6,.22,C.ink);cb(-1.45,.3,s*.8,.62,.6,.22,C.ink)}
+      // wheels: crossed boxes give an octagonal profile, a brass hub reads as a drawn circle
+      for(const a of[1.5,-1.45]){cb(a,.3,s*.8,.62,.36,.22,C.ink);cb(a,.3,s*.8,.36,.62,.22,C.ink);cb(a,.3,s*.92,.16,.16,.04,C.brass)}}
   }
   function kiosk(x,y,z){
     prism(rr(x,z,1.1,1.1,.55,1),y,y+1.05,0x3e1620,null,null)
@@ -128,6 +137,22 @@ export function crescent({box,quad,glow}){
   const S3=deck([180.25,-272.83],[17,-29.4],[212,-289.5],[0,-34],12,4.5,1)
   portal('x',123,1,-196,6);portal('x',158.5,-1,-201,6);portal('z',-217,-1,188,6)
   portal('z',-292,1,140,6);portal('z',-287.5,1,212,4.5)
+
+  // ── North arrival (reverse view): the avenue ends at a lit porte-cochère, not a blank wall.
+  // Glass is a solid lit plane (no interior); a cab waits with its tail lamps toward the rondel.
+  for(let k=0;k<6;k++){const x=183.6+k*1.76
+    B(x,13.1,-217.08,1.6,3.5,.08,k==2||k==3?0xf6d39a:0xe2b878)
+    B(x+.88,13.1,-217.14,.1,3.6,.1,C.brass)}
+  B(188,14.95,-217.16,10.8,.16,.14,C.gold);B(188,11.3,-217.2,11,.2,.3,C.brass)
+  for(const x of[184,192]){B(x,11.6,-218.6,.14,.9,.14,C.brass);B(x,12.1,-218.6,.3,.12,.3,C.gold)}
+  glow(188,13,-218.2,5.5,0xffcf8e,.6)
+  cab(186.4,Y,-221.8,'z',1,0x3b1a1c,0xd8c9a0)
+  for(const x of[185.8,187])glow(x,Y+.82,-224.1,.9,0xff3a2a,.9)
+  fig(190.9,Y+.15,-219.2,0x1b1d24,null,true)
+  // painted kerb chevrons: amber arrows guiding the turn-in, painted onto the deck surface
+  for(let j=0;j<3;j++){const z=-226-j*3.2
+    Q([184.2,Y+.02,z],[188,Y+.02,z+1.2],[188,Y+.02,z+1.6],[184.2,Y+.02,z+.4],0x8a6a34,[0,1,0])
+    Q([188,Y+.02,z+1.2],[191.8,Y+.02,z],[191.8,Y+.02,z+.4],[188,Y+.02,z+1.6],0x8a6a34,[0,1,0])}
 
   // ── The rondel: a raised terrazzo sunburst on a chalice pier ──
   const cx=174,cz=-262,PY=11.3,NS=36

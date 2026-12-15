@@ -95,6 +95,7 @@ export function createPilot(camera, root, world) {
     pilot.speed = speed;
     pilot.bank = bank;
     pilot.pitch = pitch;
+    pilot.yaw = yaw;
   }
 
   function chase(dt) {
@@ -177,10 +178,14 @@ export function createPilot(camera, root, world) {
 
     // Energy: dives pay out generously, climbs cost little, momentum bleeds slowly.
     const sp = Math.sin(pitch);
-    const want = (brake ? CREEP : boost ? BOOST : CRUISE) - sp * (sp < 0 ? 34 : 10) * (brake ? 0.3 : 1);
+    // Auto fly asks for a calmer cruise through `pace`; manual flight never sets it.
+    const cruise = input.pace > 0 ? clamp(input.pace, CREEP, BOOST) : CRUISE;
+    const want = (brake ? CREEP : boost ? BOOST : cruise) - sp * (sp < 0 ? 34 : 10) * (brake ? 0.3 : 1);
     const rate = brake ? 2.2 : want < speed ? 0.5 : boost ? 1.3 : 0.8;
     speed = Math.max(MIN_SPEED, damp(speed, want, rate, dt));
 
+    // Auto fly may ask for the same fan-of-paths recovery when it finds itself pinned.
+    if (input.exit && recover <= 0) chooseExit();
     // Substep so fast flight still curves smoothly and sweeps stay short.
     if (recover > 0) {
       turn = clamp(wrap(yaw - exitYaw) * 1.5, -1, 1);
@@ -237,7 +242,7 @@ export function createPilot(camera, root, world) {
     return true;
   }
 
-  const pilot = { launch, update, follow, speed, bank, pitch };
+  const pilot = { launch, update, follow, speed, bank, pitch, yaw };
   launch();
   return pilot;
 }

@@ -3,7 +3,8 @@ import * as T from 'three'
 // Only radiance and colour grading belong here. A uniformly lit frame must
 // stay uniform. All brush placement happens before the scene is projected.
 export function lens(renderer){
- const frame=new T.WebGLRenderTarget(1,1,{samples:2})
+ // MSAA is decided by the quality ladder (src/quality.js); retina buffers run without it.
+ const frame=new T.WebGLRenderTarget(1,1,{samples:0})
  const lights=new T.WebGLRenderTarget(1,1,{depthBuffer:false})
  const haze=new T.WebGLRenderTarget(1,1,{depthBuffer:false})
  const cam=new T.Camera()
@@ -62,7 +63,9 @@ export function lens(renderer){
    gl_FragColor=vec4(c+vec3(.005,.007,.014),1.);
  }`)
  return {
-  resize(w,h){
+  frame,
+  resize(w,h,samples=0){
+   if(frame.samples!==samples){frame.samples=samples;frame.dispose()}
    frame.setSize(w,h)
    lights.setSize(Math.ceil(w/4),Math.ceil(h/4))
    haze.setSize(Math.ceil(w/16),Math.ceil(h/16))

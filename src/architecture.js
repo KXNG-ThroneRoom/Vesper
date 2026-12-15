@@ -1,4 +1,5 @@
 import {crescent} from './east.js'
+import {hollow,liftCage,liftAt,liftRide} from './hollow.js'
 import {lyric} from './lyric.js'
 import {causeways} from './ways.js'
 import {belfry} from './belfry.js'
@@ -37,6 +38,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   add(heights)
   add(causeways)
   add(crescent)
+  add(hollow)
   add(lyric,...district.lyric,Math.PI)
   add(belfry,...district.belfry)
   add(crown)
@@ -49,6 +51,10 @@ export function architecture(scene,u,captureShadows=()=>{}){
   hall.rotation.y=Math.PI;south.add(hall)
   south.visible=false
   const world=createWorld(scene)
+  // The lamp-lift cage moves on the scene clock; it rides inside its rails, outside collision.
+  const cage=add(liftCage,...liftAt)
+  cage.children.forEach(m=>{m.frustumCulled=false;m.onBeforeRender=()=>{
+    m.position.y=liftRide(u.clock?.value??0)-liftAt[1];m.updateMatrixWorld(true)}})
   // Beyond the flight bounds, distant silhouettes need no collision geometry.
   add(outskirts)
   return {world,south,track}

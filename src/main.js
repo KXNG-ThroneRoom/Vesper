@@ -2,6 +2,7 @@ import {architecture} from './architecture.js'
 import {district,rail} from './district.js'
 import {nightFlight} from './night-flight.js'
 import {createPilot} from './pilot.js'
+import {autoFly} from './auto-fly.js'
 import {createGlider} from './glider.js'
 import {steam} from './steam.js'
 import {bakeMoon} from './lighting.js'
@@ -14,6 +15,7 @@ import {lens} from './lens.js'
 import {train} from './viaduct.js'
 import {paving} from './terrace.js'
 import {createScore} from './score.js'
+import {createQuality} from './quality.js'
 
 const $=id=>document.getElementById(id),canvas=$('view')
 function error(text){$('problem').hidden=false;$('problem').textContent=text}
@@ -38,22 +40,83 @@ weather(scene,u)
 const reflect=paving(scene,renderer,u)
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 let dirty=true
-function resize(){
- const w=innerWidth,h=innerHeight
- const scale=Math.min(devicePixelRatio,Math.sqrt(3800000/(w*h)))
- renderer.setSize(Math.round(w*scale),Math.round(h*scale),false)
- film.resize(canvas.width,canvas.height)
+// Drawing-buffer size and MSAA come from the adaptive quality ladder (src/quality.js).
+const quality=createQuality({coarse:matchMedia('(pointer:coarse)').matches})
+function applySize(){
+ const w=innerWidth,h=innerHeight,s=quality.size(w,h,devicePixelRatio||1)
+ renderer.setSize(s.width,s.height,false)
+ film.resize(canvas.width,canvas.height,s.samples)
  camera.aspect=w/h;dirty=true
+ canvas.dataset.quality=s.level+' '+s.density.toFixed(2)+(s.samples?' msaa':'')
 }
+function resize(){applySize();quality.pause(performance.now(),1000)}
 resize();addEventListener('resize',resize)
+// Start-up warm-up. Programs compile lazily on first sight, and the glider and the south
+// skyline stay hidden until takeoff, so a cold first flight used to stall on compilation,
+// GPU pipeline creation and geometry upload. After the first frame, one top-level group at
+// a time (glider and south first) is compiled, in parallel where KHR_parallel_shader_compile
+// exists, then drawn alone and unculled into a tiny target configured like the frame buffer.
+const warmTarget=new T.WebGLRenderTarget(8,8,{samples:film.frame.samples})
+const parallel=renderer.extensions.has('KHR_parallel_shader_compile')
+let warmQueue=null,warmItem=null,warmReady=false,warmSince=0
+function warmStep(now){
+ if(!warmQueue)return
+ // Once in flight both groups are already visible and draw in the normal pass.
+ if(flying){warmQueue=null;warmItem=null;warmTarget.dispose();canvas.dataset.warm='yes';quality.pause(now,350);return}
+ if(!warmItem){
+  warmItem=warmQueue.shift()
+  if(!warmItem){warmQueue=null;warmTarget.dispose();canvas.dataset.warm='yes';quality.pause(now,800);return}
+  warmReady=false;warmSince=now
+  renderer.setRenderTarget(warmTarget)
+  if(parallel){
+   const pending=warmItem
+   renderer.compileAsync(pending,camera,scene).then(()=>{if(pending===warmItem)warmReady=true})
+  }
+  else{renderer.compile(warmItem,camera,scene);warmReady=true}
+  renderer.setRenderTarget(null)
+  return
+ }
+ if(!warmReady&&now-warmSince<2500)return
+ const shown=scene.children.map(c=>c.visible),culled=[]
+ scene.children.forEach(c=>{c.visible=c===warmItem})
+ warmItem.traverse(o=>{if(o.frustumCulled){culled.push(o);o.frustumCulled=false}})
+ renderer.setRenderTarget(warmTarget);renderer.render(scene,camera);renderer.setRenderTarget(null)
+ culled.forEach(o=>{o.frustumCulled=true})
+ scene.children.forEach((c,i)=>{c.visible=shown[i]})
+ warmItem=null
+}
 const clamp=T.MathUtils.clamp
 const help=$('help'), glide=$('glide'),keys=new Set()
-if(matchMedia('(pointer:coarse)').matches)help.textContent='Glide to steer  ·  Night flight for a tour with music'
+if(matchMedia('(pointer:coarse)').matches)help.textContent='Auto fly to explore  ·  Night flight for a tour with music'
 const terraceHint=help.textContent
 const pilot=createPilot(camera,bird.root,world)
-let guide=null
+let guide=null,auto=null
 let flying=false,paused=false,airTime=0
 function clearInput(){keys.clear();drag=null}
+const coarse=()=>matchMedia('(pointer:coarse)').matches
+const autoButton=$('auto')
+function markAuto(){
+ autoButton.setAttribute('aria-pressed',auto?'true':'false')
+ if(auto&&flying&&!paused)help.textContent=coarse()?'Auto fly  ·  Drag to take over  ·  Pause to linger':'Auto fly  ·  Steer to take over  ·  Space pause  ·  T stop'
+}
+// Auto fly: from the terrace it launches, mid-glide or mid-night-flight it takes the
+// current pose as is. It never starts the music. Pressing it again hands back the glide.
+function autoRide(){
+ if(auto){auto=null;markAuto();toggleHelp();return}
+ const fresh=!flying
+ guide=null
+ if(!flying)toggleFlight()
+ else if(paused)toggleFlight()
+ auto=autoFly(world,{fresh})
+ markAuto();help.classList.remove('hide');reveal()
+}
+function toggleHelp(){
+ if(!flying)return
+ help.textContent=paused?'Space to resume  ·  R to return':coarse()?'Drag to steer and climb  ·  Tap Pause to hover':
+  'A / D turn  ·  W climb  ·  S dive  ·  Shift boost  ·  B brake  ·  Space pause  ·  R return'
+ help.classList.remove('hide')
+}
+autoButton.onclick=autoRide
 function toggleFlight(){
  if(!flying){
    flying=true;paused=false;airTime=0
@@ -66,6 +129,7 @@ function toggleFlight(){
   'A / D turn  ·  W climb  ·  S dive  ·  Shift boost  ·  B brake  ·  Space pause  ·  R return'
  glide.textContent=paused?'Resume':'Pause'
  if(guide&&!paused)help.textContent='Night flight  ·  Steer to take over  ·  Pause to linger'
+ markAuto()
  help.classList.remove('hide')
  last=performance.now();dirty=true;reveal()
 }
@@ -89,9 +153,12 @@ function fly(dt){
     climb:y+held('w','arrowup')-held('s','arrowdown'),
     boost:keys.has('shift'),brake:keys.has('b')
    }
-   if(guide&&(Math.abs(input.turn)+Math.abs(input.climb)>.025||input.brake||input.boost))guide=null
+   const steering=Math.abs(input.turn)+Math.abs(input.climb)>.025||input.brake||input.boost
+   if(guide&&steering){guide=null;toggleHelp()}
+   if(auto&&steering){auto=null;markAuto();toggleHelp()}
    if(guide&&!pilot.follow(dt,guide(dt)))guide=null
-   if(!guide)pilot.update(dt,input)
+   if(auto)pilot.update(dt,auto.steer(dt,bird.root.position,pilot.yaw,pilot.pitch))
+   else if(!guide)pilot.update(dt,input)
    else{
      // Glance into the lit rooms of the Oriole and down to the old stalls.
      const {x,y,z}=bird.root.position
@@ -114,7 +181,7 @@ const overlooks={
 let bearing=0
 let floorView=3, yaw=0,pitch=0,zoom=1,drag=null
 function reset(){
- guide=null
+ guide=auto=null;autoButton.setAttribute('aria-pressed','false')
  flying=paused=bird.root.visible=south.visible=false
  clearInput();glide.textContent='Glide';help.textContent=terraceHint
  camera.rotation.set(0,0,0,'YXZ');camera.zoom=1
@@ -173,6 +240,12 @@ const full=()=>document.fullscreenElement?document.exitFullscreen():document.doc
 $('full').onclick=full
 const play=$('play')
 let original,playing=false,lastListen=-Infinity
+// Prepare only the silent output device before takeoff. Device negotiation on
+// desktop can block for hundreds of milliseconds. Browsers requiring a gesture
+// for construction get a second attempt in start(). No samples play on load.
+if (!matchMedia('(pointer:coarse)').matches) {
+  try { original=createScore() } catch { /* retry on the first music request */ }
+}
 const right=new T.Vector3(),engine=new T.Vector3(),overhead=new T.Vector3()
 const [clubX,clubY,clubZ]=district.club,[marketX,marketY,marketZ]=district.market
 function listen(ms){
@@ -227,6 +300,7 @@ addEventListener('keydown',e=>{
  if(e.key==='ArrowLeft')yaw=Math.min(.96,yaw+.07/zoom)
  if(e.key==='ArrowRight')yaw=Math.max(-.96,yaw-.07/zoom)
  if(e.key.toLowerCase()==='g')nightRide()
+ if(e.key.toLowerCase()==='t')autoRide()
  if(e.key.toLowerCase()==='r')reset()
  if(e.key.toLowerCase()==='f')full()
  if(e.key.toLowerCase()==='m')play.click()
@@ -238,15 +312,26 @@ let last=0
 reduced.addEventListener("change",()=>{dirty=true})
 document.addEventListener("visibilitychange",()=>{
  last=performance.now();dirty=true
+ quality.pause(last,1500)
  if(playing){
    if(document.hidden)original.pause()
    else start()
  }
 })
+let typical=1000/60
 function tick(ms){
  requestAnimationFrame(tick)
- if(document.hidden||(!dirty&&((reduced.matches&&(!flying||paused))||ms-last<15)))return
- const dt=clamp((ms-last)/1000,0,.15);last=ms
+ if(document.hidden)return
+ warmStep(ms)
+ if(!dirty&&((reduced.matches&&(!flying||paused))||ms-last<15))return
+ const gap=ms-last
+ // A frame held up by compilation, upload or GC is a hitch, not elapsed flight time:
+ // advance one typical frame so the glider, train and clock never jump ahead.
+ // The typical interval adapts within a second or two on a device that is simply slow.
+ const hitch=gap>Math.max(50,2.5*typical)
+ typical+=(Math.min(gap,3*typical,250)-typical)*.08
+ const dt=clamp((hitch?typical:gap)/1000,0,.15);last=ms
+ if(!hitch&&!warmQueue&&gap<250&&(!reduced.matches||(flying&&!paused))&&quality.sample(ms,gap))applySize()
  if(!reduced.matches)u.clock.value+=dt
  const t=u.clock.value
  if(flying)fly(dt)
@@ -269,6 +354,9 @@ function tick(ms){
  u.sightline.value=T.MathUtils.smoothstep(-camera.rotation.x,1.05,1.41)*T.MathUtils.smoothstep(camera.zoom,1,2.35)
  if(!flying&&(floorView===2||floorView===3))reflect(camera)
  film.render(scene,camera)
+ // The rest of the skyline and the atmospheric passes were just drawn. Only
+ // the hidden flight groups need an offscreen pass before their first appearance.
+ if(!canvas.dataset.ready)warmQueue=[bird.root,south]
  canvas.dataset.ready='yes';dirty=false
 }
 requestAnimationFrame(tick)
