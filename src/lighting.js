@@ -28,6 +28,10 @@ export const illumination=`
 uniform mat4 shadowMatrix;
 uniform sampler2D shadowMapStatic;
 uniform float texel, nose;
+#ifdef RAIL
+uniform mat4 railFromWorld;
+vec3 onTrack(vec3 p){return (railFromWorld*vec4(p,1.)).xyz;}
+#endif
 uniform vec3 moon;
 float brushK=1.;          // how loaded the brush is here; set by the surface painter
 vec3 edgeTint=vec3(0.);   // the light an upturned arris would catch
@@ -77,8 +81,8 @@ vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist, vec3 surfaceP){
  // Knife edges take the colour of whatever light finds them.
  edgeTint=mix(vec3(.045,.15,.19),vec3(.3,.08,.03),max(high,sh.y))*(.3+.7*light)*(.45+.55*pool)+cool*.12*sh.x;
  #ifdef RAIL
-   vec3 r=p-vec3(0.,-44.,-127.);
-   vec2 track=mat2(.932327,-.361615,.361615,.932327)*r.xz;
+   vec3 r=onTrack(p);
+   vec2 track=r.xz;
    float along=track.x-nose;
    float head=smoothstep(-1.,2.,along)*exp(-abs(along)*.052);
    float cone=length(vec2(track.y,r.y-4.8))/(3.3+max(0.,along)*.147);

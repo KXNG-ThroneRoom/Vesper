@@ -342,8 +342,8 @@ export function paint(uniforms,boxes,kind){
      c=mix(c,opal,zone*bright);
     #else
      #ifdef RAIL
-      vec3 rr=world-vec3(0.,-44.,-127.);
-      float ax=.932327*rr.x+.361615*rr.z;
+      vec3 rr=onTrack(world);
+      float ax=rr.x;
       float lm=mod(ax+216.,48.);lm=min(lm,48.-lm);
       float L=max(pow(smoothstep(0.,24.,rr.y),1.5),.85*exp(-lm*lm/170.)*step(rr.y,14.));
       if(rr.y<-1.3)L=.18+.55*smoothstep(-170.,-25.,rr.y);

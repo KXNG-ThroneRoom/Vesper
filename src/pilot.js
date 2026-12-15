@@ -1,6 +1,7 @@
 // Vesper — pilot: gliding flight model and chase camera.
 // Conventions: forward -Z, up +Y. `bank` is positive with the right wing down,
 // `pitch` is positive nose-up (radians); `speed` is metres per second.
+import {district,rail} from './district.js'
 import * as T from 'three';
 
 const { clamp, lerp, smoothstep } = T.MathUtils;
@@ -14,7 +15,7 @@ const ARM = 8.6, RISE = 2.3, CAM_RADIUS = 0.8;
 const BOUNDS = [[-450, 450, 110], [-314, 215, 45], [-850, 70, 110]];
 
 // Launch glide slope: from (0, 0, -10) to 22 m above the rail bridge (y -44, z -127).
-const LAUNCH_DROP = 22, LAUNCH_RUN = 117;
+const LAUNCH_DROP = district.launch[1] - (rail.origin[1] + 22), LAUNCH_RUN = district.launch[2] - rail.origin[2];
 const LAUNCH_PITCH = -Math.atan2(LAUNCH_DROP, LAUNCH_RUN);
 
 const damp = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
@@ -124,7 +125,7 @@ export function createPilot(camera, root, world) {
   }
 
   function launch() {
-    pos.set(0, 0, -10);
+    pos.fromArray(district.launch);
     yaw = bank = camYaw = camRoll = 0;
     pitch = LAUNCH_PITCH;
     camPitch = pitch * 0.6;
@@ -150,7 +151,7 @@ export function createPilot(camera, root, world) {
     if (approach) {
       const targetYaw = 0.27 * smoothstep(-pos.z, 273, 310) * (1 - smoothstep(-pos.z, 337, 371));
       turn = (yaw - targetYaw) * 2.25 + bank * 0.18;
-      if (pos.z > -127) aim = LAUNCH_PITCH;
+      if (pos.z > rail.origin[2]) aim = LAUNCH_PITCH;
       else if (pos.z < -219) aim = -0.20 * (1 - smoothstep(-pos.z, 273, 300));
     }
 
@@ -221,7 +222,22 @@ export function createPilot(camera, root, world) {
     chase(dt);
   }
 
-  const pilot = { launch, update, speed, bank, pitch };
+  function follow(dt, sample) {
+    // Fall back to manual flight if an edited street closes the route.
+    if (cast(pos, sample.point, RADIUS)) return false;
+    approach = false;
+    pos.copy(sample.point);
+    previous.copy(pos);
+    speed = sample.speed;
+    pitch = sample.pitch;
+    yaw = sample.yaw;
+    bank = damp(bank, sample.bank, 4, dt);
+    pose();
+    chase(dt);
+    return true;
+  }
+
+  const pilot = { launch, update, follow, speed, bank, pitch };
   launch();
   return pilot;
 }

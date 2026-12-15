@@ -3,7 +3,8 @@
 // Both are convex, so one routine sweeps either: step to the plane facing the nearest point, repeat.
 import * as T from 'three'
 
-const GROUND=-325
+import {rail,district} from './district.js'
+const GROUND=district.ground
 // Boxes need this much body to count: longest, middle and thinnest side in metres.
 const LONG=2.5,MID=1.2,THIN=.14
 // Triangles need this much area and this much width across their longest edge.
@@ -13,7 +14,8 @@ const SKIN=.75
 // Nothing may crowd the opening shot: chase camera (0,2,-2) to pilot (0,0,-10).
 const CLEAR=2.4
 // The express will run the viaduct's rails. Keep its whole envelope shut: local y -1..12, z ±3.6.
-const TRACK={at:[0,-44+5.5,-127],turn:-.37,size:[480,13,7.2]}
+const [rx,ry,rz]=rail.origin
+const TRACK={at:[rx,ry+5.5,rz],turn:rail.turn,size:rail.clearance}
 
 // Scratch shared by the sweep: origin, unit heading, radius, best hit so far, nearest point.
 let ox,oy,oz,ux,uy,uz,rad,best,hit,hx,hy,hz,qx,qy,qz,deep

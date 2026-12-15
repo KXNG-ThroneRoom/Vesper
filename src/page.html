@@ -21,13 +21,16 @@ button:focus-visible{outline:2px solid var(--accent)}
 .places:hover{background:var(--inset)}
 .places:focus-within{outline:2px solid var(--accent)}
 .places select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-@media (max-width:420px){button,.places{padding:0 6px}}
+#ride{white-space:nowrap}
+@media (max-width:490px){button,.places{padding:0 5px;font-size:12px}#glide,#play{min-width:0}nav{width:max-content}}
+@media (max-width:365px){nav{flex-wrap:wrap;justify-content:center}#help{bottom:105px}}
 </style></head>
 <body>
 <canvas id="view" data-keep aria-label="Look across Vesper from a rain-soaked terrace. Drag or use arrow keys to look. Scroll to zoom. Space launches or pauses flight. R resets."></canvas>
-<div id="help">Space to glide  ·  Drag to look  ·  Scroll to zoom  ·  1–9 for places</div>
+<div id="help">G for night flight with music  ·  Space to glide  ·  1–9 for places</div>
 <nav aria-label="Sound and view">
 <button id="glide" title="Launch or pause flight (Space)">Glide</button>
+<button id="ride" title="Take a night flight with music (G)">Night flight</button>
 <label class="places">Places<select id="places" aria-label="Visit a place">
 <option value="" disabled selected>Places</option>
 <option value="1">1 · Old Quarter</option>

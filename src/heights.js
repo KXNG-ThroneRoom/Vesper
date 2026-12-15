@@ -20,6 +20,20 @@ const ridge=[
  [361,-947,106,41,345],[519,-947,74,40,400],
 ]
 
+// The exchange rises abruptly along the east bound of the Crescent.
+// Keep the west market open. Its skyline steps down toward the viaduct.
+const needles=[
+ [-66,-481,25,56,302,0x0e121e,0x996543,0xb08774],
+ [194,-481,37,63,452,0x121522,0xf4b470,0x99bbfa],
+ [55,-489,34,68,97,0x101624,0x84543b,0xff843c],
+ [266,-224,50,53,306,0x161421,0xe9b76b,0xb7baff],
+ [318,-163,44,49,491,0x0a0e18,0x986b43,0xf38246],
+ [236,-110,68,60,376,0x101725,0xeabc76,0x719fc2],
+ [384,-226,63,58,564,0x101426,0xb9875a,0xc7725c],
+ [387,-118,46,54,267,0x161524,0xd3a36d,0xa48881],
+ [332,-60,56,46,427,0x15111c,0xa37d5b,0x769cbf]
+]
+
 export function heights({box,quad,glow}){
  const dark=0x080a12,slate=0x27293a
  const random=randomSequence(29731)
@@ -125,4 +139,5 @@ export function heights({box,quad,glow}){
  }
  exchange.forEach(hall)
  ridge.forEach(hall)
+ needles.forEach(hall)
 }

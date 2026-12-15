@@ -1,14 +1,8 @@
-import {belfry} from './belfry.js'
-import {heights} from './heights.js'
-import {arcade} from "./arcade.js"
-import {crown} from "./crown.js"
-import {outskirts} from "./outskirts.js"
-import {station} from "./station.js"
-import {createWorld} from './collision.js'
+import {architecture} from './architecture.js'
+import {district,rail} from './district.js'
+import {nightFlight} from './night-flight.js'
 import {createPilot} from './pilot.js'
 import {createGlider} from './glider.js'
-import {levels} from './levels.js'
-import {strata} from './strata.js'
 import {steam} from './steam.js'
 import {bakeMoon} from './lighting.js'
 import {weather} from './weather.js'
@@ -17,17 +11,14 @@ import {assemble} from './batch.js'
 import {sky,brush} from './paint.js'
 import {makePigment} from './pigment.js'
 import {lens} from './lens.js'
-import {skyline,gallery} from './city.js'
-import {landmark} from './landmark.js'
-import {viaduct,train} from './viaduct.js'
-import {terrace,paving} from './terrace.js'
+import {train} from './viaduct.js'
+import {paving} from './terrace.js'
 import {createScore} from './score.js'
 
 const $=id=>document.getElementById(id),canvas=$('view')
 function error(text){$('problem').hidden=false;$('problem').textContent=text}
-const expressSpeed=32 // metres per second
-const routeLength=800
-const u={pigment:{value:makePigment()},hotelOrigin:{value:new T.Vector3(-85,0,-280)},shadowMatrix:{value:new T.Matrix4()},shadowMapStatic:{value:null},texel:{value:0},
+const {speed:expressSpeed,run:routeLength}=rail
+const u={railFromWorld:{value:new T.Matrix4()},pigment:{value:makePigment()},hotelOrigin:{value:new T.Vector3(...district.hotel)},shadowMatrix:{value:new T.Matrix4()},shadowMapStatic:{value:null},texel:{value:0},
  moon:{value:new T.Vector3(-.75,1,.42).normalize()},sightline:{value:0},nose:{value:39},clock:{value:0},paper:{value:brush()}}
 let renderer
 try{renderer=new T.WebGLRenderer({canvas,powerPreference:'high-performance'})}
@@ -36,30 +27,8 @@ const scene=new T.Scene(),camera=new T.PerspectiveCamera(59,1,.24,4600)
 camera.rotation.order='YXZ'
 const film=lens(renderer)
 const heavens=sky(u);scene.add(heavens)
-function add(draw,x=0,y=0,z=0,angle=0){
- const g=assemble(draw,u,draw===terrace?"TERRACE":draw===viaduct?"RAIL":"BUILDING")
- g.position.set(x,y,z);g.rotation.y=angle;scene.add(g)
- return g
-}
-add(skyline).traverse(o=>{if(o.material?.defines?.BUILDING)o.material.defines.AVENUE=1});add(levels);add(strata);add(gallery,0,79,-26)
-const hotel=add(landmark,...u.hotelOrigin.value.toArray())
-hotel.traverse(o=>{if(o.material?.defines?.BUILDING)o.material.defines.HOTEL=1})
-const track=add(viaduct,0,-44,-127,-.37)
-add(terrace)
-add(heights)
-add(belfry,31,0,-386)
-add(crown)
-add(arcade)
-bakeMoon(scene,renderer,u)
-// Gather static collision surfaces before adding the moving train and weather.
-const south=add(draw=>skyline(draw,true),0,0,0,Math.PI)
-south.traverse(o=>{if(o.material?.defines?.BUILDING)Object.assign(o.material.defines,{AVENUE:1,SOUTH:1})})
-const hall=assemble(station,u)
-hall.rotation.y=Math.PI;south.add(hall)
-south.visible=false
-const world=createWorld(scene)
-// Beyond the flight bounds, distant silhouettes need no collision geometry.
-add(outskirts)
+const {world,south,track}=architecture(scene,u,()=>bakeMoon(scene,renderer,u))
+u.railFromWorld.value.copy(track.matrixWorld).invert()
 const bird=createGlider()
 bird.root.visible=false
 scene.add(bird.root)
@@ -79,9 +48,10 @@ function resize(){
 resize();addEventListener('resize',resize)
 const clamp=T.MathUtils.clamp
 const help=$('help'), glide=$('glide'),keys=new Set()
-if(matchMedia('(pointer:coarse)').matches)help.textContent='Drag to look  ·  Tap Glide to fly'
+if(matchMedia('(pointer:coarse)').matches)help.textContent='Glide to steer  ·  Night flight for a tour with music'
 const terraceHint=help.textContent
 const pilot=createPilot(camera,bird.root,world)
+let guide=null
 let flying=false,paused=false,airTime=0
 function clearInput(){keys.clear();drag=null}
 function toggleFlight(){
@@ -95,21 +65,41 @@ function toggleFlight(){
   'Drag to steer and climb  ·  Tap Pause to hover':
   'A / D turn  ·  W climb  ·  S dive  ·  Shift boost  ·  B brake  ·  Space pause  ·  R return'
  glide.textContent=paused?'Resume':'Pause'
+ if(guide&&!paused)help.textContent='Night flight  ·  Steer to take over  ·  Pause to linger'
  help.classList.remove('hide')
  last=performance.now();dirty=true;reveal()
 }
 glide.onclick=toggleFlight
+function nightRide(){
+ reset()
+ guide=nightFlight()
+ toggleFlight()
+ if(!playing)start()
+ reveal()
+}
+$('ride').onclick=nightRide
 function fly(dt){
  const x=drag?clamp((drag.dx||0)/Math.min(130,innerWidth*.22),-1,1):0
  const y=drag?clamp(-(drag.dy||0)/Math.min(110,innerHeight*.2),-1,1):0
  const held=(a,b)=>Number(keys.has(a)||keys.has(b))
  if(!paused){
    airTime+=dt
-   pilot.update(dt,{
+   const input={
     turn:x+held('d','arrowright')-held('a','arrowleft'),
     climb:y+held('w','arrowup')-held('s','arrowdown'),
     boost:keys.has('shift'),brake:keys.has('b')
-   })
+   }
+   if(guide&&(Math.abs(input.turn)+Math.abs(input.climb)>.025||input.brake||input.boost))guide=null
+   if(guide&&!pilot.follow(dt,guide(dt)))guide=null
+   if(!guide)pilot.update(dt,input)
+   else{
+     // Glance into the lit rooms of the Oriole and down to the old stalls.
+     const {x,y,z}=bird.root.position
+     const supper=Math.exp(-((x-171)**2+(z+327)**2+(y-105)**2)/1100)
+     const street=Math.exp(-((x+83)**2+(z+180)**2+(y+96)**2)/820)
+     camera.rotateY((-.23*supper+.14*street)*Math.min(1,camera.aspect))
+     camera.rotateX(-.135*supper-.16*street)
+   }
    bird.animate(airTime,pilot.speed,pilot.bank,pilot.pitch)
  }else camera.updateProjectionMatrix()
 }
@@ -124,6 +114,7 @@ const overlooks={
 let bearing=0
 let floorView=3, yaw=0,pitch=0,zoom=1,drag=null
 function reset(){
+ guide=null
  flying=paused=bird.root.visible=south.visible=false
  clearInput();glide.textContent='Glide';help.textContent=terraceHint
  camera.rotation.set(0,0,0,'YXZ');camera.zoom=1
@@ -181,7 +172,22 @@ $('home').onclick=reset
 const full=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.()
 $('full').onclick=full
 const play=$('play')
-let original,playing=false
+let original,playing=false,lastListen=-Infinity
+const right=new T.Vector3(),engine=new T.Vector3(),overhead=new T.Vector3()
+const [clubX,clubY,clubZ]=district.club,[marketX,marketY,marketZ]=district.market
+function listen(ms){
+ if(!playing||!original||ms-lastListen<50)return
+ lastListen=ms
+ right.set(1,0,0).applyQuaternion(camera.quaternion)
+ right.y=0;right.normalize()
+ engine.copy(express.position).applyMatrix4(track.matrixWorld)
+ const {x,y,z}=camera.position
+ overhead.set(x,y+32,z)
+ const roof=world.cast(camera.position,overhead,.2)
+ const cover=roof?1-T.MathUtils.smoothstep(roof.t,.5,1):0
+ original.listen({x,y,z,cover,rightX:right.x,rightZ:right.z,speed:flying&&!paused?pilot.speed:0,
+   trainX:engine.x,trainY:engine.y,trainZ:engine.z,clubX,clubY,clubZ,marketX,marketY,marketZ})
+}
 function pause(){
  playing=false;original?.pause();play.textContent='Music'
 }
@@ -190,7 +196,9 @@ async function start(){
  playing=true;play.textContent='Mute'
  try{
    original??=createScore()
+   lastListen=-Infinity
    await original.play()
+   if(playing)listen(performance.now())
  }catch{pause();error('Music unavailable. Check browser audio permissions.')}
 }
 play.onclick=()=>playing?pause():start()
@@ -218,6 +226,7 @@ addEventListener('keydown',e=>{
  if(e.key==='ArrowUp')pitch=clamp(pitch+.07/zoom,-1.46,1.31)
  if(e.key==='ArrowLeft')yaw=Math.min(.96,yaw+.07/zoom)
  if(e.key==='ArrowRight')yaw=Math.max(-.96,yaw-.07/zoom)
+ if(e.key.toLowerCase()==='g')nightRide()
  if(e.key.toLowerCase()==='r')reset()
  if(e.key.toLowerCase()==='f')full()
  if(e.key.toLowerCase()==='m')play.click()
@@ -227,7 +236,13 @@ addEventListener('keydown',e=>{
 })
 let last=0
 reduced.addEventListener("change",()=>{dirty=true})
-document.addEventListener("visibilitychange",()=>{last=performance.now();dirty=true})
+document.addEventListener("visibilitychange",()=>{
+ last=performance.now();dirty=true
+ if(playing){
+   if(document.hidden)original.pause()
+   else start()
+ }
+})
 function tick(ms){
  requestAnimationFrame(tick)
  if(document.hidden||(!dirty&&((reduced.matches&&(!flying||paused))||ms-last<15)))return
@@ -250,6 +265,7 @@ function tick(ms){
  }
  heavens.position.copy(camera.position)
  express.position.x=u.nose.value=((t*expressSpeed+299)%routeLength)-260
+ listen(ms)
  u.sightline.value=T.MathUtils.smoothstep(-camera.rotation.x,1.05,1.41)*T.MathUtils.smoothstep(camera.zoom,1,2.35)
  if(!flying&&(floorView===2||floorView===3))reflect(camera)
  film.render(scene,camera)
