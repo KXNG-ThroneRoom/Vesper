@@ -3,7 +3,10 @@
 // Painted-light convention: +Z faces carry the warm near-black stone, +X faces are
 // over-painted blue slate, left arrises catch a thin copper glance, gilding is champagne.
 
+import {sentinels} from './sentinels.js'
+
 export function landmark({ box, quad, glow }) {
+  sentinels({box, quad, glow})
   /* ───────────── colour helpers ───────────── */
   const cl = (v) => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
   const mul = (c, k) =>

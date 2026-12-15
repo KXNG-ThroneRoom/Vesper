@@ -1,3 +1,5 @@
+import {belfry} from './belfry.js'
+import {heights} from './heights.js'
 import {arcade} from "./arcade.js"
 import {crown} from "./crown.js"
 import {outskirts} from "./outskirts.js"
@@ -44,6 +46,8 @@ const hotel=add(landmark,...u.hotelOrigin.value.toArray())
 hotel.traverse(o=>{if(o.material?.defines?.BUILDING)o.material.defines.HOTEL=1})
 const track=add(viaduct,0,-44,-127,-.37)
 add(terrace)
+add(heights)
+add(belfry,31,0,-386)
 add(crown)
 add(arcade)
 bakeMoon(scene,renderer,u)
@@ -114,7 +118,8 @@ const overlooks={
  5:[-22,-110,-157,-50,-117,-185],
  6:[-24,-50,-66,0,-26,-1],
  7:[83,83,-226,120,77,-270],
- 8:[-94,-126,-140,-93,-147,-184]
+ 8:[-94,-126,-140,-93,-147,-184],
+ 9:[-13,38,-311,31,107,-386]
 }
 let bearing=0
 let floorView=3, yaw=0,pitch=0,zoom=1,drag=null
@@ -208,7 +213,7 @@ addEventListener('keydown',e=>{
    e.preventDefault();keys.add(key);return
  }
  if(e.repeat&&!e.key.startsWith('Arrow'))return
- if(/^[1-8]$/.test(e.key))visit(Number(e.key))
+ if(/^[1-9]$/.test(e.key))visit(Number(e.key))
  if(e.key==='ArrowDown')pitch=clamp(pitch-.07/zoom,-1.46,1.31)
  if(e.key==='ArrowUp')pitch=clamp(pitch+.07/zoom,-1.46,1.31)
  if(e.key==='ArrowLeft')yaw=Math.min(.96,yaw+.07/zoom)

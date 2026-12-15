@@ -92,6 +92,11 @@ export function sky(uniforms){
   // Bellies facing the glow catch it.
   float under=clamp((big-lee)*7.,0.,1.)*t1;
   c+=vec3(.75,.2,.05)*under*(1.-.55*t2)*exp(-1.6*gr)*.55;
+  // City light reaches the low ceiling over the northern ridge. Colour the
+  // undersides of the moving clouds in that direction, preserving dark folds.
+  vec2 north=vec2(d.x+.065,(d.y-.295)*1.85);
+  float backlight=smoothstep(.45,.91,-d.z)*exp(-4.2*dot(north,north));
+  c+=vec3(.62,.089,.025)*backlight*(.47+.53*t1-.7*t2)*(.9+.46*under);
   c*=1.+.22*(bristle-.5)*(.4+.6*t1)+.24*(gfbm(q*2.7+5.)-.47);
   c=mix(c,vec3(.41,.56,.61),1.-smoothstep(-.48,.056,d.y));
   // Unroll the brush marks on the vault. Thin iron-oxide red over blue charcoal.
@@ -408,6 +413,9 @@ export function paint(uniforms,boxes,kind){
   float low=smoothstep(0.,405.,depth);
   float high=smoothstep(-30.,160.,world.y);
   vec3 fog=mix(vec3(.25,.167,.205),vec3(.62,.092,.052),high);
+  // Keep the first rank of shafts cool against the warm distant silhouettes.
+  float ridge=smoothstep(45.,175.,world.y)*(1.-smoothstep(590.,900.,fd));
+  fog=mix(fog,vec3(.095,.12,.23),ridge*.71);
   fog=mix(fog,vec3(.21,.47,.57),smoothstep(-20.,160.,depth));
   fog=mix(fog,vec3(.49,.69,.73),low*low);
   layer+= (1.-layer)*low*.98;
