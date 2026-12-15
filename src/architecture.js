@@ -1,3 +1,4 @@
+import {crescent} from './east.js'
 import {lyric} from './lyric.js'
 import {causeways} from './ways.js'
 import {belfry} from './belfry.js'
@@ -35,6 +36,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   add(terrace)
   add(heights)
   add(causeways)
+  add(crescent)
   add(lyric,...district.lyric,Math.PI)
   add(belfry,...district.belfry)
   add(crown)
