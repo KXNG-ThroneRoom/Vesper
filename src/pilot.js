@@ -12,7 +12,14 @@ const RADIUS = 2.4, SKIN = 0.02;
 const ARM = 8.6, RISE = 2.3, CAM_RADIUS = 0.8;
 
 // Per axis (x, y, z): lower bound, upper bound, soft margin inside the bound.
-const BOUNDS = [[-450, 450, 110], [-314, 215, 45], [-850, 70, 110]];
+// Ceiling (2026-12-15): the tallest modelled spire is the outskirts tower at y≈642
+// (x 384, z -226; measured by test/district.mjs). The soft wall begins at 820-45=775,
+// so manual flight clears that tip by ~133 m and the Wick's belvedere (240) by far more.
+// The floor and its 45 m margin are unchanged.
+export const BOUNDS = [[-450, 450, 110], [-314, 820, 45], [-850, 70, 110]];
+// Held lift/sink (input.vertical ±1): a graceful vertical rate that eases in and out,
+// sweeps through the same collision and slows forward speed so tight shafts stay safe.
+export const LIFT = 22, LIFT_PACE = 5;
 
 // Launch glide slope: from (0, 0, -10) to 22 m above the rail bridge (y -44, z -127).
 const LAUNCH_DROP = district.launch[1] - (rail.origin[1] + 22), LAUNCH_RUN = district.launch[2] - rail.origin[2];
@@ -30,7 +37,8 @@ export function createPilot(camera, root, world) {
   const wall = new T.Vector3(), tmp = new T.Vector3();
   const eye = new T.Vector3(), look = new T.Vector3();
 
-  let yaw = 0, pitch = 0, bank = 0, speed = CRUISE, approach = false, grazed = false;
+  let yaw = 0, pitch = 0, bank = 0, speed = CRUISE, approach = false, grazed = false, lift = 0;
+  const rise = new T.Vector3();
   const previous = new T.Vector3();
   let travelled = 0, stalled = 0, recover = 0, exitYaw = 0, exitPitch = 0;
   let camYaw = 0, camPitch = 0, camRoll = 0, arm = 1, fov = 62;
@@ -142,13 +150,16 @@ export function createPilot(camera, root, world) {
   function update(dt, input = {}) {
     dt = clamp(+dt || 0, 0, 0.15);
     let turn = axis(input.turn);
-    const climb = axis(input.climb);
+    const climb = axis(input.climb), vertical = axis(input.vertical);
     const brake = !!input.brake, boost = !brake && !!input.boost;
 
     // An untouched launch slips over the express, then dips under the promenade.
     // Hand over on the first steering input. Follow distance, independent of frame rate.
-    if (climb || turn || pos.z < -385) approach = false;
+    if (climb || turn || vertical || pos.z < -385) approach = false;
     let aim = climb * (climb > 0 ? MAX_UP : MAX_DOWN);
+    // Lift/sink: ease the vertical rate in and out; level the nose unless pitch is also held.
+    lift = damp(lift, vertical * LIFT, vertical ? 1.6 : 2.4, dt);
+    if (vertical && !climb) aim *= 0.2;
     if (approach) {
       const targetYaw = 0.27 * smoothstep(-pos.z, 273, 310) * (1 - smoothstep(-pos.z, 337, 371));
       turn = (yaw - targetYaw) * 2.25 + bank * 0.18;
@@ -164,6 +175,13 @@ export function createPilot(camera, root, world) {
     if (out > 0) turn += (px * cy - pz * sy >= 0 ? 1 : -1) * Math.min(1.5, 4 * out);
     if (py < 0) aim = Math.min(aim, lerp(MAX_UP, -0.15, -py));
     if (py > 0) aim = Math.max(aim, lerp(-MAX_DOWN, 0.15, py));
+    // The lift also fades out across the soft ceiling and floor margins.
+    if (py * lift < 0) lift *= 1 - Math.abs(py);
+    // Feel for a ceiling or floor before reaching it: ease the lift to a stop short of contact.
+    if (Math.abs(lift) > 0.05) {
+      const probe = cast(pos, tmp.copy(pos).setY(pos.y + Math.sign(lift) * (RADIUS + Math.abs(lift) * 0.9)), RADIUS * 0.9);
+      if (probe) lift *= clamp(probe.t * 1.2 - 0.2, 0, 1);
+    }
 
     // Look ahead and lean away from whatever is coming, before touching it.
     heading();
@@ -179,8 +197,10 @@ export function createPilot(camera, root, world) {
     // Energy: dives pay out generously, climbs cost little, momentum bleeds slowly.
     const sp = Math.sin(pitch);
     // Auto fly asks for a calmer cruise through `pace`; manual flight never sets it.
-    const cruise = input.pace > 0 ? clamp(input.pace, CREEP, BOOST) : CRUISE;
-    const want = (brake ? CREEP : boost ? BOOST : cruise) - sp * (sp < 0 ? 34 : 10) * (brake ? 0.3 : 1);
+    let cruise = input.pace > 0 ? clamp(input.pace, CREEP, BOOST) : CRUISE;
+    // While lifting or sinking, glide slowly forward so a shaft can be climbed without striking a wall.
+    if (vertical) cruise = Math.min(cruise, LIFT_PACE);
+    const want = (brake ? Math.min(cruise,CREEP) : boost && !vertical ? BOOST : cruise) - sp * (sp < 0 ? 34 : 10) * (brake ? 0.3 : 1);
     const rate = brake ? 2.2 : want < speed ? 0.5 : boost ? 1.3 : 0.8;
     speed = Math.max(MIN_SPEED, damp(speed, want, rate, dt));
 
@@ -191,14 +211,14 @@ export function createPilot(camera, root, world) {
       turn = clamp(wrap(yaw - exitYaw) * 1.5, -1, 1);
       aim = exitPitch;
     }
-    const steps = clamp(Math.ceil(speed * dt / 2), 1, 12), h = dt / steps;
+    const steps = clamp(Math.ceil((speed + Math.abs(lift)) * dt / 2), 1, 12), h = dt / steps;
     grazed = false;
     for (let i = 0; i < steps; i++) {
       bank = damp(bank, turn * MAX_BANK, 4, h);
       pitch = damp(pitch, aim, 2.4, h);
       if (recover > 0) yaw += clamp(wrap(exitYaw - yaw), -3.6 * h, 3.6 * h);
       else yaw -= (bank / MAX_BANK) * clamp(30 / speed, 0.55, 2) * h; // slower flies tighter
-      step.copy(heading()).multiplyScalar(speed * h);
+      step.copy(heading()).multiplyScalar(speed * h).add(rise.set(0, lift * h, 0));
       confine();
       slide();
     }

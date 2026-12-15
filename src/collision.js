@@ -231,5 +231,7 @@ export function createWorld(scene){
     shells.query(x0,y0,z0,x1,y1,z1,intoTri)
     return hit?{t:best/len,normal:new T.Vector3(hx,hy,hz)}:null
   }
-  return {cast}
+  // Preserve the actual tower outlines for the atlas, including rotated blocks.
+  const blocks = boxes.filter(b=>b[12]>4 && b[14]>4 && b[13]>14 && Math.abs(b[7])>.98)
+  return {cast,blocks}
 }

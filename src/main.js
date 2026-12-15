@@ -1,3 +1,4 @@
+import {createCourse} from './course.js'
 import {architecture} from './architecture.js'
 import {district,rail} from './district.js'
 import {nightFlight} from './night-flight.js'
@@ -16,6 +17,8 @@ import {train} from './viaduct.js'
 import {paving} from './terrace.js'
 import {createScore} from './score.js'
 import {createQuality} from './quality.js'
+import {stops} from './stops.js'
+import {createAtlas,mergePlaces,guidance,short} from './atlas.js'
 
 const $=id=>document.getElementById(id),canvas=$('view')
 function error(text){$('problem').hidden=false;$('problem').textContent=text}
@@ -86,13 +89,18 @@ function warmStep(now){
  warmItem=null
 }
 const clamp=T.MathUtils.clamp
-const help=$('help'), glide=$('glide'),keys=new Set()
-if(matchMedia('(pointer:coarse)').matches)help.textContent='Auto fly to explore  ·  Night flight for a tour with music'
+const help=$('help'), glide=$('glide'),keys=new Set(),liftPad=$('lift')
+if(matchMedia('(pointer:coarse)').matches)help.textContent='Auto fly to explore  ·  Night flight for a tour with music  ·  Map to find your way'
 const terraceHint=help.textContent
 const pilot=createPilot(camera,bird.root,world)
+let atlas=null
+const coursePath=createCourse(world)
 let guide=null,auto=null
 let flying=false,paused=false,airTime=0
-function clearInput(){keys.clear();drag=null}
+let lift=0
+function clearInput(){keys.clear();drag=null;lift=0}
+const flightHelp=()=>coarse()?'Drag to steer and climb  ·  ▲ ▼ rise and sink  ·  Map to find your way':
+ 'A / D turn  ·  W climb  ·  S dive  ·  E rise  ·  Q sink  ·  Shift boost  ·  B brake  ·  Space pause  ·  L map'
 const coarse=()=>matchMedia('(pointer:coarse)').matches
 const autoButton=$('auto')
 function markAuto(){
@@ -102,31 +110,36 @@ function markAuto(){
 // Auto fly: from the terrace it launches, mid-glide or mid-night-flight it takes the
 // current pose as is. It never starts the music. Pressing it again hands back the glide.
 function autoRide(){
- if(auto){auto=null;markAuto();toggleHelp();return}
+ if(auto){auto=null;coursePath.stop();markAuto();toggleHelp();return}
  const fresh=!flying
  guide=null
  if(!flying)toggleFlight()
  else if(paused)toggleFlight()
- auto=autoFly(world,{fresh})
+ if(atlas.target()){
+   if(!coursePath.start(bird.root.position,pilot)){
+     help.textContent='No clear approach here. Steer into open air and try Auto fly again.'
+     help.classList.remove('hide');reveal();return
+   }
+   auto=coursePath
+ }else auto=autoFly(world,{fresh})
  markAuto();help.classList.remove('hide');reveal()
 }
 function toggleHelp(){
  if(!flying)return
- help.textContent=paused?'Space to resume  ·  R to return':coarse()?'Drag to steer and climb  ·  Tap Pause to hover':
-  'A / D turn  ·  W climb  ·  S dive  ·  Shift boost  ·  B brake  ·  Space pause  ·  R return'
+ help.textContent=paused?'Space to resume  ·  R to return':flightHelp()
  help.classList.remove('hide')
 }
 autoButton.onclick=autoRide
 function toggleFlight(){
+ if(paused&&coursePath.arrived)atlas.clear()
  if(!flying){
    flying=true;paused=false;airTime=0
    south.visible=bird.root.visible=true
    pilot.launch()
  }else paused=!paused
  clearInput()
- help.textContent=paused?'Space to resume  ·  R to return':matchMedia('(pointer:coarse)').matches?
-  'Drag to steer and climb  ·  Tap Pause to hover':
-  'A / D turn  ·  W climb  ·  S dive  ·  Shift boost  ·  B brake  ·  Space pause  ·  R return'
+ help.textContent=paused?'Space to resume  ·  R to return':flightHelp()
+ liftPad.hidden=!flying||paused
  glide.textContent=paused?'Resume':'Pause'
  if(guide&&!paused)help.textContent='Night flight  ·  Steer to take over  ·  Pause to linger'
  markAuto()
@@ -151,13 +164,22 @@ function fly(dt){
    const input={
     turn:x+held('d','arrowright')-held('a','arrowleft'),
     climb:y+held('w','arrowup')-held('s','arrowdown'),
-    boost:keys.has('shift'),brake:keys.has('b')
+    boost:keys.has('shift'),brake:keys.has('b'),
+    // Signed vertical: +1 rise (E or ▲ held), -1 sink (Q or ▼ held). Pilot owns the response.
+    vertical:clamp(held('e','e')-held('q','q')+lift,-1,1)
    }
-   const steering=Math.abs(input.turn)+Math.abs(input.climb)>.025||input.brake||input.boost
+   const steering=Math.abs(input.turn)+Math.abs(input.climb)+Math.abs(input.vertical)>.025||input.brake||input.boost
    if(guide&&steering){guide=null;toggleHelp()}
-   if(auto&&steering){auto=null;markAuto();toggleHelp()}
+   if(auto&&steering){coursePath.stop();auto=null;markAuto();toggleHelp()}
    if(guide&&!pilot.follow(dt,guide(dt)))guide=null
-   if(auto)pilot.update(dt,auto.steer(dt,bird.root.position,pilot.yaw,pilot.pitch))
+   if(auto===coursePath){
+     const ok=pilot.follow(dt,coursePath.advance(dt))
+     if(!ok||coursePath.arrived){
+       coursePath.stop();auto=null;markAuto()
+       if(ok)toggleFlight()
+       else toggleHelp()
+     }
+   }else if(auto)pilot.update(dt,auto.steer(dt,bird.root.position,pilot.yaw,pilot.pitch))
    else if(!guide)pilot.update(dt,input)
    else{
      // Glance into the lit rooms of the Oriole and down to the old stalls.
@@ -181,8 +203,10 @@ const overlooks={
 let bearing=0
 let floorView=3, yaw=0,pitch=0,zoom=1,drag=null
 function reset(){
+ if(atlas?.target())atlas.clear()
  guide=auto=null;autoButton.setAttribute('aria-pressed','false')
  flying=paused=bird.root.visible=south.visible=false
+ liftPad.hidden=true
  clearInput();glide.textContent='Glide';help.textContent=terraceHint
  camera.rotation.set(0,0,0,'YXZ');camera.zoom=1
  floorView=3;bearing=0
@@ -213,6 +237,59 @@ $('places').onchange=e=>{
  e.target.blur()
 }
 reset()
+// District atlas: opening pauses a live glide and closing resumes it; Auto fly can take the selected course.
+const pose=()=>flying?{x:bird.root.position.x,y:bird.root.position.y,z:bird.root.position.z,yaw:pilot.yaw}:
+ {x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y}
+let atlasResume=false,arrivedAt=0
+const course=$('course'),courseText=course.querySelector('span'),courseArrow=course.querySelector('i')
+atlas=createAtlas({blocks:world.blocks,path:()=>coursePath.steps,root:$('atlas'),places:mergePlaces(stops),pose,
+ onOpen(){atlasResume=flying&&!paused;if(atlasResume)toggleFlight();clearInput();$('map').setAttribute('aria-expanded','true')},
+ onClose(){clearInput();$('map').setAttribute('aria-expanded','false');if(atlasResume&&flying&&paused)toggleFlight();atlasResume=false;reveal();lastCourse=0},
+ onSelect(p){
+   if(auto){auto=null;markAuto()}
+   if(p)guide=null
+   coursePath.set(p,flying?bird.root.position.toArray():district.launch)
+   arrivedAt=0;lastCourse=0;dirty=true
+   if(!p)course.hidden=true
+   if(p&&!flying){help.textContent='Course set for '+short(p.name,30)+'  ·  Glide or choose Auto fly';help.classList.remove('hide')}}})
+$('map').onclick=()=>atlas.toggle()
+$('course-x').onclick=()=>{atlas.clear();lastCourse=0}
+let lastCourse=0
+function steerHint(ms){
+ if(lastCourse&&ms-lastCourse<120)return
+ lastCourse=ms
+ const t=atlas.target()
+ course.hidden=!t||atlas.isOpen()
+ if(!t)return
+ const me=pose()
+ if(flying)coursePath.hint(me,ms)
+ const next=coursePath.steps[0]
+ const final=guidance(t,me)
+ const g=next?guidance({...t,point:next},me):final
+ if(flying&&(coursePath.arrived||(!coursePath.active&&final.arrived&&coursePath.steps.length<=1))){
+  if(!arrivedAt)arrivedAt=ms
+  courseArrow.style.transform='none';courseArrow.textContent='◆'
+  courseText.textContent='Arrived  ·  '+short(t.name,30)+(t.note?'  ·  '+t.note:'')
+  if(ms-arrivedAt>6000){atlas.clear();arrivedAt=0;course.hidden=true}
+  return
+ }
+ arrivedAt=0
+ courseArrow.textContent='↑';courseArrow.style.transform='rotate('+(-g.rel).toFixed(2)+'rad)'
+ const m=g.dist>=1000?(g.dist/1000).toFixed(1)+' km':Math.round(g.dist/5)*5+' m'
+ const v=g.vertical==='level'?'level':Math.round(Math.abs(g.dy))+' m '+g.vertical
+ const action=coarse()?(g.dy>0?'rise ▲':'sink ▼'):(g.dy>0?'rise E':'sink Q')
+ const direction=g.flat<14?'':g.turn+' · '
+ const cue=g.vertical==='level'?direction+m:direction+action+' '+Math.abs(Math.round(g.dy))+' m'
+ courseText.textContent=short(t.name,22)+'  ·  '+(!flying?'Glide or Auto fly':
+   (next?'':'Bearing only · ')+cue+(coursePath.steps.length>1?' · next turn':''))
+
+}
+for(const [id,v] of [['rise',1],['sink',-1]]){
+ const b=$(id)
+ b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);lift=v}
+ b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>{if(lift===v)lift=0}
+ b.oncontextmenu=e=>e.preventDefault()
+}
 let timeout
 function reveal(){
  const bar=document.querySelector('nav')
@@ -280,8 +357,13 @@ document.querySelector('nav').onclick=e=>{if(e.target.closest('button'))e.target
 addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()))
 addEventListener('blur',()=>{clearInput();if(flying&&!paused)toggleFlight()})
 addEventListener('keydown',e=>{
- if(e.target===$('places')||e.metaKey||e.ctrlKey||e.altKey)return
+ if(e.metaKey||e.ctrlKey||e.altKey)return
+ if(atlas.isOpen()){atlas.key(e);return}
+ if(e.target===$('places'))return
  if(!e.repeat)reveal()
+ // Tab opens the atlas unless the visitor is tabbing through the bar.
+ if((e.key==='Tab'&&!e.target.closest?.('nav'))||(e.key.toLowerCase()==='l'&&!e.repeat)){e.preventDefault();if(!e.repeat)atlas.show();return}
+ if(e.key.toLowerCase()==='x'&&atlas.target()){atlas.clear();lastCourse=0;return}
  if(e.code==='Space'){
    if(e.target instanceof HTMLButtonElement)return
    e.preventDefault()
@@ -290,7 +372,7 @@ addEventListener('keydown',e=>{
  }
  if(e.key==='Escape'&&flying){reset();return}
  const key=e.key.toLowerCase()
- if(flying&&['a','d','w','s','shift','b','arrowup','arrowdown','arrowleft','arrowright'].includes(key)){
+ if(flying&&['a','d','w','s','e','q','shift','b','arrowup','arrowdown','arrowleft','arrowright'].includes(key)){
    e.preventDefault();keys.add(key);return
  }
  if(e.repeat&&!e.key.startsWith('Arrow'))return
@@ -300,7 +382,7 @@ addEventListener('keydown',e=>{
  if(e.key==='ArrowLeft')yaw=Math.min(.96,yaw+.07/zoom)
  if(e.key==='ArrowRight')yaw=Math.max(-.96,yaw-.07/zoom)
  if(e.key.toLowerCase()==='g')nightRide()
- if(e.key.toLowerCase()==='t')autoRide()
+ if(e.key.toLowerCase()==='t'&&!e.repeat)autoRide()
  if(e.key.toLowerCase()==='r')reset()
  if(e.key.toLowerCase()==='f')full()
  if(e.key.toLowerCase()==='m')play.click()
@@ -351,6 +433,7 @@ function tick(ms){
  heavens.position.copy(camera.position)
  express.position.x=u.nose.value=((t*expressSpeed+299)%routeLength)-260
  listen(ms)
+ steerHint(ms)
  u.sightline.value=T.MathUtils.smoothstep(-camera.rotation.x,1.05,1.41)*T.MathUtils.smoothstep(camera.zoom,1,2.35)
  if(!flying&&(floorView===2||floorView===3))reflect(camera)
  film.render(scene,camera)

@@ -1,0 +1,33 @@
+import {chromium} from 'playwright-core'
+import {pathToFileURL} from 'node:url'
+import assert from 'node:assert/strict'
+const url=process.argv[2]||pathToFileURL('Vesper.html').href
+const browser=await chromium.launch({channel:'chrome',headless:true,args:['--mute-audio','--enable-gpu']})
+try{
+ for(const phone of [false,true]){
+ const p=await browser.newPage({viewport:phone?{width:390,height:800}:{width:1180,height:760},hasTouch:phone})
+ const errors=[]
+ p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,130))})
+ await p.goto(url);await p.waitForSelector('canvas[data-ready]')
+ const tap=s=>phone?p.tap(s):p.click(s), key=k=>p.keyboard.press(k)
+ const snap=s=>p.screenshot({path:'after/'+s+(phone?'-phone':'')+'.jpg',quality:84})
+ await tap('#map');await p.waitForSelector('.atlas-card');await p.waitForTimeout(300)
+ await snap('district')
+ const count=await p.locator('.atlas-list button').count()
+ assert(count>=16)
+ const select=async()=>{const b=p.locator('.atlas-list button').filter({hasText:'Moon Belvedere'});await b.scrollIntoViewIfNeeded();await b.click()}
+ await select();await p.waitForTimeout(350);await tap('#auto');await p.waitForTimeout(1000)
+ assert.equal(await p.getAttribute('#auto','aria-pressed'),'true')
+ await snap('toward');await key('l');await p.waitForTimeout(400)
+ await snap('direction')
+ await key('Escape');await p.waitForTimeout(200);await p.keyboard.down('e');await p.waitForTimeout(550);await p.keyboard.up('e')
+ assert.equal(await p.getAttribute('#auto','aria-pressed'),'false')
+ await key('x');await p.waitForTimeout(300)
+ assert(await p.locator('#course').isHidden())
+ await key('r');await p.waitForTimeout(300)
+ assert.equal(await p.textContent('#glide'),'Glide')
+ console.log(phone?'phone':'desktop',count,errors)
+ assert.equal(errors.length,0)
+ await p.close()
+ }
+}finally{await browser.close()}

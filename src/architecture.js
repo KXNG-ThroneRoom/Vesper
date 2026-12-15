@@ -8,6 +8,7 @@ import {arcade} from "./arcade.js"
 import {crown} from "./crown.js"
 import {outskirts} from "./outskirts.js"
 import {station} from "./station.js"
+import {spine} from "./spine.js"
 import {createWorld} from './collision.js'
 import {levels} from './levels.js'
 import {strata} from './strata.js'
@@ -43,6 +44,8 @@ export function architecture(scene,u,captureShadows=()=>{}){
   add(belfry,...district.belfry)
   add(crown)
   add(arcade)
+  // The Wick: public stair-tower from the abyss floor to the Moon Belvedere (src/spine.js).
+  add(spine)
   captureShadows()
   // Gather static collision surfaces before adding the moving train and weather.
   const south=add(draw=>skyline(draw,true),0,0,0,Math.PI)
