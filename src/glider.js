@@ -2,6 +2,7 @@
 // A lone figure, prone under a midnight wing cape. Origin at body centre,
 // facing -Z, Y up. Shaders write raw sRGB; no scene lights are used.
 import * as T from 'three';
+import {busGLSL} from './bus.js'; // r4-bus
 
 const HALF = 2.335; // cape half-span scale (m)
 const UMAX = 0.985; // spanwise parameter limit (keeps the tip non-degenerate)
@@ -66,7 +67,7 @@ const bodyMaterial = () =>
     fragmentShader: /* glsl */ `
       varying vec4 vInk;
       varying vec3 vN, vW, vP;
-      ${PAINT}
+      ${PAINT}${busGLSL}
       void main(){
         vec3 N = normalize(vN), V = normalize(cameraPosition - vW);
         float n = fbm(vP.xz * 15. + vP.y * 9.);
@@ -74,7 +75,7 @@ const bodyMaterial = () =>
         vec3 base = mix(vec3(.045, .055, .11), vec3(.028, .027, .04), tone);
         float seam = vInk.y * (1. - smoothstep(.016, .03, abs(vInk.w - .25)));
         float gold = max(smoothstep(.4, .6, vInk.x), seam);
-        gl_FragColor = vec4(paint(base, N, V, n, mix(.4, .65, tone), .6, gold), 1.);
+        gl_FragColor = vec4(bus(paint(base, N, V, n, mix(.4, .65, tone), .6, gold), vW, N), 1.); // r4-bus
       }`,
   });
 
@@ -173,7 +174,7 @@ const capeMaterial = (uniforms) =>
     uniforms,
     side: T.DoubleSide,
     vertexShader: /* glsl */ `
-      uniform float uPh, uSpd, uBank, uPitch;
+      uniform float uPh, uSpd, uBank, uPitch, uTuck;
       uniform vec2 uD; // dihedral slope: right, left
       varying vec2 vUv;
       varying vec3 vN, vW;
@@ -199,10 +200,14 @@ const capeMaterial = (uniforms) =>
                 + .25 * sin(z * 13. - uPh * 1.7 - a * 9.)
                 + .30 * sin(q.x * 7. - uPh * .6);
         fold = w * free;
-        y += fold * mix(.08, .045, uSpd) * (.35 + .65 * ch);
+        y += fold * mix(.08, .045, uSpd) * (.35 + .65 * ch) * (1. - .55 * uTuck);
         y += free * (.04 * exp(-x * x * 8.) - uPitch * .18 * ch);
         y += sin(uPh * .21 + a * 2.5) * .02 * a;             // slow breathing of the span
         z += free * .07 * uSpd * ch;                         // streams longer at speed
+        // Dive tuck: span folds in, the wing sweeps back into a dart, tips wrap down, hem streams.
+        y -= uTuck * (.16 * af * af + .03 * v);
+        z += uTuck * (.62 * pow(af, 1.15) + .16 * free * ch);
+        x *= 1. - .36 * uTuck * smoothstep(.05, .6, af);
         return vec3(s * x + free * uBank * .06, y, z);
       }
 
@@ -222,7 +227,7 @@ const capeMaterial = (uniforms) =>
       varying vec2 vUv;
       varying vec3 vN, vW;
       varying float vCh, vFold;
-      ${PAINT}
+      ${PAINT}${busGLSL}
       void main(){
         float a = abs(vUv.x), v = vUv.y, ch = vCh;
         float front = gl_FrontFacing ? 1. : 0.;
@@ -247,7 +252,7 @@ const capeMaterial = (uniforms) =>
         vec3 c = paint(base, N, V, n, .3, .74, gold * front);
         c *= 1. - .4 * rib * (1. - front);
         c += COLD * (1. - smoothstep(0., .014, (1. - v) * ch)) * .4; // cold trailing edge
-        gl_FragColor = vec4(c, 1.);
+        gl_FragColor = vec4(bus(c, vW, N), 1.); // r4-bus
       }`,
   });
 
@@ -294,43 +299,49 @@ export function createGlider() {
     uSpd: { value: 0 },
     uBank: { value: 0 },
     uPitch: { value: 0 },
+    uTuck: { value: 0 },
     uD: { value: new T.Vector2(0.14, 0.14) },
   };
   rig.add(new T.Mesh(capeGeometry(), capeMaterial(u)));
 
-  let last = -1, ph = 0, b = 0, p = 0;
+  let last = -1, ph = 0, b = 0, p = 0, tk = 0;
 
-  function animate(t, speed = 30, bank = 0, pitch = 0) {
+  // `tuck` (0..1) is optional: when omitted it is read from root.userData.dive, which the
+  // pilot writes each frame, so main.js keeps calling animate(t, speed, bank, pitch).
+  function animate(t, speed = 30, bank = 0, pitch = 0, tuck) {
     const dt = last < 0 ? 0 : Math.min(Math.max(t - last, 0), 0.1);
     last = t;
     const sp = Math.min(Math.max((speed - 10) / 50, 0), 1);
     const k = 1 - Math.exp(-dt * 5);
     b += (Math.max(-1.2, Math.min(1.2, bank)) - b) * k;
     p += (Math.max(-1, Math.min(1, pitch)) - p) * k;
+    const want = Math.max(0, Math.min(1, +(tuck ?? root.userData.dive) || 0));
+    tk += (want - tk) * (1 - Math.exp(-dt * 6));
     ph += dt * (4 + speed * 0.22);
 
-    // wings flatten with speed; the inner wing lifts into a turn
-    const d0 = 0.16 - 0.07 * sp;
+    // wings flatten with speed; the inner wing lifts into a turn; a tuck draws them down
+    const d0 = 0.16 - 0.07 * sp - 0.1 * tk;
     const dR = d0 - b * 0.08, dL = d0 + b * 0.08;
     u.uPh.value = ph;
     u.uSpd.value = sp;
     u.uBank.value = b;
     u.uPitch.value = p;
+    u.uTuck.value = tk;
     u.uD.value.set(dR, dL);
-    arms[0].rotation.z = Math.atan(dR);
-    arms[1].rotation.z = -Math.atan(dL);
+    arms[0].rotation.set(0, -0.55 * tk, Math.atan(dR)); // arms sweep back along the leading edge
+    arms[1].rotation.set(0, 0.55 * tk, -Math.atan(dL));
 
-    // head stays level with the horizon and looks into the turn
-    head.rotation.set(0.1 + p * 0.45 + Math.sin(t * 0.37) * 0.02, b * 0.3, -b * 0.35);
+    // head stays level with the horizon and looks into the turn; tucked, it lifts to see ahead
+    head.rotation.set(0.1 + p * 0.45 + 0.3 * tk + Math.sin(t * 0.37) * 0.02, b * 0.3, -b * 0.35);
 
     for (let i = 0; i < 2; i++) {
-      legs[i].rotation.x = p * 0.1 + Math.sin(ph * 0.13 + i * 2.1) * 0.012;
-      legs[i].rotation.y = b * 0.08;
+      legs[i].rotation.x = p * 0.1 * (1 - tk) + Math.sin(ph * 0.13 + i * 2.1) * 0.012 * (1 - 0.7 * tk);
+      legs[i].rotation.y = b * 0.08 - (i ? -1 : 1) * 0.04 * tk; // legs close together
     }
     rig.position.y = Math.sin(t * 0.9) * 0.015;
   }
 
-  animate(0, 30, 0, 0);
+  animate(0, 30, 0, 0, 0);
   last = -1;
-  return { root, animate };
+  return { root, animate, tuck: () => tk };
 }

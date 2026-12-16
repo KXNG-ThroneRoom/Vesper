@@ -56,7 +56,13 @@ export const stone=`
   pil*=1.-fz;
   float iw=max(.12,px*1.2), inl=pil*(1.-smoothstep(.5,1.,pu/iw))*.12/iw;
   float joint=A.z*(1.-max(pil,fz))*(.35+.65*hair);
-  s*=(1.-.3*joint)*(1.+.08*A.w);
+  // Fine running bond at arm's length. Bevels catch a hairline of
+  // cool light above a dark mortar bed, fading before the joint aliases.
+  vec4 cut=ashlar(q,mix(vec2(1.72,.82),vec2(.78,.46),up),px);
+  float detail=st*(1.-max(pil,fz))*(1.-smoothstep(.028,.13,px));
+  s*=(1.-.42*joint)*(1.+.12*A.w);
+  s*=1.+detail*(.16*cut.w-.57*cut.z+.21*cut.x-.31*cut.y);
+  s+=detail*vec3(.048,.063,.083)*max(0.,.58*cut.x-.82*cut.y)*(.5+.5*hair);
   s*=(1.-.3*pil*near*(.5-.5*cos(7.854*q.x)))*(1.+.6*fz*near*saw);
   // bronze: reeded, verdigris gathering where the wash pools
   float stain=gfbm(q*mix(vec2(.3,.035),vec2(.08),up)+3.);

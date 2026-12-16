@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {spillGLSL} from './spill.js'
 
 // Stone, gallery and rail stay put. Capture their shadows once from the
 // opening in the clouds. Trains and weather arrive after this pass.
@@ -34,6 +35,7 @@ vec3 onTrack(vec3 p){return (railFromWorld*vec4(p,1.)).xyz;}
 #endif
 uniform vec3 moon;
 float brushK=1.;          // how loaded the brush is here; set by the surface painter
+${spillGLSL}
 vec3 edgeTint=vec3(0.);   // the light an upturned arris would catch
 float exposed(vec3 p,vec3 N){
  // Cast shadows are brushed in: their edge wanders along the wall by under a metre.
@@ -73,7 +75,9 @@ vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist, vec3 surfaceP){
  surface+=vec3(.03,.048,.066)*key*(.55+.8*wet);
  surface+=cool*(.1*edge+.026*max(0.,-N.y));
  // The abyss breathes up the walls; its shafts carry luminous cool much higher.
- surface+=vec3(.04,.11,.14)*(abyss*(.2+.6*max(0.,-N.y))+sh.x*(.55+.45*wet))*(1.-.5*key);
+ // r4-bus: low down that breath is the floor's lamplight, amber, and the petrol above it is dimmer.
+ vec3 breath=mix(vec3(.04,.11,.14),vec3(.12,.07,.03),1.-smoothstep(-320.,-170.,p.y));
+ surface+=breath*(abyss*(.2+.6*max(0.,-N.y))+sh.x*(.55+.45*wet))*(1.-.5*key);
  // Ember from the sky: on the crowns where the sweep allows, lower inside its shafts.
  float em=max(high*(.25+.75*pool),sh.y*smoothstep(-140.,40.,p.y));
  surface+=vec3(.32,.072,.03)*(.19+.81*wet)*em*max(0.,.48+.52*N.x);
@@ -100,6 +104,11 @@ vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist, vec3 surfaceP){
    vec3 warm=mix(vec3(.82,.17,.045),vec3(1.,.47,.13),smoothstep(.04,.4,glowI));
    lit+=warm*min(.6,glowI)*(.4+.6*wet)*dark;
    edgeTint=edgeTint*.5+vec3(1.,.5,.16)*min(.55,attn*.5);
- #endif
- return lit;
-}`
+   #endif
+   // Warm bounce gives the real light fixtures a footprint beyond their halo.
+   vec3 poolLight=spill(p,N);
+   float absorb=.25+.75*smoothstep(.005,.15,v);
+   lit+=poolLight*dark*(.34+.42*wet)*absorb;
+   edgeTint+=poolLight*.37;
+   return lit;
+   }`

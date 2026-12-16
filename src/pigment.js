@@ -189,11 +189,11 @@ export const pigmentGLSL=`
   float glint=smoothstep(.75,1.1,lum);
   // Value breaks in swaths, rims and bristles stand proud, dry gaps let the
   // dark ground through. Gilt is dragged harder, so it sparkles on a dark sheet.
-  float k=mix(.65,1.15,smoothstep(.02,.2,lum));
+  float k=mix(.48,.84,smoothstep(.02,.2,lum));
   vec3 s=c*max(.15,1.+k*value+.5*d.b+mix(.7,1.3,gold)*d.a);
   s*=mix(mix(vec3(.86,.97,1.17),vec3(1.14,1.,.83),clamp(.5+1.6*tintShift,0.,1.)),vec3(1.),.5*gold);
   // Darker strokes go richer, lighter ones chalkier, as gouache does.
   s=max(mix(vec3(dot(s,vec3(.3,.59,.11))),s,1.-.8*value),0.);
-  return mix(s,c,glint);
+  return mix(s,c,max(glint,.16+.39*near));
  }
 `

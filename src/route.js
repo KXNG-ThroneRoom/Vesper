@@ -8,7 +8,7 @@ import {thread} from './links.js' // r3-reach hook (lead-applied)
 
 const R=3            // swept clearance radius, metres
 const STEP=7         // lattice spacing
-const LIM={x0:-450,x1:450,y0:-314,y1:800,z0:-850,z1:70}
+const LIM={x0:-450,x1:450,y0:-321,y1:820,z0:-850,z1:70}
 const MAX_EXPAND=3000,MAX_CAST=9000
 const W=1.8          // heuristic weight: greedy, far less work; the string-pull restores tidiness
 const VY=1.15        // vertical legs cost a little more, so level glides win ties

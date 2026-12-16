@@ -23,6 +23,12 @@ import {viaduct} from './viaduct.js'
 import {terrace} from './terrace.js'
 import {assemble} from './batch.js'
 import {links} from './links.js' // r3-reach: Exchange Descent connectors
+import {drift} from './drift.js' // r4-air: wind-borne litter and pigeon flocks
+import {greenery} from './greenery.js' // r4-green: balcony and terrace planting
+import {banners} from './banners.js' // r4-cloth: cloth in the wind
+import {swing,overhear} from './swing.js' // R4-SWING: hung and pivoting things
+import {details} from './details.js' // r4-facades: building identity and micro-detail
+import {bakeSpill} from './spill.js'
 
 // Use the same solids for the playable district and the automated flight check.
 // Capture shadows before distant scenery and the approach behind the terrace.
@@ -44,7 +50,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   add(heights)
   add(causeways)
   add(crescent)
-  add(hollow)
+  add(overhear(hollow)) // R4-SWING: its hung lamps swing; chimneys get cowls
   add(lyric,...district.lyric,Math.PI)
   add(belfry,...district.belfry)
   add(crown)
@@ -53,8 +59,9 @@ export function architecture(scene,u,captureShadows=()=>{}){
   add(spine)
   ink(add(life)) // life
   rig(add(sky),u)
-  add(depths) // the Old Quarter and floor pockets (src/depths.js)
+  add(overhear(depths)) // the Old Quarter and floor pockets (src/depths.js); R4-SWING: lamps, signs, chimes, cowls, vanes
   add(links) // r3-reach: connective architecture (src/links.js)
+  if(u.clock){scene.updateMatrixWorld(true);bakeSpill(scene,u)}
   captureShadows()
   // Gather static collision surfaces before adding the moving train and weather.
   const south=add(draw=>skyline(draw,true),0,0,0,Math.PI)
@@ -63,7 +70,14 @@ export function architecture(scene,u,captureShadows=()=>{}){
   hall.rotation.y=Math.PI;south.add(hall)
   south.visible=false
   const world=createWorld(scene)
+  // r4-facades: dress the bare walls and roofs the survey finds (src/details.js). Added after
+  // collision is gathered, so it can never block a route; one batch, at most three draw calls.
+  add(details(scene)).traverse(o=>{if(o.isInstancedMesh&&o.material?.defines?.BUILDING)Object.assign(o.material.defines,{AVENUE:1,FACADE:1})})
   traffic(scene,u) // life: moving cabs
+  drift(scene,u) // r4-air: newspaper, leaves, ash and pigeon flocks on the shared wind (2 draw calls)
+  greenery(scene,u) // r4-green: plants on balconies, terraces and roofs, swaying in the wind; no collision
+  banners(scene,u,world) // r4-cloth: banners, flags, bunting, laundry, awnings (src/banners.js); after collision, so cloth never blocks flight
+  swing(scene,u) // R4-SWING: one wind- and clock-driven mesh, added after collision so none of it is solid
   // The marquee blimp (src/blimp.js) circles 250-340 m up on the scene clock; it wraps world.cast so its hull is solid.
   blimp(scene,u,world)
   // The lamp-lift cage moves on the scene clock; it rides inside its rails, outside collision.

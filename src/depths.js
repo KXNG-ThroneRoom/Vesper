@@ -1,6 +1,6 @@
 // Vesper — the Depths. The Old Quarter on the abyss floor (y -325), north and west of the Wick,
 // and three lamp-lit pockets further out, joined by one lamp line a local would follow.
-// The glider cannot sink below y -314, so the quarter is built in two layers: ground lanes read
+// The glider cannot sink below y -321, so the quarter is built in two layers: ground lanes read
 // from above (paving, light pools, awnings, puddles), and tall tenements with gallery shops,
 // kitchens, washing and pipes at flying height. Lanes are 9 m or wider; side alleys are 3 m,
 // too narrow to enter, so nothing glider-sized can wedge. Deterministic, no imports, no IO.
@@ -28,7 +28,7 @@ export function depths({box,quad,glow}){
   const soot=0x14151a,iron=0x23252c,wood=0x35281d,rust=0x6a3a22,brass=0x8a6a32,pipe=0x2c4440,pave=0x1f2026,wet=0x2f3646
   const lits=[0xd8a86a,0xe8b46a,0xd09a5a,0xf0c27a,0xe2b070,0xe0a060]
   const AMBER=0xffd492,SPILL=0xdc9a5c,EMBER=0xff7a30
-  const awns=[0x7a2e24,0x8a6a32,0x2c4c52,0x5a3a2a,0x8c7a5a,0x6b2a2e],linen=[0xb9b3a0,0x9e6c5a,0xcdb98a,0x62788a,0x8a3a2a,0xa59e8e,0x7f8998]
+  const awns=[0x7a2e24,0x8a6a32,0x2c4c52,0x5a3a2a,0x8c7a5a,0x6b2a2e],linen=[0x555257,0x492e34,0x675345,0x303848,0x49212b,0x524846,0x363949]
   const coats=[0x2b2230,0x4a1c24,0x26242a,0x332a24,0x2a3d3c,0x5a2219]
 
   const dim=(c,k)=>{const f=s=>Math.min(255,(c>>s&255)*k)|0;return f(16)<<16|f(8)<<8|f(0)}
@@ -86,7 +86,16 @@ export function depths({box,quad,glow}){
     for(let i=0;i<N;i++){const p=P(i/N),q=P((i+1)/N);quad(p,q,[q[0],q[1]+.035,q[2]],[p[0],p[1]+.035,p[2]],0x0c0d12)}
     for(let f=R(.06,.14);f<.92;){
       const w=R(.45,.9)/L,h=R(.6,1.05),p=P(f),q=P(f+w),s=R(.15,.45),c=pick(cols)
-      if(!chance(.22))quad(p,q,[q[0]-uz*s,q[1]-h,q[2]+ux*s],[p[0]-uz*s,p[1]-h,p[2]+ux*s],c)
+      if(!chance(.22)){
+        // Pleats break the hem into alternating cool folds and warm faces.
+        let last=p,hem=[p[0]-uz*s,p[1]-h,p[2]+ux*s]
+        for(let k=1;k<=4;k++){
+          const t=k/4,top=P(f+w*t),billow=s+.08*Math.sin(k*4+f)
+          const low=[top[0]-uz*billow,top[1]-h+.09*Math.cos(6*t+f),top[2]+ux*billow]
+          quad(last,top,low,hem,k%2?c:(c&0xfefefe)>>1)
+          last=top;hem=low
+        }
+      }
       f+=w+R(.02,.09)
     }
   }
@@ -242,7 +251,7 @@ export function depths({box,quad,glow}){
   tenement(-65.6,-60.6,-160.5,-153,20,{W:{lit:.55,shops:true},N:{lit:.4}})
 
   // Washing Lane overhead: lines at three heights, two pipes, a plank bridge, a lantern string.
-  for(const [z,y,a,b] of[[-138.5,13,0,.4],[-141.5,19.5,.6,-.3],[-144,9.5,-.4,.2],[-146.5,25,.2,.5],[-151,15.5,.5,0],[-153.5,22,-.3,.4],[-156,11,0,-.5],[-159,18,.3,.2]])
+  for(const [z,y,a,b] of[[-138.5,17,0,.4],[-141.5,19.5,.6,-.3],[-144,14.6,-.4,.2],[-146.5,25,.2,.5],[-151,15.5,.5,0],[-153.5,22,-.3,.4],[-156,11,0,-.5],[-159,18,.3,.2]])
     washing([-107.9,G+y+a,z],[-94.6,G+y+b,z+R(-.6,.6)],R(.5,.9))
   pipeRun([-108,G+16.8,-149.2],[-94.5,G+16.8,-149.2]);pipeRun([-108,G+23.2,-143],[-94.5,G+23.2,-143],0x3a3026,.2)
   {const y=G+13.9,z=-154.6 // plank bridge between the houses at gallery height
@@ -501,6 +510,20 @@ export function depths({box,quad,glow}){
     {const tx=cx+1,tz=cz-r,y=G
       B(tx,y+1.9,tz,11,3,2.5,0x2b1714);B(tx,y+2.4,tz,9.6,.9,2.58,0xf5ae65);B(tx,y+1.7,tz,11.18,.12,2.58,0xa3723e)
       B(tx,y+.59,tz,11.27,.14,2.58,0x634b31);B(tx,y+3.5,tz,10.4,.3,2.2,0x30323c);B(tx,y+3.72,tz,8,.2,.8,0xffc875)
+      // Fluted front, riveted skirts, handrails and warm cast light on the stop.
+      for(const e of [-1,1]){
+        for(const x of [-4.74,4.74]){
+          B(tx+x,y+1.92,tz+e*1.312,1.08,2.53,.06,0x27191d)
+          for(const j of [-1,1]){
+            B(tx+x+j*.24,y+2.43,tz+e*1.36,.37,.95,.05,0xe89e54)
+            B(tx+x+j*.39,y+1.5,tz+e*1.41,.037,1.52,.07,0xae7841)
+          }
+          B(tx+x,y+.56,tz+e*1.49,1.2,.08,.33,0x745032)
+        }
+        for(const dy of [1.86,3.08,3.32])B(tx,y+dy,tz+e*1.34,11,.042,.075,0xb27839)
+        for(let k=-15;k<=15;k++)B(tx+k*.26,y+1.12,tz+e*1.27,.046,.8,.055,0x693f28)
+        for(const j of [-3,0,3])glow(tx+j,y+2,tz+e*1.86,4,0xff983b,.57)
+      }
       for(let k=-4;k<=4;k++)for(const e of[-1,1])B(tx+k,y+2.4,tz+e*1.3,.09,1,.1,0x391b18)
       for(const e of[-1,1]){B(tx+5.58,y+1.05,tz+e*.83,.16,.23,.23,0xffeac7);glow(tx+5.8,y+1.05,tz+e*.83,2.7,0xffbd61,.85)}
       B(tx+5.57,y+3.14,tz,.11,.28,1.27,0xfbbc71);B(tx-2,y+4.8,tz,.12,2.2,.12,0x30323c);glow(tx,y+3,tz,9,0xffb361,.4)

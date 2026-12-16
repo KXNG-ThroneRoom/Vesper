@@ -15,13 +15,13 @@ const CATALOG=[
  {id:'belfry',name:'The Belfry',tag:'belfry',point:[31,40,-386],note:'The bell tower at the north edge.'},
  {id:'market',name:'Switchback Market',tag:'market',point:district.market,note:'Stalls on the stair streets below the rail.'},
  {id:'arch',name:'The Great Arch',tag:'arch',point:[-93,-147,-184],note:'The deep span west of the market.'},
- {id:'ground',name:'Old Quarter',tag:'ground',point:[-1,-318,-33],note:'Street level. The wet cobbles at the very bottom.'}
+ {id:'ground',name:'Old Quarter',tag:'ground',point:[4,-310,-49],look:[0,-323,-82],note:'Street level. The wet cobbles at the very bottom.'}
 ]
 export function mergePlaces(stops=[]){
  const out=CATALOG.map(p=>({...p,kind:'landmark',reach:38}))
  for(const s of stops){
   if(!s||!Array.isArray(s.point)||s.point.length<3||!s.point.every(Number.isFinite))continue
-  const place={id:String(s.id??s.name),name:String(s.name||s.id||'Stop'),tag:'stop',point:s.point.slice(0,3),note:s.note?String(s.note):'',kind:'stop',reach:22}
+  const place={id:String(s.id??s.name),name:String(s.name||s.id||'Stop'),tag:'stop',point:s.point.slice(0,3),look:s.look,note:s.note?String(s.note):'',kind:'stop',reach:22}
   const i=out.findIndex(p=>p.id===place.id)
   if(i>=0)out[i]={...out[i],...place,tag:out[i].tag}
   else out.push(place)

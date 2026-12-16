@@ -86,7 +86,12 @@ export const seaGLSL=`
  const vec3 SEA_RIM=vec3(1.,.36,.14);      // the horizon glow caught on a billow's edge
  const vec3 SEA_GLOW=vec3(1.,.48,.16);     // city light rising through the deck
  const vec3 SEA_MOON=vec3(-.75,1.,.42)*.7546; // normalize(moon)
- vec2 seaP(vec2 xz){return xz*.0021+clock*vec2(.0019,.0007);}
+ // r4-air: the whole deck rides the shared wind. Fixed bearing (the wind's mean heading toward
+ // the east-north-east, so no uniform is needed here); the deck slides 3.2 m/s, the loose wisps
+ // inside it 6 m/s. A pattern at p moves toward +SEA_DIR when the lookup is shifted by -drift.
+ const vec2 SEA_DIR=vec2(.924,-.383);
+ vec2 seaDeck(vec2 xz){return xz-SEA_DIR*3.2*clock;}
+ vec2 seaP(vec2 xz){return seaDeck(xz)*.0021;}
  // Coverage: 1 a solid bank, 0 an open rift. Rifts gather over the district and the
  // deck closes beyond the flight bounds, hiding the edge of the world.
  float seaCover(vec2 xz){
@@ -129,7 +134,7 @@ export const seaGLSL=`
    if(e<=t)break;
    float dt=e-t;vec3 p=ro+rd*(t+.5*dt);
    float h=clamp((p.y-SEA_LO)/(SEA_HI-SEA_LO),0.,1.);
-   vec2 q=p.xz*.021+vec2(.031,-.017)*p.y+clock*vec2(.05,.018);
+   vec2 q=(p.xz-SEA_DIR*6.*clock)*.021+vec2(.031,-.017)*p.y;
    float w=.6*gsn(q)+.4*gsn(q*2.9+vec2(.06*p.y,13.));
    float prof=smoothstep(0.,.22,h)*(1.-smoothstep(.72,1.,h));
    float d=smoothstep(.42,.6,w)*prof*(.45+.55*c);
@@ -173,7 +178,7 @@ export const seaGLSL=`
   float L=max(0.,s1-s0);
   float dens=smoothstep(.26,.5,c);
   float detail=exp(-s0*.0008);
-  vec2 g=m.xz+clock*vec2(.6,.25);
+  vec2 g=seaDeck(m.xz);
   // The normal's footprint widens with distance, so far billows soften instead of shimmering.
   float ep=7.+s0*.008;
   float pool=seaPool(m.xz);

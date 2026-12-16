@@ -27,6 +27,11 @@ for(const mode of ['terrace','local']){
    minArm=Math.min(minArm,camera.position.distanceTo(bird.position))
   }
   if(count>=4500||bird.position.distanceTo(new T.Vector3(...p.point))>38)failed.push([mode,p.name,'missed',legs])
+  if(p.look){
+   const view=camera.getWorldDirection(new T.Vector3())
+   const want=new T.Vector3(...p.look).sub(camera.position).normalize()
+   assert.ok(view.dot(want)>.85,p.name+' faces away from its landmark')
+  }
   tests++
  }
 }

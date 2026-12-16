@@ -315,3 +315,222 @@ Thresholds unchanged. Evidence in the integrated build: `node test/auto.mjs` pas
 Tried and rejected on the same 20 flights: re-aiming a lift leg sooner when it drifts off its line (contact 0.06 → 0.14–0.24 %), dearer lift legs in sky/abyss errands (blank view up), spirals from 80 m instead of 110 m (west-far quarter fell under its floor on one flight).
 
 Standing caveat: the per-flight asserts sit on four chaotic flights, so another geometry merge can trip one again. `AUTO_DIAG=1` names the leg; `AUTO_EXTRA=16` says whether a change helps on average.
+
+## Night streets and the airship
+
+- The marquee holds 16 two-line fragments of memory. Each line fits the existing bulb font. The daily opener and beat sync remain. The hold is eight beats with a longer dark interval.
+- Static lamp radiance is baked once into two filtered 3D textures in src/spill.js. The fine grid follows the lower district, the coarse grid covers the main towers. About 13 MiB of texture data. Light can bleed through thin walls. Ambient contact shading uses opposing depth samples in src/lens.js. Near street level the wet surface traces visible reflections in the depth buffer, which naturally lose objects offscreen. Broad lamp reflections stay on world surfaces. Stone relief and paint remain bound to geometry.
+- The flight floor is four metres above street datum. Seven low approaches use authored points of interest. Camera pitch can differ from wing pitch during the final approach. test/courses.mjs checks the actual viewing direction after assisted arrival. Ground stops are still outdoor viewpoints. Use Places 1 for the tram avenue or Map and Auto fly for Washing Lane.
+- Verified via headless Mac Chrome, phone viewport emulation, 54 assisted flights, district, night flight, roaming, route planning and blimp checks. No physical phone or Safari performance measurements. Local test captures and comparison scripts are under work/folio/master outside the game.
+
+## Manual dive and swoop (r4-dive, Claude TD, 2026-12-16 ~05:47–05:55 UTC)
+
+Worked alone, no subagents, network, git, deletion or Firecrawl. Files: `src/pilot.js`, `src/glider.js`, new `test/dive.mjs`. `main.js`, page and other teams' files untouched. Throwaway bundle `dive-inspect.html` (like `inspect.html`).
+
+Decisions
+- **Manual vs auto.** Input with `pace > 0` (Auto fly always sends it) or `input.auto` is non-manual and keeps the old speed model exactly. `follow()` (Night flight, courses) is also non-manual. Only the player's own input flies the new model. Exposed as `pilot.manual`.
+- **Energy model (manual, not braking, not lifting).** Gravity along the path (`-9.81·sin pitch`). Above trim speed, drag = quadratic + linear, cut by ~25 % when tucked. Below trim, the wing pulls back to cruise at the old 0.8/s. Soft cap at 76 m/s. Level hands-off flight holds 26 m/s exactly. Brake and E/Q lift keep the old model, so lift/shaft behaviour is unchanged. Constants live in `DIVE` at the top of `pilot.js`.
+- **Dive.** Holding S/Down or drag down past 30 % builds `dive` (tuck 0→1, about 0.7 s). The nose goes from the normal 0.9 rad limit to 1.2 rad (69°), and pitch answers a little heavier when tucked. Release opens the tuck (rate 1.1/s), and the old pitch trim levels the nose in under 1 s. Drag bleeds the speed back with no runaway.
+- **Swoop.** Above ~32 m/s, W/Up may raise the nose to 0.85 rad (calm limit 0.6), so speed turns into height through the same gravity term.
+- **Safety.** In a manual dive the pilot casts 1.6 s ahead along the path and watches the floor bound. As something comes up, it opens the tuck, eases the nose toward +0.35 rad and adds drag. The existing swept `slide()` still does the collision itself. Held S into the ground flares out about 15 m above the floor at about 52 m/s, with no contact.
+- **Camera.** In a dive the camera follows 72 % of the nose instead of 60 % and trails 10 % further. Above boost speed the FOV opens up to 4° more, eased at the same 2.5/s. No shake or warp.
+- **Glider tuck.** The pilot writes `root.userData.dive`, and `animate()` reads it, so `main.js`'s `animate(t, speed, bank, pitch)` call is unchanged. An optional 5th `tuck` argument overrides it. The cape shader (`uTuck`) folds the span 36 % at the tips, sweeps it back into a dart, wraps the tips down, damps the flutter and streams the hem. The arms sweep back, the legs close and the head lifts. `glider.tuck()` returns the eased value.
+- **`pilot.launchFrom([x,y,z], yaw, pitch=0) → boolean`.** Returns false and leaves all state untouched if the input is not 3 finite numbers, the yaw is not finite, the point is outside `BOUNDS`, any of six 1 m sweeps at body radius hits, or a wall lies within 6 m ahead. On success it starts at 20.8 m/s (trim reaches cruise in about 4 s), with a fresh camera, no approach and no tuck. `launch()` is unchanged.
+
+Integration for the main/page teammate (optional, nothing required)
+- Walk → fly: `if (pilot.launchFrom(p, yaw, 0)) { guide = null; auto = null; /* enter flight state */ } else { /* stay walking, show nothing */ }`. `yaw` uses the pilot convention: 0 faces −Z and positive turns toward −X, i.e. `atan2(-dir.x, -dir.z)`.
+- If a future autopilot sends input without `pace`, add `auto: true` so it never dives.
+- `pilot.dive` (0..1) is available for a wind-rush layer in the score, which is not done (see below).
+
+Evidence (local)
+- `node test/dive.mjs` passes at 10, 30 and 60 fps with near-identical numbers (`after/dive-report.json`). Values below are at 60 fps.
+  - Trim: 26.0 m/s, pitch 0, 0 m drift over 5 s.
+  - Dive (7 s held): speed by second 31→38→45→50→55→59→62 m/s, pitch −69°, tuck 1.0, 288 m dropped, peak acceleration 7.3 m/s², below g.
+  - Release: level in 0.9 s, 34 m/s after 8 s and still bleeding, tuck 0, no sink.
+  - Swoop: 61→30 m/s for +67 m, returning 47 % of the kinetic energy as height.
+  - Ground: held dive flares at y −306, 15 m above the floor. No frame passes through geometry.
+  - Camera: max offset swing 11.6 m/s, lens rate ≤5°/s, arm 8–11.3 m, FOV ≤77.6°.
+  - Auto input never tucks (min pitch −0.9).
+  - `launchFrom` declines below floor, above ceiling, NaN, null, short array, inside a solid and a non-numeric yaw, all with state unchanged. It accepts open sky.
+- Motion: `after/dive-*.jpg` show 12 frames in the real page (trim, dive, swoop, release, from y 330 north over the city), plus the contact sheet `after/dive-sheet.jpg` with speed, pitch, tuck and FOV captions.
+- Regressions: `node test/flight.mjs`, `district.mjs`, `auto.mjs` (all 12 flights), `courses.mjs` (54, 0 failed) and `browser.mjs` (desktop and phone, no errors) pass. `node build.mjs` rebuilt.
+
+Known problems and not done
+- No audio response to the dive: `score.js` is not my file. A wind-rush layer keyed to `pilot.dive` and speed is the obvious next step.
+- Manual gentle descents are now faster than before (~45 m/s at −0.3 rad, was ~36). This is intended weight, but it changes the old feel.
+- The ground flare is a safety override even while S is held. It reads as a firm pull-out, not a crash, but it is the game taking a little control.
+- In a steep dive the camera sits below the wing plane, so the wine lining shows rather than the gold-ribbed top (`dive-050`). Correct for the geometry. Art call.
+- Touch drag-down uses the same `climb` axis (logic shared), but there was no dedicated touch-drag motion test and no real phone or Safari test. `motion.mjs` was not re-run, since the guided frames use `follow()`, which is unchanged.
+
+Creative critique (TD)
+- The best frames are `dive-065`/`dive-080`: the city's teal canyon opening under a crimson dart is the vertical-city image the brief wants. The swoop back into the red sky (`dive-100`) is the payoff.
+- The tuck reads at chase distance but is subtle. A thin gold trailing-edge glint, brighter with tuck, would sell the speed without a gimmick.
+- The release frames drift close beside tower walls, which is calm but plain. A gentle "after the swoop" bank toward open air might be nicer, but it would be steering the player, so I left it out.
+
+## Walking — Terrace, Old Quarter tram avenue, the Crescent (Claude TD, 2026-12-16 05:47–06:02 UTC)
+
+Solo, no subagents, no network, git, deletion or Firecrawl. Files: new `src/walk.js` and `test/walk.mjs`; edited `src/main.js` and `src/page.html` only.
+
+Decisions
+- `src/walk.js` is pure (no DOM): `AREAS`, `inside()`, `nearby()`, `createWalk(world)` and `clearForGlider()`. Ground and walls come from the shared `world.cast`. The body is two swept spheres (r 0.32 at knee 0.62 m and chest 1.3 m), eye 1.62 m. Step-up and step-down are at most 0.45 m. A move with no ground under it, or one outside the authored footprint, is refused, with axis-by-axis sliding along edges, so there is no walking off edges and no passing through walls. Walk 1.45 m/s, Shift 3.4 m/s, eased in about 0.4 s. A head bob of 2 cm stops completely when standing still.
+- Areas:
+  - Terrace: real slab at −1.63, with a footprint that stops 0.8 m short of the parapet lip.
+  - Old Quarter tram avenue: the floor at −325, footprint x ±46, z −82…16.
+  - The Crescent rondel, facing the Garnet marquee: start [171,11.3,−260], gaze +X, circle r 12. The north half keeps to r 9.2 because the rondel cabs run at r 11.45 there; the closest approach in the test is 2.25 m. The Garnet steps stop the walker at x≈180. The rondel's painted disc carries no collision, so this area has an authored deck at 11.3 (`deck`).
+- Controls: the Walk button and F (fullscreen keeps its button but loses F). WASD walk, arrows turn and tilt, drag to look (grab-and-pull, matching the terrace look), Shift is a little faster. Space or Glide takes off, F stops walking, and R/Esc return to the terrace. On touch a 4-button hold pad (▲ ▼ turn ◀ ▶, 48 px, aria-labelled) shows only while walking. Places gets three "Walk ·" entries. Dive help is added: "S dive, W pull out" and "Drag down to dive, up to pull out".
+- Entering: from the terrace or Old Quarter views, walking starts in place with a 0.9 s camera blend. In flight, F or Walk sets down at a supported area within 170 m. Otherwise flight pauses and a chooser offers the three areas plus Keep flying (Esc). There are no random teleports. Any move over 45 m fades through a 0.4 s dark veil instead of sweeping the camera through walls.
+- Takeoff: the terrace uses the normal launch. Street areas search for the lowest clear point above the walker (eye + 3.2 m, at least −312 in the Quarter), with the heading nearest the gaze. That point must pass the glider-sphere test (2.4 m clear in 6 directions and a 30 m run ahead), then `pilot.launchFrom(pos,yaw,0)` is called with a 0.9 s camera blend. The Quarter's start column is blocked, so it falls back to the authored point [−2,−306,−42], yaw π/2 (a 17 m rise; flagged for the art director). The Crescent rises 7 m to [171,20.1,−260]. **This copy's pilot has no `launchFrom`.** The fallback uses the usual terrace launch and the help line says so. Integration only needs the flight team's pilot.
+
+Evidence (local)
+- `node test/walk.mjs` passed:
+  - 8 headings × 40 s per area: never left the footprint and no segment crossed geometry.
+  - The parapet stops the walker at z −2.73.
+  - Through a `launchFrom` shim (one collision-bypassed `pilot.follow` placement), the Quarter and Crescent takeoffs flew 135/129 m in 6 s with 0 contacts.
+  - Browser, desktop and 390 px touch: F/Walk, Places, WASD and touch pad, look up, Space/Glide takeoff, F mid-flight sets down on the terrace, R. No page errors and no external requests.
+- `node test/flight.mjs`, `district.mjs`, `courses.mjs` (54, 0 failed), `auto.mjs`, `browser.mjs` and `node motion.mjs` all passed. `Vesper.html` was rebuilt.
+- Frames: `after/walk-{desktop,phone}-{terrace,quarter-0…3,quarter-up,takeoff,crescent-0…2,crescent-takeoff}.jpg`.
+
+Known problems and work not done
+- Street figures, lamp posts and other thin props are below the collision size threshold, so the walker can pass through the doorman and kerb figures. Cab bodies probably do collide, but this was not checked one by one.
+- The mid-flight set-down uses each area's start point, not the nearest point on the street.
+- The Places "Walk" entries reach all three areas, but the atlas does not list walkable spots (atlas.js is not my file).
+- No audio check of footsteps (none were added). The score hears walking as speed 0. Real phones and Safari were not tested.
+
+Creative critique (TD)
+- The Old Quarter is the hit. Looking up from the tram rails (`walk-desktop-quarter-up.jpg`), the towers close to a red slot of sky, which is exactly the vertigo asked for. At eye level the wet avenue with a lit tram (`walk-phone-quarter-2.jpg`) is the 10-minute chill spot. A bench or tram stop there would invite standing still.
+- The Crescent works as theatre: the marquee and black hats against the lit glass. Up close, the box-built figures and the faceted cab show their seams at 2 m, so the art director may want the walker kept 4 m back from the steps.
+- The terrace walk adds little beyond the existing look-around, apart from leaning toward the lanterns. The 17 m Quarter takeoff rise is honest but reads as a lift, not a leap.
+
+## Reconciliation — int5 (DeepSeek, 2026-12-16)
+
+Fresh `work/td/int5` = `td/int4` (Round 4: air/bus, cloth, facades, green, music, swing) + Courier/Vesper-Flight Night streets & Walk & Dive (Branch A/C-only `src/` files) + 6 three-way merges (`main.js`, `paint.js`, `lighting.js`, `architecture.js`, `blimp.js`, `glider.js`) + integrated root scripts/tests. Built with `node build.mjs` (exit 0, Vesper.html ≈ 1,135,346 bytes). Smoke-checked flight, district, cloth, blimp, dive, courses, walk, browser (all pass); music passes on rerun but the Playwright click on `#play` is occasionally intercepted by the canvas in headless runs.
+
+
+## r4-air — the wind you can see (Claude, 2026-12-16)
+Files: `src/steam.js`, `src/weather.js`, `src/clouds.js` (motion only), new `src/drift.js`; `src/architecture.js` (two marked lines: import + `drift(scene,u)` after `traffic(scene,u)`); `inspect-views.mjs` (`airViews`, `trainViews`, `inspectAir`; `look` now calls `updateWind` and moves the engine); `motion.mjs` (`AIR_ONLY=1`, `AIR_TAG`).
+- **Plume:** each puff samples `windAt` at its own world position; displacement = wind x 26 x tau(age) x height shear, rotated into the train frame with `transpose(mat3(modelMatrix))`. Radius and chuff grow with `windGust`; in weak wind (depths) it gets a small straight climb. Train speed (32 m/s) still dominates the trail; the wind shows as upward shear and a sideways fan.
+- **Rain:** stateless slant (offset = lean x height-along-the-fall) so a veering wind never scrambles drops; tail points upwind; weight scales with `windGust`. New **curtains** draw (84 instanced veils, 110-230 m wide, tiled on a 720 m lattice around the camera, streak shader, additive) lit by the gust field at each veil, so a front sweeps downwind as a band of heavy rain. Calm (clock 4) vs gust (clock 30) frames: `after/air-terraceCalm.jpg` vs `air-terraceGust.jpg`.
+- **Clouds:** the old drift went west; now deck + billows move 3.2 m/s and inside wisps 6 m/s toward ENE. Uses a fixed bearing constant (`SEA_DIR`, the wind's mean heading), not the `wind` uniform, so it does not follow the +-22 degree veer (deliberate: no new uniform in every shader that includes `seaGLSL`).
+- **drift.js:** litter draw (80 newspaper pages, 28 leaves, 190 ash flakes, 34 embers; world lattice recycled around the camera, wind advection, tumble from `clock`, min 1 px size with matching fade) + pigeon draw (8 flocks x 9 birds, weave downwind, flap-flap-glide, speed rises with the local wind). Flocks cross a camera at clock 5 (`air-flockA/B.jpg`). No collision: pieces that pass through walls are hidden by the depth test.
+- **Draw calls added: 3** (curtains, litter, pigeons). Per-frame CPU work: none.
+- Tests: build, flight, district, route, auto, courses, map, check-browser all pass.
+- Known: rain box is still anchored toward -z of the camera (pre-existing), so rain is thin looking south; sky-dome cloud drift in `paint.js` (azimuth + clock) and `depths.js` kitchen puffs are not on the shared wind (not my files); pigeons are far-ish specks beyond 60 m; litter is sparse by design.
+- Critique: the gust-front rain is the strongest read; litter is a quiet detail you notice only in lamp light. Next: kitchen/chimney smoke leaning from `windAt` and banners dragging litter loose.
+
+
+## Mix bus — r4-bus (Claude, 2026-12-16)
+
+Files: `src/bus.js` (filled in), `src/paint.js` (fog rebuilt on the bus, IVORY flag, halos, sky pit veil; `blindWall` and the window region untouched), `src/lighting.js` (deep breath amber on the floor), `src/sky.js` (Upper Reach palette, green glass to aged amber, `ENGINE`→`IVORY` paint flag). Routing lines in other modules, each marked `// r4-bus`: `src/blimp.js` (import l.11, include l.322, `gl_FragColor=vec4(bus(c,vW,N),1.)` l.412, was `air(c,vW)`); `src/glider.js` (import l.5, includes l.70/226, `bus(...)` l.78/251); `src/terrace.js` (import l.4, include l.23, `bus(...)` l.92). Tools: `bus-sheet.mjs` (before|after contact sheets), `bus-bench.mjs` (SwiftShader ms/frame A/B), `busViews`/`inspectBus` in `inspect-views.mjs`, `BUS_ONLY`/`BUS_VIEWS`/`BUS_TAG` in `motion.mjs`. lens.js untouched: no screen-space grading.
+
+### The bus() contract (for every future module)
+- Fragment shader: include `busGLSL` once (it is `#ifndef VESPER_BUS` guarded, so double includes are safe). It is fragment-only (uses dFdx/dFdy) and reads three.js's `cameraPosition`.
+- Last line before `gl_FragColor`: `c=bus(c,worldPos);` or, if you have a good world normal (smooth curved skins), `c=bus(c,worldPos,N);`. World space, not view space. Do NOT add your own fog/air after it or before it: the bus carries the city's one air.
+- What it does: `busLight` (one red-sky key from above, amber street bounce from below by height/openness, petrol/red side fill, moon key above the cloud deck; skips emissives), `busGlue` (palette pull toward the ember↔petrol axis, chroma knee, surface highlight knee, shared ink black, `busLamp`), then `busAir(p,d)` (the one distance+height atmosphere; rgb=air colour, a=amount).
+- Additive light (halos, bulbs, beams, sprites): `c=busLamp(c)` for the hue bend only, and fade yourself by `1.-busAir(p,d).a`.
+- The sky dome is the backdrop and takes no bus; seen from the floor it wears `busPit(dir.y)`.
+- paint.js only: `#define BUS_PAINT` before the include, `c=busSurface(c,p,N)` before its painterly fog (built on `busAir`), and its closing `bus()` is a pass-through.
+- Shared constants: `BUS_KEY, BUS_BOUNCE, BUS_LAMP, BUS_INK, BUS_PETROL, BUS_GLOOM`. Use them instead of inventing a new lamp or fog colour.
+- Cost ~40 ALU, no textures, no passes. Rain (`weather.js`) and steam (`steam.js`) are not routed (transparent, self-faded).
+
+### Decisions
+- Glue is gentle in the upper city on purpose: the critic's protected shots (opening, Oriole, tower shoulders, Market) must not move, and the guided frames 5/18/45/66 are nearly identical. The bus works hardest where things sat apart: the depths, the Upper Reach, the glider/blimp/terrace (which had their own air), saturated stray hues (orangery cyan glass).
+- Critic #3: below −130 the air is petrol gloom warming to amber at the floor; the floor seen from above glows with its own lamps, not cyan; the floor-up sky slot wears the same veil the walls fade into. This session warmed `BUS_GLOOM` from khaki (.17,.13,.072) to ember (.15,.098,.058): the far Old Quarter arch read as an olive cut-out.
+- Critic #5: ivory/bone now warm honed grey ~50 % value, lit through `lightScene` like stone with a broad calm brush (`IVORY` flag).
+
+### Evidence
+- `node build.mjs` ok. flight, district, route (60 routes, 0 failed), auto (60 fps run, contact 0 %), courses (54, 0 failed), map: all pass. `check-browser.mjs` desktop + mobile: no errors.
+- SwiftShader ms/frame (terrace/square/sink/towers): v10 10/4.7/5.4/4.0, bus 8.2/4.2/4.8/4.4 — within noise. No draw calls added.
+- Renders: `after/busZ-*.jpg` (final) vs `after/bus0-*.jpg` (pass-through bus); sheets `after/sheets/final2-a.jpg`, `final2-route.jpg`.
+
+### Known problems
+- The floor-up sky slot still has stair-step silhouette edges (geometry); it no longer reads as a red decal but as a dark oxblood shape.
+- Band −220 / under the Crescent are now very dark; lamps must supply the light there (a depths job).
+- Upper Reach is calmer but still small (geometry, not a bus problem).
+- The terrace steam plume difference between bus0/busZ is render state (express position), not the bus.
+
+### Art critique
+The depths finally look like the brief: close, wet, amber life under a petrol night instead of an aquarium. The upper city barely changed, which is right for the protected shots but means the glue is felt more than seen. The cab and marquee still look like a different art style (flat facets, lacquer yellow) than the brushed stone; the next lever is a shared world-space grain on non-stone, not more colour.
+
+
+## Cloth in the one wind — r4-cloth (Claude, 2026-12-16)
+**Files.** New `src/banners.js` (all cloth), `test/cloth.mjs`, `tools/cloth-*.mjs` (probes: lanes, walls, profile, down, motion, stats…). Hook in `src/architecture.js` lines 26 (import) and 67 (`banners(scene,u,world)` after collision capture), both marked `// r4-cloth`. `inspect-views.mjs`: `lookWind`, `clothFrame`, `clothViews`, `inspectCloth`; `motion.mjs`: `CLOTH_ONLY=1` fast path and the cloth views at the end.
+**What's there (55 pieces).** Procession towers: six 19 m banners (teal stepped chevrons on the lee face, oxblood sunbursts on the windward face), brass bars on brackets, floodlit from below. Crescent: 13 blade banners on the lamp standards (ivory sunburst / oxblood ziggurat). Rich roofs (y 150+): 8 flags on masts with stays at tower setbacks. West high street (y −70): bunting fans wall→lamps, a cord lamp→lamp, and the span below the route strung lamp to lamp. Awnings: 7 scalloped canvases (festival, quay, Cascade arcades) plus 6 scalloped valances hung from the lips of the canopies the city already had (festival street, quay), found by casting. Depths lanes (y −295…−312): 8 washing lines between lit tenement windows (shirts, sheets, long johns), glowing from behind.
+**Motion.** Vertex shader only, from `clock` + `windAt/windGust/windSway` at each piece's anchor. Hanging cloth swings out downwind on a constant-length arc (drag ~ v²), with a wave travelling from the attached edge; long banners are slow and heavy, pennants/washing flutter; cords swing about their chord and carry their pegs. Flags turn to the wind and stand nearly flat in the high air (droop only in a real lull). Awning canvases breathe and belly as gusts pass. Attached edges are fixed.
+**Draw calls: 2** (cloth + its lamp halos). ~19.8k verts. Fragment = city paint + weave/emblems + lamp through the cloth (back-lit translucency, fold shading), ends `c=bus(c,world);`.
+**Evidence.** All required tests pass; check-browser clean desktop+touch. `test/cloth.mjs`: guided route ≥18.7 m from any reach sphere, stops 12.1 m, auto-fly nodes OK, 0 of 4084 hems ever swing upwind, flags 0° off the wind. `tools/cloth-motion.mjs` (cloth pixels changed in 3 s, vs rain-only baseline): 19–57 % vs 0–11 % in every view.
+**Known problems.** Quay/festival shops mostly already had canopies, so most get valances not new awnings. No laundry in the mid-levels (−70…−150): no clean facing-window lanes in the collision world there. Hems swing but do not self-collide; a banner in a strong gust can briefly cross a window ledge.
+**Critique.** The Procession banners and the backlit washing are the strongest: they read at once as Vesper. Roof flags are small at flight distance and the Crescent blades are thin from the route; a bigger, single signature banner somewhere on the guided circuit would carry the wind story better than more scatter.
+
+
+## r4-facades — building identity and micro-detail (Claude, 2026-12-16)
+
+Resumed from a cut-off predecessor; no network, git or deletion. Files: new `src/details.js`; `src/glass.js` (windowLight); `src/paint.js` only `skinMetal`/`skinWall` (new, under `#ifdef FACADE`) and inside `blindWall`; hook in `src/architecture.js` lines 26 (import) and 67-69 (one `add(details(scene))`, after collision is gathered). Inspection: `inspect-views.mjs` (`facadeViews`, `inspectFacades`), `motion.mjs` (`FACADE_ONLY`, `FACADE_TAG`, `FACADE_PICK`), tools `tools/r4-*.mjs`.
+
+What it does
+- Survey: after the district is built, `details()` reads every box batch (as collision.js does) and every painted quad, and finds walls that are outermost, face open air and carry no dressing. Each gets a thin "skin" box whose thickness encodes rhythm family, trim metal and plot hash; `skinWall` paints floors, bays, piers, metal belts, lit runs, dark storeys and a lit stair core, by class (ember tenements below -110, champagne above 150). Fixes the Crescent pier from the east, the east edge past x 300 and most -220 shafts. Landmarks (Lyric, hotel, Belfry, Oriole, the Wick) are left alone.
+- Per-wall props from identity: ghost signs and lit signs (invented names only), fire escapes, drainpipes, cornice lamps, clocks, door + lamp + number plaque at street levels; roofs get water tanks, aerials, a pigeon loft, finials.
+- Towers (new this session): the 30 stacked-tier towers get one signature each (blade neon sign, setback eagles, torchbearers, lit crown frieze, ledge lamps, great clock), with neighbours within 170 m (clocks 480 m) forced to differ; crown accent (pinnacles / lamp urns) and metal shared by the 120 m block. One stained-glass rose (tower 266,-224, faces the circuit).
+- glass.js: building temperament field (dark-room share, candle-to-office colour, curtains vs venetian blinds, bare bulbs, sill plants below, figures); pane ids above 100 are light-bearing glass (neon/dials/slots; 110+ stained glass with leading).
+- blindWall: rooms lit in runs, dark storeys, per-tower temperature, per-tower inlay metal instead of one brass.
+
+Cost: one assemble group = 3 draw calls (boxes, quads, halos); ~15.6k quads, 2.5k boxes, 1.1k halos; no new shader. Startup survey ~0.28 s in node (risk on slow machines).
+
+Evidence: build, flight, district, route, courses, map, auto (contact 0 %, blank view 0.91 %) and check-browser (desktop + touch, no errors) all pass. Renders: `after/fac-*.jpg`, guided `after/18.jpg`, `after/66.jpg` (Wick chevrons intact after excluding the Wick).
+
+Known problems: heights.js trim stays gold everywhere (critic #9; not my file). #6 brush scale, #7 terrace and #10 floor lamp line are not addressed (r4-bus / terrace / depths). Eagles and torchbearers only read within ~100 m; the rose is saturated. Skin windows can overlap a module's sparse window quads. Torchbearers on ornate towers can hide behind corner piers.
+
+Critique: clocks, lit friezes and blade signs are what make towers different at a glance; the statuary is too small to matter at speed. Next, the trim rank (#9) in heights.js would do more for the skyline than any prop.
+
+
+## r4-green — living green on balconies and terraces (2026-12-16)
+**Files.** New `src/greenery.js` (all planting + the painted foliage shader), `tools/green-probe.mjs` (every planter stands on something, distance to the guided route, draw calls), `tools/green-hit.mjs` (what lies under a point). Minimal marked hooks: `src/architecture.js` line 26 (import) and line 68 (`greenery(scene,u)`, after collision capture, nothing solid). Views: `inspect-views.mjs` `greenViews`/`greenWind`/`inspectGreen` (frame pairs 2.5 s apart for motion); `motion.mjs` imports it, `GREEN_ONLY=1 [GREEN_VIEWS=a,b] node motion.mjs` renders just these.
+**What.** Vertical class story. Above the vapour: Solace Ballroom terrace (columnar cypress at the door, standards, clipped balls in ivory troughs, two lacquer-potted blossom trees with brass uplights); Pinnacle penthouse (ivory/brass wisteria pergola with racemes, clipped cones before the piers, two lit ornamental trees); Ivory Loggia (standards before each pier, cypress pair). Middle: Crescent balconies (olive by the couple, window box of ivy and geranium + bay by the smoker), Hollow lodgings (ivy on rails, fig/bay pots). Depths: geranium tins on tenement balconies, tins wired to Patience Stair's landing plates with tomato cans, herb troughs under lit sills, roof allotment over Washing Lane, gutter vines over Washing Lane and the Cut, one stubborn tree in Lift Court. Sites come from replaying depths.js/hollow.js builders into a recorder and from sky.js tier constants, so pots sit on real slabs.
+**Drawing.** Billboard clumps with a scalloped, ragged (wild) or crisp (clipped) painted silhouette; normal borrowed from the canopy so crowns read as planes; near-black body, warm lip toward the nearest window/lamp (per-vertex lamp), cool/ember sky rim, flat moon plane on the high gardens; same fog/sea/air as paint.js; ends `c=bus(c,world);`.
+**Motion.** Vertex shader only: `windAt/windGust` at each plant's root; trunks bend downwind with lever², crowns rock, leaves shiver as a gust front passes, vines/racemes swing as pendulums; torn leaves (160) are born only inside gust fronts and tumble downwind.
+**Cost.** 3 draw calls (foliage mesh, planter boxes, uplight halos); ~4.7k clumps, 18.8k vertices, 490 planter boxes. Closest plant to the guided route 22.7 m.
+**This session.** Darkened the leaf body and desaturated the moon plane (crowns were reading mid-green); cypress rebuilt as a slim flame with a wild edge (was a stack of beads); torn leaves smaller tumbling blades (were dark floating blobs); skipped one tenement slab that sits 15 cm under a neighbour's roof.
+**Tests.** build ok; flight, district, route (60/0 failed), auto, courses (54/0), map pass; check-browser desktop+touch no errors.
+**Known problems.** Probe lists 113 "nothing below" = intended (tins hung on Patience plates, pergola beams); the Crescent window box hangs on its rail (0.44 m above the floor). From the guided route the planting is a close-range detail; it barely registers at circuit distance.
+**Critique.** The rich terraces read well: neat, symmetrical, lit. The depths' tins read as warm specks rather than geraniums unless you hover close; a wider courtyard tree or a gutter vine nearer a route would carry the poor half of the story better.
+
+
+## r4-swing — hung and pivoting things (Claude, 2026-12-16)
+**Files.** New `src/swing.js` (one mesh + one halo mesh = **2 draw calls**, ~89k vertices). `src/lanterns.js`: `HUNG` list and a hanging kit (`boxFaces`, `barFaces`, `bellFaces`, `armFaces`, `chime`, `doorBell`, `sign`, `boxLantern`); `strung()` lanterns now go to `HUNG` (cords stay static). `src/belfry.js`: S1 setback is an open bell chamber (stepped Deco bays, gallows bell frame, lamp wash); corner lanterns carry quarter bells over a lower votive; exports `BELFRY_BELLS`, `BELFRY_VANES`. `src/architecture.js` (marked `R4-SWING`): line 26 import, line 48 `add(overhear(hollow))`, line 57 `add(overhear(depths))`, line 67 `swing(scene,u)` after collision (nothing hung is solid). Tools: `tools/swing-proof.mjs`; views `swingViews` in `inspect-views.mjs` (`SWING_ONLY=1 SWING_TAG=x SWING_STRIKE=loggia,chamberAxis node motion.mjs`).
+**How.** Every vertex carries pivot, axis and `swing` (mode, L, heft, seed). Vertex shader: pendulums (lanterns, chimes, door bells) and hinges (signs, only across their arm) sway from `windAt/windGust` at the pivot with lag 0.4·heft, period from arm length slowed by heft; vanes/cowls turn by one CPU heading (damped 2nd-order response to `windDirection`, slight overshoot) so all agree; ventilators spin with the integral of `windStrength`. Bells: CPU, 10 floats. `overhear()` wraps depths/hollow builders and recognises hung lamps, balcony decks, door lintels, counters, chimney caps and stair-hut roofs by size/colour to rehang/add things: 292 pendulums, 20 signs, 22 chimes, 24 cowls, 3 roof vanes + 5 Belfry vanes + Wick needle vane, 6 ventilators.
+**Clock.** `chimeEvents(mark)` mirrors score.js `Q_PHRASES/Q_ORDER/Q_STEP/Q_PHRASE/HOUR_LEAD/HOUR_STEP/ring()`; proof lifts score.js's own code and compares 96 quarter marks: 0 mismatches. A strike = bell peaks 0.18 s before the sound, clapper lags then meets the high lip exactly on it (error 0.00°). Loggia clock hands show real local time. `globalThis.vesperWall` overrides wall time for renders.
+**Known.** Corner quarter bells are small and dim inside their lanterns; Loggia bells are a few pixels from the Terrace without zoom. Overhear matching is by magic sizes/colours: if depths/hollow change those, things silently stop appearing.
+**Critique.** The Belfry hour bell swinging against the red sky through the west bays is the best moment; lanes are calmer than I hoped to read — signs/chimes are honest but small.
+
+## QA Verification — int5 (DeepSeek, 2026-12-16)
+
+Independent Phase 3 verification of the reconciled int5 tree. No source or test file was changed; the only edits are the six Round 4 sections appended above and this section. `node build.mjs` → BUILD_OK; `Vesper.html` 1,135,346 bytes (2026-12-16 01:22:30).
+
+| check | exit | evidence |
+|---|---|---|
+| build (`node build.mjs`) | 0 | BUILD_OK, Vesper.html 1,135,346 B |
+| test/walk.mjs | 0 | terrace 19200 steps, height 0.00 m, 21 m; quarter 19200 steps, height 0.00 m, 36 m; parapet blocked z -2.73; 210 quarter takeoffs; quarter takeoff [-2,-306,-42] yaw 1.57 flew 135 m / 0 contacts; crescent takeoff [171,20.1,-260] yaw -0.52 flew 129 m / 0 contacts; desktop + phone states and help, errors [], "walk browser checks passed" |
+| test/dive.mjs | 0 | 10/30/60 fps: peak 62, trim 26, tuck 1, drop 289, swoop gain 68.6 m, energy returned 0.47; launchFrom declined below floor / above ceiling / NaN / null / short array / inside solid / non-numeric yaw, accepted [-200,560,-140]; verdict pass |
+| checkRide.mjs | 0 | exit 0 (passed) |
+| test/browser.mjs | 0 | desktop + phone (390×800) atlas ≥16 entries, Moon Belvedere, #auto, l/Escape, e, x, r; 27 checks, errors [] |
+| check-browser.mjs | 0 | Vesper.html, one-document requests only, Glide/Pause, Space, #ride intro play→Mute, places 1..9, m mute, zero page errors |
+| test/flight.mjs | 0 | passed |
+| test/district.mjs | 0 | "District checks passed" |
+| test/route.mjs | 0 | passed |
+| test/auto.mjs | 0 | passed |
+| test/courses.mjs | 0 | 54 tests, 0 failed |
+| test/map.mjs | 0 | "map test passed"; desktop + 390 px mobile atlas, course readouts, touch #lift ▲/▼ signed input |
+| test/blimp.mjs | 0 | altitude 271–328 m, clear of geometry >30 m, 16 messages / 370 beats (~7 min), hull solid |
+| test/cloth.mjs | 0 | 55 pieces, 19,787 vertices, 17,710 triangles, 8 sites, 2 draw calls; one wind: 4,084 hems at 0.0° upwind, 224 flags 0.0° off wind; clearance pass |
+| test/music.mjs | 0 | min lookahead 2.83 s, max sample gap 0.66 s, RMS 0.075, errors [], "music continuous" |
+
+**Additional targeted checks (scratch probes):**
+- Real `pilot.launchFrom` (not the old walk-test shim): terrace `pilot.launch()` → 151 m, 0 contacts; `pilot.launchFrom([0,3.18,-1.2],0,0)` → true, 149.6 m, 0 contacts. Old Quarter `walk.takeoff()` → `[-2,-306,-42]` yaw 1.5708 → true, 149.4 m, 0 contacts. Crescent `walk.takeoff()` → `[171,20.12,-260]` yaw -0.5236 → true, 142.6 m, 0 contacts (the bare deck point `[171,11.3,-260]` is correctly rejected by `launchFrom`).
+- Old Quarter takeoff `[-2,-306,-42]`: vertical cast clear from y -312 to -280; horizontal clearance ≥12 m east/west/north, nearest surface 8.0 m to the south; launch yaw π/2 flies west, away from it. The takeoff rises ~17.4 m from walker eye height (-323.38) to -306, so the ascender reads as a lift before the towed launch; not a collision bug.
+- Old Quarter walking: footprint box [-46,46] × [-82,16], floor -312, flat ground -325, start [-1.35,-325,-31]; 19,200 simulation steps, height range 0.00 m, 0 cast penetrations, maximum range reached 36 m in 8 headings (street corridor walls bound it). Rendered frames `after/walk-desktop-quarter-{0..3}.jpg` (1180×760) are non-blank night views (mean gray 33–43) and differ frame to frame; `after/walk-desktop-quarter-up.jpg` shows the overhead arch, `after/walk-desktop-takeoff.jpg` the open sky after launch. No visual clipping or UI overlap seen in the sampled frames.
+- Phone controls: walk pad (#ahead/#right/#back/#left, #stroll hidden outside walking), drag look/takeover, touch #lift ▲/▼ — exercised in test/walk.mjs (phone 390 px walk + drag look + takeoff + reset), test/map.mjs (mobile glide, touch #lift ▲/▼, atlas card), and test/browser.mjs (390×800 atlas, no errors). `test/phone.mjs` exists (touch/audio/landscape suite) and was inspected but is not in the required test list and was not re-run in this sweep; phone dive-drag pitch in flight mode was therefore not separately automated here.
+- Music + 10-minute visibility grace: `src/main.js` uses `hiddenTimer = setTimeout(..., 600000)` on hidden, pauses via `away()`, resumes on visible (`visibilitychange`, lines 551–561). `test/music.mjs` confirms continuous playback for 60 s (min lookahead 2.83 s, max gap 0.66 s). Visibility-grace code verified by source inspection; background/visibility audio suspend-resume is covered by `test/phone.mjs` (not re-run here).
+- Keys: F walk toggle, Space glide/pause/takeoff, R/Esc reset, S/W dive/pullout, L/Tab atlas, M mute — covered by walk/browser/check-browser/map/dive tests and the browser screenshots in `after/`.
+
+**Preservation:** `outputs/Vesper-Courier.html` 1,007,328 B, mtime 2026-12-16 00:55:28; `outputs/Vesper-Flight/Vesper.html` 996,254 B, mtime 2026-12-15 23:09:26; `outputs/Vesper-Flight/TECH-NOTES.md` 53,954 B, mtime 2026-12-15 23:11:16. None touched by this verification (all mtimes predate the int5 work at 01:22).
+
+**Notes:** `r4-lead` and `r4-music` TECH-NOTES files are byte-identical to `v10` (23,543 B, no new sections). The six Round 4 sections from `r4-air`, `r4-bus`, `r4-cloth`, `r4-facades`, `r4-green`, `r4-swing` were appended verbatim above. No genuine bugs or regressions were found in `int5/`; no fix was required.

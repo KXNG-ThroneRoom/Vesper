@@ -43,7 +43,9 @@ function body(draw,pass){
   let section='city'
   let seed=90731
   const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
-  const C={ivory:0xaba59f,ivory2:0xbab3ad,bone:0xcac2bb,brass:0x7d5f2c,gold:0xc9a05a,ink:0x0b0e17,
+  // r4-bus: ivory and bone are a warm honed grey near half value (critic #5), lit like stone in
+  // the IVORY paint; the gold is aged, not new leaf. Was ivory aba59f, ivory2 bab3ad, bone cac2bb, gold c9a05a.
+  const C={ivory:0x857c70,ivory2:0x8d8478,bone:0x968c7f,brass:0x7d5f2c,gold:0xa8854c,ink:0x0b0e17,
     slate:0x1f2333,night:0x151a28,glass:0x5d7380,glassD:0x2a3644,moon:0xe4ecff,champ:0xc8904e,
     leaf:0x1d4234,frond:0x2c5a43,hull:0x111217,hull2:0x17181e,rib:0x8a6a34,lacquer:0x1b1418,wine:0x5a1622}
   const moonHalo=0xcfdcff,champHalo=0xffc27a
@@ -136,7 +138,7 @@ function body(draw,pass){
     for(const zz of[z0+.6,z1-.6])B(cx,y+.4,zz,gx1-gx0,.8,.6,C.ivory2)
     const bay=2.4,n=Math.round((z1-z0-1.2)/bay)
     for(let i=0;i<n;i++){const zc=z0+.6+(i+.5)*(z1-z0-1.2)/n
-      wq([gx0,y+.8,zc],[0,0,1],[-1,0,0],[[-bay/2+.1,0],[bay/2-.1,0],[bay/2-.1,wall],[-bay/2+.1,wall]],i%3==1?C.glass:0x7a9a86,true,.3)
+      wq([gx0,y+.8,zc],[0,0,1],[-1,0,0],[[-bay/2+.1,0],[bay/2-.1,0],[bay/2-.1,wall],[-bay/2+.1,wall]],i%3==1?C.glass:0x8a7c56,true,.3) // r4-bus: was 0x7a9a86 (green)
       B(gx0-.1,y+.8+wall/2,zc-bay/2,.22,wall,.22,C.brass)}
     // the vault: eight facets per bay along z, glass between ribs every 2.4 m
     const K=8,arc=k=>{const a=Math.PI*k/K;return[cx-R*Math.cos(a),top+R*.85*Math.sin(a)]}
@@ -410,7 +412,7 @@ function body(draw,pass){
 // Hang the moving and differently painted parts on the assembled sky group. Called once, right
 // after add(sky) and before collision capture, so the ivory and the liner (at rest) both collide.
 export function rig(group,u){
-  group.add(assemble(d=>body(d,'ivory'),u,'ENGINE'))
+  group.add(assemble(d=>body(d,'ivory'),u,'IVORY')) // r4-bus: was 'ENGINE'; see paint.js IVORY
   const ship=assemble(d=>body(d,'liner'),u,'ENGINE')
   ship.position.set(...NOSE);ship.rotation.y=LINER_HEAD;group.add(ship)
   // A slow sway on the scene clock: the tail swings about the moored nose and bobs a little.

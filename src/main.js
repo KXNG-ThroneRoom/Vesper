@@ -18,14 +18,16 @@ import {paving} from './terrace.js'
 import {createScore} from './score.js'
 import {blimpPosition} from './blimp.js'
 import {createQuality} from './quality.js'
+import {updateWind} from './wind.js'
 import {stops} from './stops.js'
 import {createAtlas,mergePlaces,guidance,short} from './atlas.js'
+import {createWalk,AREAS,area as walkArea,nearby,clearForGlider} from './walk.js'
 
 const $=id=>document.getElementById(id),canvas=$('view')
 function error(text){$('problem').hidden=false;$('problem').textContent=text}
 const {speed:expressSpeed,run:routeLength}=rail
 const u={beat:()=>{try{return original?.beat?.()??null}catch{return null}},railFromWorld:{value:new T.Matrix4()},pigment:{value:makePigment()},hotelOrigin:{value:new T.Vector3(...district.hotel)},shadowMatrix:{value:new T.Matrix4()},shadowMapStatic:{value:null},texel:{value:0},
- moon:{value:new T.Vector3(-.75,1,.42).normalize()},sightline:{value:0},nose:{value:39},clock:{value:0},paper:{value:brush()}}
+ moon:{value:new T.Vector3(-.75,1,.42).normalize()},sightline:{value:0},nose:{value:39},clock:{value:0},wind:{value:new T.Vector3(.92,-.38,.6)},paper:{value:brush()}}
 let renderer
 try{renderer=new T.WebGLRenderer({canvas,powerPreference:'high-performance'})}
 catch(e){error('This view needs WebGL 2. Try opening Vesper.html in Chrome or Safari with hardware acceleration enabled.');throw e}
@@ -99,7 +101,7 @@ function warmStep(now){
 }
 const clamp=T.MathUtils.clamp
 const help=$('help'), glide=$('glide'),keys=new Set(),liftPad=$('lift')
-if(matchMedia('(pointer:coarse)').matches)help.textContent='Auto fly to explore  ·  Night flight for a tour with music  ·  Map to find your way'
+if(matchMedia('(pointer:coarse)').matches)help.textContent='Auto fly to explore  ·  Night flight for a tour with music  ·  Walk to stroll  ·  Map to find your way'
 const terraceHint=help.textContent
 const pilot=createPilot(camera,bird.root,world)
 let atlas=null
@@ -110,9 +112,111 @@ let flying=false,paused=false,airTime=0
 // (6 s before the first touch of a flight, 20 s after). Any steering hands control straight back.
 let idle=0,steered=false
 let lift=0
-function clearInput(){keys.clear();drag=null;lift=0}
-const flightHelp=()=>coarse()?'Drag to steer and climb  ·  ▲ ▼ rise and sink  ·  Map to find your way':
- 'A / D turn  ·  W climb  ·  S dive  ·  E rise  ·  Q sink  ·  Shift boost  ·  B brake  ·  Space pause  ·  L map'
+function clearInput(){keys.clear();drag=null;lift=0;padF=padT=0;look.dx=look.dy=0}
+const flightHelp=()=>coarse()?'Drag to steer  ·  Drag down to dive, up to pull out  ·  ▲ ▼ rise and sink  ·  Walk to land':
+ 'A / D turn  ·  S dive, W pull out  ·  E rise  ·  Q sink  ·  Shift boost  ·  B brake  ·  Space pause  ·  F walk  ·  L map'
+// Walking (src/walk.js): first-person on authored ground. walking=true replaces both the
+// terrace view and flight; the pilot is left untouched until takeoff.
+const walker=createWalk(world),walkButton=$('walk'),stroll=$('stroll'),chooser=$('walkto'),veil=$('veil')
+let walking=false,padF=0,padT=0,chooserResume=false,soft=null,lastBlock=0
+const look={dx:0,dy:0}
+const walkHelp=a=>coarse()?a.short+'  ·  Drag to look  ·  Hold the arrows to walk  ·  Glide to take off':
+ a.short+'  ·  W A S D walk  ·  Shift a little faster  ·  Drag or arrows to look  ·  Space glide  ·  F stop walking'
+// Blend the camera from wherever it is now into the next pose over ~0.9 s (short moves only).
+function soften(){soft=reduced.matches?null:{p:camera.position.clone(),q:camera.quaternion.clone(),t:0}}
+// Longer moves fade through the night instead of sweeping the camera through walls.
+function veiled(go){
+ if(reduced.matches){go();return}
+ veil.classList.add('on')
+ setTimeout(()=>{go();dirty=true;setTimeout(()=>veil.classList.remove('on'),80)},400)
+}
+function beginWalk(spot,pose={}){
+ hideChooser()
+ const far=camera.position.distanceTo(new T.Vector3(...spot.start))>45
+ const go=()=>{
+   if(auto){coursePath.stop();auto=null}
+   guide=null
+   flying=paused=false;bird.root.visible=false;south.visible=true;liftPad.hidden=true
+   clearInput();camera.zoom=1;zoom=1;bearing=yaw=0
+   walker.enter(spot,pose);walking=true;floorView=spot.place??0
+   walkButton.setAttribute('aria-pressed','true');glide.textContent='Glide';markAuto()
+   stroll.hidden=!coarse()
+   help.textContent=walkHelp(spot);help.classList.remove('hide');reveal()
+   last=performance.now();dirty=true
+ }
+ if(far)veiled(go);else{soften();go()}
+}
+function endWalk(){
+ if(!walking)return
+ walking=false;walker.leave();stroll.hidden=true;walkButton.setAttribute('aria-pressed','false');clearInput()
+ delete canvas.dataset.walk
+}
+function leaveWalk(){
+ const spot=walker.area
+ // The Crescent has no standing view of its own: fade back to the Terrace.
+ if(!spot.place){veiled(reset);return}
+ soften();endWalk()
+ if(spot.place===3)reset();else visit(spot.place)
+}
+// Walk button / F. On foot: stop walking. In the air: set down at a supported street close by,
+// or pause and offer the choice. Standing at a view: walk there if it is walkable.
+function walkToggle(){
+ if(walking){leaveWalk();return}
+ if(atlas.isOpen())return
+ const p=flying?bird.root.position:camera.position
+ const spot=flying?nearby(p,170):floorView===1?walkArea('quarter'):floorView===3?walkArea('terrace'):nearby(p,60)
+ if(spot){
+   if(flying){help.textContent='Setting down  ·  '+spot.name;help.classList.remove('hide')}
+   beginWalk(spot,flying?{yaw:pilot.yaw}:spot.place===3?{yaw:camera.rotation.y,pitch:clamp(camera.rotation.x,-.4,.4)}:{})
+   return
+ }
+ chooserResume=flying&&!paused
+ if(chooserResume)toggleFlight()
+ showChooser()
+}
+function showChooser(){
+ chooser.querySelectorAll('button').forEach(b=>b.remove())
+ for(const a of AREAS){
+   const b=document.createElement('button');b.textContent=a.name;b.onclick=()=>beginWalk(a);chooser.append(b)
+ }
+ const x=document.createElement('button');x.textContent=flying?'Keep flying':'Cancel';x.onclick=()=>{hideChooser();if(chooserResume&&flying&&paused)toggleFlight()};chooser.append(x)
+ chooser.hidden=false;chooser.querySelector('button').focus()
+}
+function hideChooser(){if(chooser.hidden)return;chooser.hidden=true;chooserResume=false}
+walkButton.onclick=walkToggle
+for(const [id,f,t] of [['ahead',1,0],['back',-1,0],['left',0,1],['right',0,-1]]){
+ const b=$(id)
+ b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);if(f)padF=f;if(t)padT=t}
+ b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>{if(f&&padF===f)padF=0;if(t&&padT===t)padT=0}
+ b.oncontextmenu=e=>e.preventDefault()
+}
+function stroll1(dt){
+ const held=k=>Number(keys.has(k))
+ walker.update(dt,{forward:held('w')-held('s')+padF,side:held('d')-held('a'),run:keys.has('shift'),
+   turn:held('arrowleft')-held('arrowright')+padT,tilt:held('arrowup')-held('arrowdown'),look})
+ look.dx=look.dy=0
+ walker.pose(camera)
+ camera.fov=camera.aspect<.85?70:60;camera.zoom=1;camera.updateProjectionMatrix()
+ const ms=performance.now()
+ if(walker.blocked&&ms-lastBlock>4000){
+   lastBlock=ms;help.textContent=walker.area.short+'  ·  The walkable street ends here';help.classList.remove('hide');reveal()
+ }
+ const f=walker.feet
+ canvas.dataset.walk=walker.area.id+' '+[f.x,f.y,f.z].map(v=>v.toFixed(2)).join(',')+' '+walker.yaw.toFixed(2)+' '+walker.pitch.toFixed(2)
+ if(walker.moving||keys.size||padF||padT)dirty=true
+}
+// Space or Glide on foot: rise to a checked takeoff point and hand over to the pilot there.
+// pilot.launchFrom comes with the flight team's pilot; without it, the usual Terrace launch.
+let walkNote=''
+function takeoffFromWalk(){
+ const spot=walker.area
+ const t=spot.terrace?null:walker.takeoff((p,y)=>clearForGlider(world,p,y))
+ soften();endWalk()
+ let ok=false
+ if(t&&typeof pilot.launchFrom==='function'){try{ok=!!pilot.launchFrom(t.at,t.yaw,0)}catch{ok=false}}
+ walkNote=ok||spot.terrace?'':'No street takeoff in this build  ·  gliding from the Terrace  ·  '
+ return ok
+}
 const coarse=()=>matchMedia('(pointer:coarse)').matches
 const autoButton=$('auto')
 function markAuto(){
@@ -123,7 +227,7 @@ function markAuto(){
 // current pose as is. It never starts the music. Pressing it again hands back the glide.
 function autoRide(){
  if(auto){auto=null;coursePath.stop();markAuto();toggleHelp();return}
- const fresh=!flying
+ const fresh=!flying&&(!walking||walker.area?.terrace)
  guide=null
  if(!flying)toggleFlight()
  else if(paused)toggleFlight()
@@ -144,13 +248,16 @@ function toggleHelp(){
 autoButton.onclick=autoRide
 function toggleFlight(){
  if(paused&&coursePath.arrived)atlas.clear()
+ hideChooser()
  if(!flying){
+   const fromStreet=walking&&takeoffFromWalk()
    flying=true;paused=false;airTime=0;idle=0;steered=false
    south.visible=bird.root.visible=true
-   pilot.launch()
+   if(!fromStreet)pilot.launch()
  }else paused=!paused
  clearInput()
- help.textContent=paused?'Space to resume  ·  R to return':flightHelp()
+ help.textContent=paused?'Space to resume  ·  R to return  ·  F walk':walkNote+flightHelp()
+ walkNote=''
  liftPad.hidden=!flying||paused
  glide.textContent=paused?'Resume':'Pause'
  if(guide&&!paused)help.textContent='Night flight  ·  Steer to take over  ·  Pause to linger'
@@ -218,6 +325,7 @@ let bearing=0
 let floorView=3, yaw=0,pitch=0,zoom=1,drag=null
 function reset(){
  if(atlas?.target())atlas.clear()
+ endWalk();hideChooser()
  guide=auto=null;autoButton.setAttribute('aria-pressed','false')
  flying=paused=bird.root.visible=south.visible=false
  liftPad.hidden=true
@@ -246,7 +354,9 @@ function visit(place){
  reveal()
 }
 $('places').onchange=e=>{
- visit(Number(e.target.value))
+ const v=e.target.value
+ if(v.startsWith('w:'))beginWalk(walkArea(v.slice(2)))
+ else visit(Number(v))
  e.target.value=''
  e.target.blur()
 }
@@ -319,13 +429,19 @@ canvas.onpointerdown=e=>{
 canvas.onpointermove=e=>{
  if(!drag||drag.id!==e.pointerId)return
  if(flying){drag.dx=e.clientX-drag.x;drag.dy=e.clientY-drag.y;return}
+ if(walking){
+   // Grab the view and pull it, like the terrace look: drag down to look up the canyon.
+   const s=1.9/innerHeight
+   look.dx+=(e.clientX-(drag.lx??drag.x))*s;look.dy+=(e.clientY-(drag.ly??drag.y))*s
+   drag.lx=e.clientX;drag.ly=e.clientY;dirty=true;return
+ }
  const s=1.6/innerHeight/zoom
  yaw=clamp(drag.yaw+(e.clientX-drag.x)*s,-.96,.96)
  pitch=clamp(drag.pitch+(e.clientY-drag.y)*s,-1.46,1.31)
  dirty=true
 }
 canvas.onlostpointercapture=()=>drag=null
-canvas.onwheel=e=>{e.preventDefault();if(flying)return;zoom=clamp(zoom*Math.exp(-e.deltaY*.001),.72,3);dirty=true}
+canvas.onwheel=e=>{e.preventDefault();if(flying||walking)return;zoom=clamp(zoom*Math.exp(-e.deltaY*.001),.72,3);dirty=true}
 $('home').onclick=reset
 // QA r3 (compat 3/5): iPhone Safari has no element fullscreen (hide the dead button); older iPad
 // Safari only has the webkit-prefixed calls.
@@ -390,6 +506,10 @@ addEventListener('keydown',e=>{
  if(e.metaKey||e.ctrlKey||e.altKey)return
  if(atlas.isOpen()){atlas.key(e);return}
  if(e.target===$('places'))return
+ if(!chooser.hidden){
+   if(e.key==='Escape'){e.preventDefault();chooser.lastElementChild.click()}
+   return
+ }
  if(!e.repeat)reveal()
  // Tab opens the atlas unless the visitor is tabbing through the bar.
  if((e.key==='Tab'&&!e.target.closest?.('nav'))||(e.key.toLowerCase()==='l'&&!e.repeat)){e.preventDefault();if(!e.repeat)atlas.show();return}
@@ -400,8 +520,12 @@ addEventListener('keydown',e=>{
    if(!e.repeat)toggleFlight()
    return
  }
- if(e.key==='Escape'&&flying){reset();return}
+ if(e.key==='Escape'&&(flying||walking)){reset();return}
  const key=e.key.toLowerCase()
+ if(key==='f'&&!e.repeat){walkToggle();return}
+ if(walking&&['a','d','w','s','shift','arrowup','arrowdown','arrowleft','arrowright'].includes(key)){
+   e.preventDefault();keys.add(key);dirty=true;return
+ }
  if(flying&&['a','d','w','s','e','q','shift','b','arrowup','arrowdown','arrowleft','arrowright'].includes(key)){
    e.preventDefault();keys.add(key);return
  }
@@ -414,7 +538,6 @@ addEventListener('keydown',e=>{
  if(e.key.toLowerCase()==='g')nightRide()
  if(e.key.toLowerCase()==='t'&&!e.repeat)autoRide()
  if(e.key.toLowerCase()==='r')reset()
- if(e.key.toLowerCase()==='f')full()
  if(e.key.toLowerCase()==='m')play.click()
  if(e.key==='+'||e.key==='=')zoom=Math.min(3,zoom*1.15)
  if(e.key==='-')zoom=Math.max(.72,zoom/1.15)
@@ -422,13 +545,20 @@ addEventListener('keydown',e=>{
 })
 let last=0
 reduced.addEventListener("change",()=>{dirty=true})
+// Round 4: the music no longer cuts out when the window is hidden or covered on a
+// computer; it plays on like a record for up to ten minutes, then fades. Phones and
+// tablets still pause at once to save battery (iOS would silence it anyway).
+let hiddenTimer=0,awayPaused=false
 document.addEventListener("visibilitychange",()=>{
  last=performance.now();dirty=true
  quality.pause(last,1500)
- if(playing){
-   if(document.hidden)original.pause()
-   else start()
- }
+ clearTimeout(hiddenTimer)
+ if(document.hidden){
+   if(!playing)return
+   const away=()=>{awayPaused=true;original.pause()}
+   if(matchMedia('(pointer:coarse)').matches)away()
+   else hiddenTimer=setTimeout(()=>{if(document.hidden&&playing)away()},600000)
+ }else if(playing&&(awayPaused||original)){awayPaused=false;start()}
 })
 let typical=1000/60
 function tick(ms){
@@ -446,7 +576,9 @@ function tick(ms){
  if(!hitch&&!warmQueue&&gap<250&&(!reduced.matches||(flying&&!paused))&&quality.sample(ms,gap))applySize()
  if(!reduced.matches)u.clock.value+=dt
  const t=u.clock.value
+ updateWind(u,t)
  if(flying)fly(dt)
+ else if(walking)stroll1(dt)
  else{
    const ease=1-Math.exp(-dt*13)
    const blend=reduced.matches||!canvas.dataset.ready?1:ease
@@ -459,6 +591,13 @@ function tick(ms){
    else camera.position.set(0,0,-4.36*T.MathUtils.smoothstep(-camera.rotation.x,.05,.53))
    // A longer lens as the gaze tips up or down keeps verticals from splaying at the frame edge.
    camera.fov=camera.aspect<.85?72:59-6*T.MathUtils.smoothstep(Math.abs(camera.rotation.x),.3,1.1);camera.updateProjectionMatrix()
+ }
+ if(soft){
+   soft.t+=dt/.9
+   const e=T.MathUtils.smootherstep(Math.min(1,soft.t),0,1)
+   camera.position.lerpVectors(soft.p,camera.position,e)
+   camera.quaternion.slerpQuaternions(soft.q,camera.quaternion,e)
+   if(soft.t>=1)soft=null;dirty=true
  }
  heavens.position.copy(camera.position)
  express.position.x=u.nose.value=((t*expressSpeed+299)%routeLength)-260

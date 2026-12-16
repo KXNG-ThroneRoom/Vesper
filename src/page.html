@@ -68,15 +68,31 @@ button:focus-visible{outline:2px solid var(--accent)}
 #lift[hidden]{display:none}
 #lift button{width:44px;height:44px;border:1px solid rgba(168,138,90,.7);background:rgba(10,13,19,.45);color:#efe6d2;border-radius:2px;touch-action:none;user-select:none;-webkit-user-select:none}
 @media (pointer:fine){#lift{display:none!important}}
+/* Walking: a dark veil for longer moves, a chooser, and a hold-to-walk pad on touch. */
+#veil{position:fixed;inset:0;background:#05070b;opacity:0;pointer-events:none;transition:opacity .38s ease}
+#veil.on{opacity:1}
+#walk[aria-pressed=true]{background:var(--inset);box-shadow:inset 0 -2px 0 var(--accent)}
+#walkto{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;max-width:94vw;padding:8px 10px;background:rgba(10,13,19,.86);color:#efe6d2;border:1px solid rgba(168,138,90,.6);border-radius:2px;font:12px "Optima","Avenir Next",system-ui,sans-serif;letter-spacing:.05em}
+#walkto[hidden]{display:none}
+#walkto p{margin:0 6px 0 2px;width:100%;text-align:center}
+#walkto button{height:34px;border:1px solid rgba(168,138,90,.6);color:#efe6d2;font:inherit}
+#stroll{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:140px;display:grid;grid-template:repeat(2,48px)/repeat(3,48px);gap:6px;opacity:.55}
+#stroll[hidden]{display:none}
+#stroll button{width:48px;height:48px;padding:0;border:1px solid rgba(168,138,90,.7);background:rgba(10,13,19,.45);color:#efe6d2;border-radius:2px;touch-action:none;user-select:none;-webkit-user-select:none}
+#stroll #ahead{grid-column:2}#stroll #left{grid-column:1;grid-row:2}#stroll #back{grid-column:2;grid-row:2}#stroll #right{grid-column:3;grid-row:2}
 @media (max-width:490px){#course span{white-space:normal;line-height:1.4}#course i{font-size:15px}}
 @media (max-width:760px){.atlas-card{padding:10px;height:100%}.atlas-body{grid-template-columns:minmax(0,1fr) 120px;grid-template-rows:min(36vh,330px) minmax(0,1fr);gap:8px}.atlas-body figcaption{display:none}.atlas-list{grid-column:1/-1;border-left:0;border-top:1px solid rgba(168,138,90,.35);padding:0 2px}.atlas-list button{height:37px}.atlas-card footer{margin-top:8px}.atlas-card footer span{display:none}}
 @media (max-height:520px) and (min-width:761px){.atlas-body figcaption{display:none}.atlas-card{padding:8px 12px}.atlas-card header{margin-bottom:6px;padding-bottom:5px}.atlas-card footer{margin-top:6px;padding-top:5px}}
 @media (max-width:490px){button,.places{padding:0 5px;font-size:12px}#glide,#play{min-width:0}nav{width:max-content}}
-@media (max-width:365px){nav{flex-wrap:wrap;justify-content:center}#help{bottom:105px}}
+@media (max-width:430px){button,.places{padding:0 3.5px;font-size:11px;letter-spacing:-.01em}#full{padding:0 4px}}
+@media (max-width:365px){nav{flex-wrap:wrap;justify-content:center}#help{bottom:105px}#stroll{bottom:170px}}
 </style></head>
 <body>
 <canvas id="view" data-keep aria-label="Look across Vesper from a rain-soaked terrace. Drag or use arrow keys to look. Scroll to zoom. T toggles Auto fly. Space launches or pauses flight. R resets."></canvas>
-<div id="help">G for night flight with music  ·  T to auto fly  ·  Space to glide  ·  L for the map  ·  1–9 for places</div>
+<div id="help">G for night flight with music  ·  T to auto fly  ·  Space to glide  ·  F to walk  ·  L for the map  ·  1–9 for places</div>
+<div id="veil" aria-hidden="true"></div>
+<div id="walkto" hidden role="dialog" aria-label="Choose where to walk"><p>No walkable street close by. Walk at</p></div>
+<div id="stroll" hidden aria-label="Walk"><button id="ahead" aria-label="Walk forward (W)">▲</button><button id="left" aria-label="Turn left (←)">◀</button><button id="back" aria-label="Step back (S)">▼</button><button id="right" aria-label="Turn right (→)">▶</button></div>
 <div id="course" hidden role="status" aria-live="polite"><i aria-hidden="true">↑</i><span></span><button id="course-x" aria-label="Clear course (X)" title="Clear course (X)">×</button></div>
 <div id="lift" hidden><button id="rise" aria-label="Rise (hold E)">▲</button><button id="sink" aria-label="Sink (hold Q)">▼</button></div>
 <div id="atlas" hidden></div>
@@ -84,8 +100,12 @@ button:focus-visible{outline:2px solid var(--accent)}
 <button id="glide" title="Launch or pause flight (Space)">Glide</button>
 <button id="ride" title="Take a night flight with music (G)">Night flight</button>
 <button id="auto" title="Auto fly (T) · Steer to take over" aria-pressed="false">Auto fly</button>
+<button id="walk" title="Walk the streets (F)" aria-pressed="false">Walk</button>
 <label class="places">Places<select id="places" aria-label="Visit a place">
 <option value="" disabled selected>Places</option>
+<option value="w:terrace">Walk · The Terrace</option>
+<option value="w:quarter">Walk · Old Quarter tram avenue</option>
+<option value="w:crescent">Walk · The Crescent, Garnet marquee</option>
 <option value="1">1 · Old Quarter</option>
 <option value="2">2 · High Streets</option>
 <option value="3">3 · The Terrace</option>
@@ -99,7 +119,7 @@ button:focus-visible{outline:2px solid var(--accent)}
 <button id="map" title="District atlas (L or Tab)" aria-expanded="false" aria-controls="atlas">Map</button>
 <button id="play" title="Toggle original score (M)">Music</button>
 <button id="home" aria-label="Reset view" title="Reset view (R)">Reset</button>
-<button id="full" title="Fullscreen (F)" aria-label="Fullscreen"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"><path d="M1 6V1H6M10 1H15V6M15 10V15H10M6 15H1V10"/></svg></button>
+<button id="full" title="Fullscreen" aria-label="Fullscreen"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"><path d="M1 6V1H6M10 1H15V6M15 10V15H10M6 15H1V10"/></svg></button>
 </nav>
 <p id="problem" hidden role="alert"></p>
 <script>/*program*/</script>

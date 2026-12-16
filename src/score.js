@@ -986,11 +986,27 @@ function connectScore(ctx, samples) {
 
   let timer = null, suspendTimer = null, playing = false, begun = false;
 
+  // Round 4: three seconds of score are always scheduled ahead, so a main-thread
+  // stall (shader compiles as new parts of the city come into view, GC) never
+  // drains the band. The ticker runs in a tiny worker: page timers are throttled
+  // to once a second (or worse) in a background window, worker timers are not.
+  const AHEAD = 3.0;
   function tick() {
     const now = ctx.currentTime;
     if (!begun) { begun = true; nextT = now + 1.6; }
     if (nextT < now + 0.05) nextT = now + 0.15;
-    while (nextT < now + 1.2) scheduleBar();
+    while (nextT < now + AHEAD) scheduleBar();
+  }
+  let ticker = null;
+  function startTicker() {
+    if (ticker) return;
+    try {
+      const url = URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),250)'], { type: 'text/javascript' }));
+      const w = new Worker(url); URL.revokeObjectURL(url);
+      w.onmessage = tick; ticker = { stop: () => w.terminate() };
+    } catch {
+      const id = setInterval(tick, 250); ticker = { stop: () => clearInterval(id) };
+    }
   }
 
   function fade(to, secs) {
@@ -1005,8 +1021,7 @@ function connectScore(ctx, samples) {
     clearTimeout(suspendTimer);
     const go = () => {
       if (!playing) return;
-      fade(0.68, 2.5);
-      if (!timer) { tick(); timer = setInterval(tick, 200); }
+      if (!timer) { fade(0.68, 2.5); tick(); startTicker(); timer = true; }
     };
     if (ctx.state === 'running') { go(); return Promise.resolve(); }
     return ctx.resume().then(go);
@@ -1015,7 +1030,7 @@ function connectScore(ctx, samples) {
   function pause() {
     playing = false;
     fade(0, 0.9);
-    clearInterval(timer); timer = null;
+    ticker?.stop(); ticker = null; timer = null;
     clearTimeout(suspendTimer);
     suspendTimer = setTimeout(() => { if (!playing) ctx.suspend(); }, 1000);
   }

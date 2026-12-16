@@ -2,6 +2,17 @@
 // corner piers (free above the second setback) carrying open lanterns and spires, great traceried lancets,
 // and a stained-glass jewel lantern under a winged needle.
 // Local metres, centre x=z=0, y absolute up, +z faces the camera.
+//
+// r4-swing (2026-12-16): the first crown stage (y 120-130) is now an open bell chamber with stepped
+// Deco heads, and the hour bell hangs in it from a timber frame; the four corner lanterns each hang a
+// quarter bell over a lower votive. The bells themselves, and the vanes on the needle and the corner
+// spires, are drawn and swung by src/swing.js from these positions (local metres; voice = clock note).
+const CORNER = [[1, 1, 0, .8], [-1, 1, 1, .74], [-1, -1, 2, .7], [1, -1, 3, .64]] // sx, sz, voice, R
+export const BELFRY_BELLS = [
+  ...CORNER.map(([sx, sz, voice, R]) => ({voice, at: [sx * 21.5, 134.3, sz * 17.5], axis: [0, 0, 1], R, A: .5, stock: 1.05, n: 14})),
+  {voice: 4, at: [0, 127.8, 0], axis: [0, 0, 1], R: 2.55, A: .55, P: 1.65, D: 3, stock: 3.5, n: 24},
+]
+export const BELFRY_VANES = [[0, 185, 0, 2.6], ...CORNER.map(([sx, sz]) => [sx * 21.5, 153, sz * 17.5, 1.4])]
 export function belfry({box, quad, glow}) {
   const C = {
     stone: 0x161521, body: 0x1b1a27, coal: 0x0c0b12, slate: 0x262739, edge: 0x38405a,
@@ -222,9 +233,12 @@ export function belfry({box, quad, glow}) {
       B(cx + px * 1.3, cx + px * 2.1, 126, 134.6, cz + pz * 1.3, cz + pz * 2.1, C.body)
       if (px === sx && pz === sz) B(cx + px * 2.1 - .13, cx + px * 2.1 + .13, 126, 134.6, cz + pz * 2.1 - .13, cz + pz * 2.1 + .13, C.gilt)
     }
-    B(cx - .35, cx + .35, 127.3, 133.2, cz - .35, cz + .35, C.ember)
+    // r4-swing: the votive burns lower now; a quarter bell hangs above it from two iron hangers
+    B(cx - .35, cx + .35, 127.3, 130.9, cz - .35, cz + .35, C.ember)
+    for (const e of [-1.08, 1.08]) B(cx - .06, cx + .06, 134.15, 134.6, cz + e - .06, cz + e + .06, C.coal)
     B(cx - 2.4, cx + 2.4, 134.6, 135.4, cz - 2.4, cz + 2.4, C.slate)
-    G(cx, 130.3, cz, 5, C.ember, .65)
+    G(cx, 129.6, cz, 5, C.ember, .65)
+    G(cx, 133.4, cz, 2.2, C.honey, .3)
     // spire with flared edge fins
     pyr(cx, cz, 2.25, 2.25, 135.4, .2, .2, 151.6, C.body)
     B(cx - .13, cx + .13, 151.3, 153, cz - .13, cz + .13, C.gilt)
@@ -266,18 +280,55 @@ export function belfry({box, quad, glow}) {
   }
 
   // ================= CROWN =================
-  // S1 setback with paired slits
-  B(-11, 11, 120, 130, -9, 9, C.stone)
-  B(-11.4, 11.4, 129.5, 130.2, -9.4, 9.4, C.slate)
-  for (let k = 0; k < 4; k++) {
-    const hw = k % 2 ? 9 : 11, h = k % 2 ? 11 : 9, F = frame(k, h)
-    for (const s of [-1, 1]) {
-      F.box(s * (hw - 1.5), s * hw, 120, 129.5, 0, .6, C.body)
-      F.quad(s * (hw - 1.5), s * hw, 120.2, 129.3, .62, C.body, -.5)
-      lancet(F, s * hw * .42, 1.8, 121.6, 126.4, {...slit, rowH: 5})
-    }
-    F.box(-.1, .1, 120, 129.5, 0, .3, C.gilt)
+  // S1: the bell chamber (r4-swing). Corner piers, mullions and stepped Deco heads round open bays;
+  // the hour bell swings east-west on a timber frame inside, lit by a low lamp, against the far sky.
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    B(sx * 7.6, sx * 11, 120, 129.5, sz * 5.6, sz * 9, C.stone)
+    B(sx * 10.88, sx * 11.02, 120, 129.5, sz * 8.88, sz * 9.02, C.gilt)
   }
+  B(-11.4, 11.4, 129.5, 130.2, -9.4, 9.4, C.slate)
+  const bays = (k, us) => {
+    const F = frame(k, k % 2 ? 11 : 9)
+    for (const [u0, u1] of us) {
+      F.box(u0, u1, 120, 120.95, -1, 0, C.body)                       // sill
+      F.box(u0, u1, 120.95, 121.08, -1.05, .05, C.gilt)
+      F.box(u0, u1, 128.95, 129.5, -1, 0, C.body)                     // lintel
+      F.box(u0 + .9, u1 - .9, 128.82, 128.95, -1.02, .02, C.gilt)
+      for (const s of [-1, 1]) {                                     // two corbelled steps each side
+        const e = s < 0 ? u0 : u1
+        F.box(Math.min(e, e - s * .45), Math.max(e, e - s * .45), 127.5, 128.95, -1, 0, C.body)
+        F.box(Math.min(e - s * .45, e - s * .9), Math.max(e - s * .45, e - s * .9), 128.25, 128.95, -1, 0, C.body)
+      }
+    }
+    // mullions between the bays
+    for (let i = 1; i < us.length; i++) {
+      const a = us[i - 1][1], b = us[i][0]
+      F.box(a, b, 120, 128.95, -1, 0, C.stone); F.box((a + b) / 2 - .07, (a + b) / 2 + .07, 121.1, 128.8, 0, .08, C.gilt)
+    }
+  }
+  for (const k of [0, 2]) bays(k, [[-7.6, -3.1], [-2.1, 2.1], [3.1, 7.6]])
+  for (const k of [1, 3]) bays(k, [[-5.6, -3.3], [-2.7, 2.7], [3.3, 5.6]])
+  // the corner piers' inner faces carry the lamp's wash
+  function F0quad(sx, sz) {
+    Q([sx * 7.58, 120.3, sz * 5.6], [sx * 7.58, 120.3, sz * 9], [sx * 7.58, 128.9, sz * 9], [sx * 7.58, 128.9, sz * 5.6], 0xdc9a5c, -.7)
+    Q([sx * 7.6, 120.3, sz * 5.58], [sx * 11, 120.3, sz * 5.58], [sx * 11, 128.9, sz * 5.58], [sx * 7.6, 128.9, sz * 5.58], 0xdc9a5c, -.7)
+  }
+  // the bell frame: a gallows each side of the bell (two posts, a head beam, knee braces) carrying the
+  // headstock bearings, open in the middle so the swing reads from the bays on either long face
+  for (const z of [-3.5, 3.5]) {
+    for (const s of [-1, 1]) {
+      B(s * 2.85 - .2, s * 2.85 + .2, 120.35, 127.25, z - .2, z + .2, C.tracery)
+      strut([s * 2.75, 125.7, z], [s * 1.55, 126.95, z], .3, .32, C.tracery)
+    }
+    B(-3.2, 3.2, 126.95, 127.25, z - .22, z + .22, C.tracery)
+    B(-.5, .5, 127.25, 127.5, z - .3, z + .3, C.bronze)
+    B(-3.1, 3.1, 120, 120.35, z - .32, z + .32, C.tracery)
+  }
+  // lamplight pooled in the four inner corners, so from any side the bell hangs against a glow
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) G(sx * 6.2, 123.8, sz * 4.4, 4.6, 0xffb262, .32)
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) F0quad(sx, sz)
+  G(0, 121.4, 4.5, 3.2, 0xffc47e, .4)
+  B(-.25, .25, 120, 121, 4.3, 4.8, C.ember)                           // the ringers' lamp on the floor
   // S2 plinth of the jewel
   B(-8, 8, 130.2, 136, -8, 8, C.body)
   B(-8.25, 8.25, 135.6, 136, -8.25, 8.25, C.gilt)

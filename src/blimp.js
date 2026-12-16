@@ -1,6 +1,6 @@
 // The marquee blimp (blimp agent, 2026-12-15). A dark, segmented airship drifts in a slow loop
 // 250-340 m above the district. Its flanks carry a sign of single warm bulbs that spell
-// encouraging messages one letter at a time on the music's pulse, and three searchlights under
+// fragments of memory one letter at a time on the music's pulse, and three searchlights under
 // the gondola sweep the towers below like a patrol. Everything is world geometry, moved on the
 // scene clock; nothing is drawn on the screen.
 //
@@ -8,26 +8,26 @@
 // The hull is solid: blimp() wraps world.cast with three analytic ellipsoids (hull, gondola, fins)
 // posed at the current clock, so the glider bounces off it instead of passing into its skin.
 import * as T from 'three'
+import {busGLSL} from './bus.js' // r4-bus
 
-// Original copy. Encouraging on the surface; the city's vertical order underneath. Max 12/line
-// (round 3: shorter lines buy bigger letters, readable from the Terrace ~700 m away).
+// Unattributed fragments. Each fits two rows of twelve lamps-wide letters.
 export const MESSAGES=[
- ['THE SKY','IS HIRING'],
- ['HIGHER IS','KINDER'],
- ['EVERY STEP','IS COUNTED'],
- ['NEVER LOOK','DOWN'],
- ['STAY BRIGHT','STAY USEFUL'],
- ['THE GROUND','CAN WAIT'],
- ['ALMOST THERE','ALWAYS'],
- ['YOUR LIGHT','IS NOTED'],
- ['ROOM ABOVE','FOR ONE MORE'],
- ['RISE AND','BE SEEN'],
- ['YOU ARE','EXPECTED'],
- ['LOOK UP','NOT BACK'],
- ['THE TOP','IS NEARER'],
- ['VESPER','HAS FAITH'],
- ['SLEEP WELL','WE ARE AWAKE'],
- ['GOOD NIGHT','FROM ABOVE']
+ ['YESTERDAY','IS STILL LIT'],
+ ['SOMEWHERE','IT IS DAY'],
+ ['I KNEW THIS','STREET ONCE'],
+ ['THE CLOCKS','AGREE AGAIN'],
+ ['BY NOW','ONLY ECHOES'],
+ ['THE SEA','WAS HERE'],
+ ['IN MY DREAM','IT WAS LIGHT'],
+ ['WE LEFT','A LIGHT ON'],
+ ['THE SAME CAR','PASSES TWICE'],
+ ['HOW LONG','IS ONE NIGHT'],
+ ['ONCE WE HAD','SHADOWS'],
+ ['THE ROOMS','REMEMBER US'],
+ ['WAS IT HERE','WE MET'],
+ ['DOES IT RAIN','IN MEMORY'],
+ ['THE SONG','OUTLIVED US'],
+ ['WE WERE HOME','ALL ALONG']
 ]
 // The session's opening message, chosen by the local calendar day: every day a different opener,
 // the same one all day. Steps of 7 through 16 messages, so tomorrow never repeats today.
@@ -126,7 +126,7 @@ export function blimpPosition(target=new T.Vector3()){return target.copy(latest)
 export function fallbackBeat(t){return t*.883+.2*Math.sin(t*.29)+.08*Math.sin(t*.71+1)}
 
 // Message schedule in beats: letters land on eighths (slightly swung), hold, darken, rest.
-const HOLD=6,REST=3.5
+const HOLD=8,REST=4.5
 const schedule=[];let cycle=0
 for(const lines of MESSAGES){
  const slots=lines.reduce((n,l)=>n+l.length,0)+1
@@ -318,7 +318,7 @@ function hullMaterial(u,uni){
   vL=p;vP=part;vec4 w=modelMatrix*vec4(p,1.);vW=w.xyz;
   vN=normalize(mat3(modelMatrix)*n);gl_Position=projectionMatrix*viewMatrix*w;}`,
  fragmentShader:`uniform vec3 moon;uniform float signGlow,beat;varying vec3 vL,vW,vN;varying float vP;
- ${fogGLSL}
+ ${fogGLSL}${busGLSL}
  float h1(float x){return fract(sin(x*91.7+3.1)*43758.5);}
  // A row of rivet heads along a seam: u runs along the seam, v across it (metres).
  float rivets(float u,float v,float gap){
@@ -408,7 +408,7 @@ function hullMaterial(u,uni){
    // The control-car windscreen glows a cooler white.
    c=mix(c,vec3(.42,.27,.13)+vec3(.1,.12,.16)*pow(1.-nv,2.),step(${f(GONDOLA.len-2.1)},lx)*step(-.45,ly)*step(ly,.4));
   }
-  gl_FragColor=vec4(air(c,vW),1.);
+  gl_FragColor=vec4(bus(c,vW,N),1.); // r4-bus (was air(c,vW): the bus carries the shared air)
  }`})
 }
 

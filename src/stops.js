@@ -2,7 +2,7 @@
 // Each point is collision-clear open air beside a new place on the Wick spine
 // (y 0 = terrace, ground -325). Verified by node test/district.mjs.
 export const stops=[
-  {id:'wick-yard',name:'Wick Yard',point:[-78,-301,-143],
+  {id:'wick-yard',name:'Wick Yard',point:[-78,-308,-141],look:[-80,-323,-155],
     note:'Night stalls on a stone yard raised over the terrace roofs at the foot of the Wick. The stair door is the lit pointed arch under the great gold chevron; the west stair runs down to the street. Follow the chevrons up to the lower market.'},
   {id:'market-bridge',name:'Lamplighters’ Bridge',point:[-80,-112,-130],
     note:'Lantern-strung footbridge from the Wick to the lower market lane. Turn at the turret door under the chevron lamp; the market is at the bridge’s far, brass-capped end.'},
@@ -24,16 +24,16 @@ export const stops=[
   {id:'mooring-mast',name:'The Mooring Mast',point:[304,556,-146],
     note:'Brass mast on Corvin’s crown, above the cloud sea, with a night liner moored nose-on. Turn at the red beacon over the mast cup; the Pinnacle’s lit penthouse is east.'},
   // The Depths (src/depths.js): the Old Quarter beside the Wick and three floor pockets on the lamp line.
-  {id:'washing-lane',name:'Washing Lane',point:[-101.25,-276,-143],
+  {id:'washing-lane',name:'Washing Lane',point:[-101,-316,-143],look:[-100,-321,-158],
     note:'Above the roofs of the Old Quarter lane west of Wick Yard. Sink past the lantern mast and its string of lamps into the lane under the washing. The gallery kitchen is on the east wall; Patience Stair climbs the tower wall at the south end, the cargo hoist stands at the north.'},
-  {id:'pump-court',name:'Pump Court',point:[-72.5,-284,-155],
+  {id:'pump-court',name:'Pump Court',point:[-74,-306,-154],look:[-86,-325,-154],
     note:'Sink between the roofs to the lantern tree and the pump. Cinder Row runs west under the railway deck; the Cut leads south to Wick Yard, Lift Court north to the Fluted Lift.'},
   {id:'patience-stair',name:'Patience Stair',point:[-84,-112,-143],
     note:'Head of the twenty-eight flights from Washing Lane. The stayed footbridge joins the Lamplighters’ Bridge; follow its lanterns north to the lower market.'},
-  {id:'buttress-yard',name:'Buttress Yard',point:[-166,-300,-200],
+  {id:'buttress-yard',name:'Buttress Yard',point:[-159,-308,-197],look:[-166,-325,-201],
     note:'Porters round a brazier at the foot of the west viaduct footing. Follow the lamp standards east along the cross street to reach Washing Lane.'},
-  {id:'glasshouse-row',name:'Glasshouse Row',point:[60,-270,-194],
+  {id:'glasshouse-row',name:'Glasshouse Row',point:[66,-310,-184],look:[60,-317,-209],
     note:'Sink toward the amber glass roof: an arcade of stalls between the east house rows, marked by a lantern mast at its north gate. The lamp line west along the cross street leads to the tram avenue.'},
-  {id:'belfry-loop',name:'Belfry Loop',point:[30,-305,-338],
+  {id:'belfry-loop',name:'Belfry Loop',point:[30,-316,-338],look:[30,-323,-353],
     note:'Where the avenue tram turns under the Belfry. A lit tram waits on the loop; the avenue lamps lead south to the Old Quarter street.'}
 ]

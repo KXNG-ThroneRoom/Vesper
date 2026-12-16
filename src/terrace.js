@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {pigmentGLSL} from './pigment.js'
 import {noise} from './paint.js'
+import {busGLSL} from './bus.js' // r4-bus
 export const floor=-1.63
 export {terrace} from './lanterns.js'
 
@@ -19,7 +20,7 @@ export function paving(scene,renderer,u){
  const mat=new T.ShaderMaterial({uniforms,
  vertexShader:`varying vec4 clip;varying vec3 pos;
  void main(){pos=(modelMatrix*vec4(position,1.)).xyz;clip=projectionMatrix*viewMatrix*vec4(pos,1.);gl_Position=clip;}`,
- fragmentShader:noise+pigmentGLSL+`
+ fragmentShader:noise+pigmentGLSL+busGLSL+`
  varying vec4 clip;varying vec3 pos;uniform sampler2D wet;
  void main(){
  vec2 p=pos.xz;
@@ -88,7 +89,7 @@ export function paving(scene,renderer,u){
  vec2 lamp=vec2(abs(p.x)-2.32,p.y+3.38);
  c+=vec3(.75,.25,.067)*exp(-2.4*length(lamp))*(.73+.6*n(p*32.)*calm+.3*(1.-calm));
  c+=vec3(.24,.075,.012)*exp(-6.*abs(lamp.x+.3*lamp.y))*(.35*damp+.65*pool)*(1.-smoothstep(1.5,4.5,lamp.y));
- gl_FragColor=vec4(layPigment(c,pos,vec3(0.,1.,0.),.05),1.);
+ gl_FragColor=vec4(bus(layPigment(c,pos,vec3(0.,1.,0.),.05),pos,vec3(0.,1.,0.)),1.); // r4-bus
  }`})
  const mesh=new T.Mesh(new T.PlaneGeometry(36,16),mat)
  mesh.rotation.x=-Math.PI/2;mesh.position.set(0,floor,4.44);scene.add(mesh)

@@ -1,5 +1,7 @@
 import * as T from 'three'
 import {noise} from './paint.js'
+import {windGLSL} from './wind.js'
+import {busGLSL} from './bus.js'
 
 // Exhaust plume for the locomotive. Entirely shader driven: N camera-facing puffs whose
 // age is a pure function of uniforms.clock, so clock=0 still shows the whole trail.
@@ -16,10 +18,11 @@ export function steam(express,uniforms,speed){
  g.setAttribute('slot',new T.InstancedBufferAttribute(slot,1))
  g.instanceCount=N
  const mat=new T.ShaderMaterial({uniforms,transparent:true,depthWrite:false,side:T.DoubleSide,
- vertexShader:`
+ vertexShader:windGLSL+`
  attribute float slot;
  uniform float clock;
  varying vec2 q;
+ varying vec3 wp;
  varying vec4 info;   // age seconds, seed, radius, chuff
  float h(float x){return fract(sin(x*91.345+7.1)*43758.5453);}
  void main(){
@@ -30,20 +33,34 @@ export function steam(express,uniforms,speed){
   float sd=mod(id,4096.);
   float r1=h(sd),r2=h(sd+.37),r3=h(sd+.71);
   float chuff=.5+.5*sin(6.2832*id/4.5+1.7*sin(id*.37));
+  // r4-air: where the puff is in the world, and what the shared wind is doing there right now.
+  vec3 w0=(modelMatrix*vec4(${STACK[0]}.-${speed.toFixed(2)}*(t-.45*(1.-exp(-t/.45))),${STACK[1].toFixed(2)},0.,1.)).xyz;
+  float gust=windGust(w0,clock);
+  chuff=mix(chuff,1.,.55*gust);                    // a gust front makes the engine puff harder
   // blast leaves with the engine, then drag hands it to the still air: shear back at 32 m/s
   float lag=t-.45*(1.-exp(-t/.45));
-  float r=(.76+3.9*sqrt(t)+.61*t)*(.7+.42*r2+.32*chuff);
+  float r=(.76+3.9*sqrt(t)+.61*t)*(.7+.42*r2+.32*chuff)*(1.+.28*gust);
   vec3 c=vec3(${STACK[0]}.-${speed.toFixed(2)}*lag,${STACK[1]}+7.9*(1.-exp(-t/1.1))+2.3*t,-1.1*t);
   c+=(vec3(r1,r2,r3)-.5)*vec3(.9,.8,.9)*r*.87;
   c.y+=chuff*r*.3+sin(t*1.3+r1*6.2832)*.22*r;   // billows heave as they roll
   c.z+=cos(t*.9+r3*6.2832)*.18*r;
+  // The wind takes the plume: it lets go of the blast, accelerates to the air's speed over ~1.5 s,
+  // and shears harder the higher a billow climbs. In still depths (wind low) it rises nearly straight.
+  vec3 W=windAt(vec3(w0.x,w0.y+(c.y-${STACK[1].toFixed(2)}),w0.z),clock);
+  float tau=t-1.5*(1.-exp(-t/1.5));
+  float shear=1.+.07*max(c.y-${STACK[1].toFixed(2)},0.);
+  vec3 drift=W*26.*tau*shear;
+  c+=transpose(mat3(modelMatrix))*vec3(drift.x,0.,drift.z);
+  c.y+=(1.-smoothstep(.15,.55,length(W.xz)))*1.6*(1.-exp(-t/1.6));   // calm air lets it climb
+  wp=(modelMatrix*vec4(c,1.)).xyz;
   vec4 mv=modelViewMatrix*vec4(c,1.);
   mv.xy+=position.xy*r;
   q=position.xy;
   info=vec4(t,r1,r,chuff);
   gl_Position=projectionMatrix*mv;
  }`,
- fragmentShader:noise+`
+ fragmentShader:noise+busGLSL+`
+ varying vec3 wp;
  varying vec2 q;
  varying vec4 info;
  float f3(vec2 p){return .55*n(p)+.3*n(p*2.3+17.)+.15*n(p*5.1+41.);}
@@ -87,6 +104,7 @@ export function steam(express,uniforms,speed){
   col*=.962+.076*n(uv*7.3+31.);
   float alpha=dens*(.81*exp(-t*.64)+.099)*(.74+.26*info.w);
   alpha*=smoothstep(0.,.07,t)*(1.-smoothstep(life*.27,life*.89,t));
+  col=bus(col,wp);
   gl_FragColor=vec4(col,alpha);
  }`})
  const plume=new T.Mesh(g,mat)
