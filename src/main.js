@@ -32,6 +32,11 @@ catch(e){error('This view needs WebGL 2. Try opening Vesper.html in Chrome or Sa
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(59,1,.24,4600)
 camera.rotation.order='YXZ'
 const film=lens(renderer)
+// QA r3 (compat 2/5): iOS drops the WebGL context of a backgrounded tab under memory pressure.
+// Allow restoration (three.js rebuilds its state and re-uploads textures from their data);
+// the baked moon shadow lives only on the GPU, so bake it again.
+canvas.addEventListener('webglcontextlost',e=>e.preventDefault())
+canvas.addEventListener('webglcontextrestored',()=>{try{bakeMoon(scene,renderer,u)}catch{}dirty=true})
 const heavens=sky(u);scene.add(heavens)
 const {world,south,track}=architecture(scene,u,()=>bakeMoon(scene,renderer,u))
 u.railFromWorld.value.copy(track.matrixWorld).invert()
@@ -55,6 +60,9 @@ function applySize(){
 }
 function resize(){applySize();quality.pause(performance.now(),1000)}
 resize();addEventListener('resize',resize)
+// QA r3 (compat 1/5): iOS Safari can report the old innerWidth/innerHeight on the resize that
+// follows a rotation; measure again once the rotation has settled.
+addEventListener('orientationchange',()=>setTimeout(resize,300))
 // Start-up warm-up. Programs compile lazily on first sight, and the glider and the south
 // skyline stay hidden until takeoff, so a cold first flight used to stall on compilation,
 // GPU pipeline creation and geometry upload. After the first frame, one top-level group at
@@ -98,6 +106,9 @@ let atlas=null
 const coursePath=createCourse(world)
 let guide=null,auto=null
 let flying=false,paused=false,airTime=0
+// ROUND 3 (lead): hands-off glides drift out of the district, so Auto fly takes over after a quiet spell
+// (6 s before the first touch of a flight, 20 s after). Any steering hands control straight back.
+let idle=0,steered=false
 let lift=0
 function clearInput(){keys.clear();drag=null;lift=0}
 const flightHelp=()=>coarse()?'Drag to steer and climb  ·  ▲ ▼ rise and sink  ·  Map to find your way':
@@ -134,7 +145,7 @@ autoButton.onclick=autoRide
 function toggleFlight(){
  if(paused&&coursePath.arrived)atlas.clear()
  if(!flying){
-   flying=true;paused=false;airTime=0
+   flying=true;paused=false;airTime=0;idle=0;steered=false
    south.visible=bird.root.visible=true
    pilot.launch()
  }else paused=!paused
@@ -170,6 +181,8 @@ function fly(dt){
     vertical:clamp(held('e','e')-held('q','q')+lift,-1,1)
    }
    const steering=Math.abs(input.turn)+Math.abs(input.climb)+Math.abs(input.vertical)>.025||input.brake||input.boost
+   if(steering){idle=0;steered=true}else idle+=dt
+   if(!guide&&!auto&&idle>(steered?20:6)){idle=0;auto=autoFly(world,{fresh:false});markAuto();help.classList.remove('hide');reveal()}
    if(guide&&steering){guide=null;toggleHelp()}
    if(auto&&steering){coursePath.stop();auto=null;markAuto();toggleHelp()}
    if(guide&&!pilot.follow(dt,guide(dt)))guide=null
@@ -314,8 +327,12 @@ canvas.onpointermove=e=>{
 canvas.onlostpointercapture=()=>drag=null
 canvas.onwheel=e=>{e.preventDefault();if(flying)return;zoom=clamp(zoom*Math.exp(-e.deltaY*.001),.72,3);dirty=true}
 $('home').onclick=reset
-const full=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.()
+// QA r3 (compat 3/5): iPhone Safari has no element fullscreen (hide the dead button); older iPad
+// Safari only has the webkit-prefixed calls.
+const page=document.documentElement
+const full=()=>document.fullscreenElement||document.webkitFullscreenElement?(document.exitFullscreen||document.webkitExitFullscreen).call(document):(page.requestFullscreen||page.webkitRequestFullscreen)?.call(page)
 $('full').onclick=full
+if(!(document.fullscreenEnabled||document.webkitFullscreenEnabled))$('full').hidden=true
 const play=$('play')
 let original,playing=false,lastListen=-Infinity
 // Prepare only the silent output device before takeoff. Device negotiation on
@@ -344,6 +361,9 @@ function pause(){
 }
 async function start(){
  $('problem').hidden=true
+ // QA r3 (compat 4/5): on iPhone, Web Audio is silenced by the ring/silent switch unless the
+ // page asks for media playback (Safari 16.4+). Must run inside the tap.
+ try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}
  playing=true;play.textContent='Mute'
  try{
    if(!original){original=createScore();original?.setBlimp?.(blimpPosition)}
@@ -353,6 +373,15 @@ async function start(){
  }catch{pause();error('Music unavailable. Check browser audio permissions.')}
 }
 play.onclick=()=>playing?pause():start()
+// QA r3 (compat 5/5): after a call, Siri or a return from the background, iOS can leave the
+// audio context "interrupted"; resume() only works inside a user gesture. Every tap or key
+// while the music is meant to play nudges it (a no-op when it is already running).
+let nudged=0
+for(const type of ['touchend','click','keydown'])addEventListener(type,()=>{
+ if(!playing||!original)return
+ const ms=performance.now();if(ms-nudged<1500)return
+ nudged=ms;original.play().catch(()=>{})
+})
 document.querySelector('nav').onclick=e=>{if(e.target.closest('button'))e.target.closest('button').blur();reveal()}
 
 addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()))

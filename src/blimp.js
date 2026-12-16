@@ -9,22 +9,32 @@
 // posed at the current clock, so the glider bounces off it instead of passing into its skin.
 import * as T from 'three'
 
-// Original copy. Encouraging on the surface; the city's vertical order underneath. Max 15/line.
+// Original copy. Encouraging on the surface; the city's vertical order underneath. Max 12/line
+// (round 3: shorter lines buy bigger letters, readable from the Terrace ~700 m away).
 export const MESSAGES=[
  ['THE SKY','IS HIRING'],
  ['HIGHER IS','KINDER'],
  ['EVERY STEP','IS COUNTED'],
  ['NEVER LOOK','DOWN'],
  ['STAY BRIGHT','STAY USEFUL'],
- ['THE GROUND','IS FOR LATER'],
+ ['THE GROUND','CAN WAIT'],
  ['ALMOST THERE','ALWAYS'],
- ['YOUR LIGHT','HAS BEEN NOTED'],
+ ['YOUR LIGHT','IS NOTED'],
  ['ROOM ABOVE','FOR ONE MORE'],
  ['RISE AND','BE SEEN'],
- ['VESPER','BELIEVES IN YOU'],
+ ['YOU ARE','EXPECTED'],
+ ['LOOK UP','NOT BACK'],
+ ['THE TOP','IS NEARER'],
+ ['VESPER','HAS FAITH'],
  ['SLEEP WELL','WE ARE AWAKE'],
  ['GOOD NIGHT','FROM ABOVE']
 ]
+// The session's opening message, chosen by the local calendar day: every day a different opener,
+// the same one all day. Steps of 7 through 16 messages, so tomorrow never repeats today.
+export function dailyIndex(date=new Date()){
+ const day=Math.floor(Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())/864e5)
+ return ((day*7)%MESSAGES.length+MESSAGES.length)%MESSAGES.length
+}
 
 // 5x7 bulb font: seven rows of five, top first.
 const FONT={
@@ -45,40 +55,65 @@ const FONT={
 }
 
 // Hull: +X is the nose, +Y up, +Z starboard. Superelliptic profile, fuller forward.
-export const HULL={nose:52,tail:58,radius:14}
+export const HULL={nose:54,tail:58,radius:16}
 function radius(x){
  const a=x>=0?HULL.nose:HULL.tail,p=x>=0?2.4:2.0,s=Math.min(1,Math.abs(x)/a)
  return HULL.radius*Math.pow(Math.max(0,1-Math.pow(s,p)),1/p)
 }
-// The sign: 15 characters of 6 columns (89), two lines of 7 rows with a 2-row gap (16).
-const COLS=89,ROWS=16,PITCH=.74,SIGN_X=-2
-const GONDOLA={x:6,y:-15.2,len:11,r:2.7}
+// The sign: 12 characters of 6 columns (71), two lines of 7 rows with a 2-row gap (16).
+// A 1.15 m bulb pitch makes 8 m letters, ~10 px tall on a 1080p screen from the Terrace.
+export const COLS=71,ROWS=16,PITCH=1.15,SIGN_X=1,BULB=.62*1.15/.74
+const GONDOLA={x:6,y:-17.9,len:12.5,r:3}
+// The sign's extent in the ship frame (for tools/blimp-survey.mjs).
+export function signFrame(){return {x:SIGN_X,w:(COLS-1)*PITCH,h:(ROWS-1)*PITCH,letter:7*PITCH,r:radius}}
 
-// Path: a slow pear-shaped loop, wide and low (270 m) over the open south of the district, high
-// (340 m) and narrow through the north channel, then round the far north end where the Terrace
-// sees it low over the skyline. Every point keeps the whole airship 30 m clear (test/blimp.mjs).
-// Control points are [x, y, z]; the loop runs counter-clockwise seen from above.
-export const LAP=300
-export const PATH=[[60,328,-628],[-40,336,-655],[-150,330,-640],[-225,312,-540],[-215,298,-400],
- [-185,290,-280],[-70,275,-205],[40,272,-200],[88,288,-300],[80,300,-450],[72,315,-560]]
-let curve=new T.CatmullRomCurve3(PATH.map(p=>new T.Vector3(...p)),true,'centripetal')
-export function setPath(points){curve=new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p)),true,'centripetal')}
-const cp=new T.Vector3()
-function track(t){
- const f=((t/LAP)%1+1)%1
- curve.getPointAt(f,cp)
- return [cp.x,cp.y+2.5*Math.sin(t*.21),cp.z]
+// Path (round 3). The Terrace looks north up a canyon whose skyline is 10-23 degrees high, with
+// one spire to 35 degrees at bearing -10; the default view tops out near 29 degrees. So the loop
+// opens with a slow westward run ~650 m north at ~320 m, bearing +10 to -3 degrees: the sign sits
+// 25-27 degrees up, just over the roofs, flank-on and unobstructed. It drifts there at a quarter of
+// its cruising speed (~85 s, three or four messages), passes behind the spire, rounds the west,
+// sweeps low (272 m) over the guided circuit near the Terrace and climbs back up the east side.
+// Every point keeps the whole airship 30 m clear (test/blimp.mjs). Counter-clockwise from above.
+export const LAP=320
+export const PATH=[[110,314,-652],[40,309,-646],[-35,312,-652],[-110,325,-672],[-190,326,-675],
+ [-238,318,-610],[-235,305,-500],[-210,295,-380],[-180,288,-280],[-70,276,-205],[40,272,-200],
+ [100,288,-300],[120,302,-430],[136,316,-535],[138,322,-605]]
+// The showcase stretch: where the sign reads from the Terrace, the airship slows to 25%.
+export function showcase(x,z){
+ const k=(a,b,v)=>{const t=Math.min(1,Math.max(0,(v-a)/(b-a)));return t*t*(3-2*t)}
+ return k(-75,-30,x)*(1-k(150,185,x))*(1-k(-630,-600,z))
 }
+let curve,table
+export function setPath(points){
+ curve=new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p)),true,'centripetal')
+ curve.arcLengthDivisions=3000
+ // Clock -> arc fraction: integrate dt = ds/v(s) with v slowed over the showcase, scaled to LAP.
+ const N=2000,q=new T.Vector3();table=new Float32Array(N+1)
+ for(let i=1;i<=N;i++){curve.getPointAt((i-.5)/N,q);table[i]=table[i-1]+1/(1-.75*showcase(q.x,q.z))}
+ for(let i=1;i<=N;i++)table[i]*=LAP/table[N]
+}
+setPath(PATH)
+// Arc fraction at clock t (binary search in the integrated table).
+export function arcAt(t){
+ const f=((t%LAP)+LAP)%LAP
+ let lo=0,hi=table.length-1
+ while(hi-lo>1){const m=(lo+hi)>>1;if(table[m]<=f)lo=m;else hi=m}
+ return (lo+(f-table[lo])/(table[hi]-table[lo]))/(table.length-1)
+}
+const cp=new T.Vector3()
+// The path alone (no bob): heading, pitch and roll follow this so the bob never tips the sign.
+function course(t){curve.getPointAt(arcAt(t)%1,cp);return [cp.x,cp.y,cp.z]}
+function track(t){const a=course(t);a[1]+=1.6*Math.sin(t*.17);return a}
 // Pose at clock t: position, heading (yaw of +X), gentle pitch with climb and a small roll in turns.
 export function blimpPose(t,out={p:new T.Vector3(),q:new T.Quaternion()}){
- const a=track(t),b=track(t+1.5),c=track(t-1.5)
+ const a=course(t),b=course(t+3),c=course(t-3)
  const dx=b[0]-c[0],dy=b[1]-c[1],dz=b[2]-c[2]
  const yaw=Math.atan2(-dz,dx)
- const pitch=Math.atan2(dy,Math.hypot(dx,dz))*.8
- const b2=track(t+4),c2=track(t-4)
+ const pitch=Math.max(-.05,Math.min(.05,Math.atan2(dy,Math.hypot(dx,dz))*.6))
+ const b2=course(t+6),c2=course(t-6)
  const turn=Math.atan2(-(b2[2]-a[2]),b2[0]-a[0])-Math.atan2(-(a[2]-c2[2]),a[0]-c2[0])
- const roll=Math.max(-.06,Math.min(.06,-((turn+Math.PI)%(2*Math.PI)-Math.PI)*.6))
- out.p.set(...a)
+ const roll=Math.max(-.05,Math.min(.05,-((turn+3*Math.PI)%(2*Math.PI)-Math.PI)*.5))
+ out.p.set(...track(t))
  out.q.setFromEuler(new T.Euler(roll,yaw,pitch,'YZX'))
  out.yaw=yaw
  return out
@@ -95,9 +130,11 @@ const HOLD=6,REST=3.5
 const schedule=[];let cycle=0
 for(const lines of MESSAGES){
  const slots=lines.reduce((n,l)=>n+l.length,0)+1
- schedule.push({start:cycle,lines,reveal:slots*.5});cycle+=slots*.5+HOLD+REST
+ schedule.push({start:cycle,lines,reveal:slots*.5});cycle+=Math.ceil(slots*.5+HOLD+REST)
 }
 export const CYCLE=cycle
+// Beat offset that makes message i the first one a session shows.
+export function leadFor(i){return schedule[i].start}
 export function messageAt(beat){
  const c=Math.floor(beat/CYCLE),r=beat-c*CYCLE
  let m=schedule.length-1
@@ -129,6 +166,12 @@ function layout(msg){
 function hash(i){const s=Math.sin(i*127.1+311.7)*43758.5453;return s-Math.floor(s)}
 
 // ---------------------------------------------------------------- geometry
+// Parts: 0 envelope, 1 gondola skin, 2 dark metal (nacelles, struts, lamp drums), 3 fins,
+// 4 brass (fin caps, spinners), 5/6 port/starboard propeller blades (spun in the vertex shader),
+// 7 brass-dark ribs and cowl rings, 8 rope and cable.
+const NAC={x:GONDOLA.x-2.5,y:GONDOLA.y+.7,z:8.6,len:3.4,tail:3.8,r:1.15,hub:3.55,prop:2.3}
+function gprof(x){const s=Math.abs(x)/GONDOLA.len,p=x>0?2.4:1.5;return GONDOLA.r*Math.pow(Math.max(0,1-Math.pow(Math.min(1,s),p)),1/p)}
+function nprof(x){const s=x>0?x/NAC.len:-x/NAC.tail;return NAC.r*Math.pow(Math.max(0,1-Math.pow(Math.min(1,s),x>0?2.2:1.7)),1/(x>0?2.2:1.7))}
 function shell(){
  const pos=[],nor=[],part=[],idx=[]
  function revolve(x0,x1,n,rf,seg,ox,oy,oz,sy,sz,id){
@@ -150,7 +193,7 @@ function shell(){
    idx.push(a,b,a+1,a+1,b,b+1)
   }
  }
- // A flat-faced prism from a planar outline (counter-clockwise seen from +side), thickness w.
+ // A flat-faced prism from a planar outline, thickness w along `side`.
  function slab(pts,side,w,id){
   const h=side.clone().multiplyScalar(w/2),top=pts.map(p=>p.clone().add(h)),bot=pts.map(p=>p.clone().sub(h))
   function face(a,b,c,d,n){
@@ -170,22 +213,67 @@ function shell(){
   const p=[[x-sx/2,y-sy/2],[x+sx/2,y-sy/2],[x+sx/2,y+sy/2],[x-sx/2,y+sy/2]].map(([a,b])=>new T.Vector3(a,b,z))
   slab(p,new T.Vector3(0,0,1),sz,id)
  }
- // Envelope (part 0).
- revolve(-HULL.tail,HULL.nose,72,radius,56,0,0,0,1,1,0)
- // Gondola (part 1): a streamlined car under the forward hull, flattened against the envelope.
- const g=GONDOLA
- revolve(-g.len,g.len,24,x=>{const s=x>0?x/g.len:-x/g.len;return g.r*Math.pow(Math.max(0,1-Math.pow(s,x>0?2.2:1.6)),1/(x>0?2.2:1.6))},28,g.x,g.y,0,1,1.18,1)
- // Engine pods (part 2) on outriggers, and the struts.
- for(const s of[-1,1]){
-  revolve(-3.2,2.6,10,x=>.95*Math.sqrt(Math.max(0,1-Math.pow(x>0?x/2.6:-x/3.2,2))),14,g.x-2,g.y+.3,s*7.4,1,1,2)
-  box(g.x-2,g.y+.3,s*5,.7,.35,4.2,2)
-  box(g.x-2,g.y+1.6,s*6.2,.5,2.4,.4,2)
+ // A thin six-sided rod from a to b (struts, cables, mooring lines).
+ const V=(x,y,z)=>new T.Vector3(x,y,z)
+ function rod(a,b,r,id){
+  const d=b.clone().sub(a).normalize(),e=Math.abs(d.y)<.9?V(0,1,0):V(1,0,0)
+  const p=new T.Vector3().crossVectors(d,e).normalize(),q=new T.Vector3().crossVectors(d,p)
+  const base=pos.length/3
+  for(const c of[a,b])for(let j=0;j<=6;j++){
+   const an=j/6*Math.PI*2,n=p.clone().multiplyScalar(Math.cos(an)).addScaledVector(q,Math.sin(an))
+   pos.push(c.x+n.x*r,c.y+n.y*r,c.z+n.z*r);nor.push(n.x,n.y,n.z);part.push(id)
+  }
+  for(let j=0;j<6;j++)idx.push(base+j,base+7+j,base+j+1,base+j+1,base+7+j,base+8+j)
  }
- // Searchlight drums (part 2) under the gondola.
+ function line(pts,r,id){for(let i=1;i<pts.length;i++)rod(pts[i-1],pts[i],r,id)}
+ // Envelope (part 0), with a brass mooring cap on the nose (4) and a ring at the cap's rim (7).
+ revolve(-HULL.tail,HULL.nose,80,radius,60,0,0,0,1,1,0)
+ revolve(HULL.nose-1.3,HULL.nose+.06,6,x=>radius(Math.min(x,HULL.nose))+.05,24,0,0,0,1,1,4)
+ revolve(HULL.nose-1.45,HULL.nose-1.25,2,x=>radius(x)+.12,24,0,0,0,1,1,7)
+ // Gondola (part 1): a streamlined car, wider than tall, ribbed with eleven raised hoops (7)
+ // that double as window mullion frames, and a stepped Deco keel fin under its tail (3, 4).
+ const g=GONDOLA
+ revolve(-g.len,g.len,30,gprof,32,g.x,g.y,0,1,1.18,1)
+ for(let k=-5;k<=5;k++){const c=k*2.05;revolve(c-.1,c+.1,2,x=>gprof(x)+.06,32,g.x,g.y,0,1,1.18,7)}
+ const keel=[V(g.x-6,g.y-2.6,0),V(g.x-9.6,g.y-1.9,0),V(g.x-11.8,g.y-3.9,0),V(g.x-8.2,g.y-3.6,0)]
+ slab(keel,V(0,0,1),.35,3)
+ slab([V(g.x-8.1,g.y-3.55,0),V(g.x-11.8,g.y-3.85,0),V(g.x-12.1,g.y-4.2,0),V(g.x-8.1,g.y-3.9,0)],V(0,0,1),.45,4)
+ // Suspension cables from the car's shoulders up into the envelope.
+ for(const s of[-1,1])for(const x of[-8,-3,2,7]){
+  const r=gprof(x)*1.18
+  rod(V(g.x+x,g.y+gprof(x)*.6,s*r*.8),V(g.x+x*1.15,g.y+5.2,s*(r+2.4)),.06,8)
+ }
+ // Engine nacelles (2) on outriggers: cowl rings (7), brass spinners (4), tail finlets (3),
+ // exhaust stubs, and three-bladed tractor propellers (5, 6).
+ for(const s of[-1,1]){
+  const n=NAC,z=s*n.z
+  revolve(-n.tail,n.len,18,nprof,20,n.x,n.y,z,1,1,2)
+  for(const c of[2.1,.7,-.7,-2.1])revolve(c-.07,c+.07,2,x=>nprof(x)+.05,20,n.x,n.y,z,1,1,7)
+  revolve(n.len-.15,n.hub+.75,6,x=>.5*Math.sqrt(Math.max(0,1-Math.pow((x-n.len+.15)/(n.hub+.9-n.len),2))),12,n.x,n.y,z,1,1,4)
+  for(const [a,span] of[[Math.PI/2,1.3],[s*-.35,1.1]]){
+   const cy=Math.sin(a),cz=Math.cos(a)*s,o=(x,r)=>V(n.x+x,n.y+cy*r,z+cz*r)
+   slab([o(-1.8,nprof(-1.8)-.1),o(-3.6,nprof(-3.6)),o(-4.3,nprof(-3.6)+span),o(-2.9,nprof(-2.9)+span)],V(0,-cz,cy),.14,3)
+  }
+  for(const x of[-.6,.3,1.2])rod(V(n.x+x,n.y-.35,z+s*.95),V(n.x+x-.9,n.y-.55,z+s*1.35),.09,2)
+  // Outriggers: two to the car, one diagonal up to the envelope.
+  rod(V(n.x+1.2,n.y,z-s*.9),V(g.x-1,g.y+.6,s*gprof(-3.5)*1.1),.16,2)
+  rod(V(n.x-1.6,n.y,z-s*.9),V(g.x-5,g.y+.2,s*gprof(-7.5)*1.1),.16,2)
+  rod(V(n.x,n.y+.9,z-s*.3),V(n.x-1.5,n.y+5.4,z-s*2.6),.13,2)
+  for(let b=0;b<3;b++){
+   const an=b/3*Math.PI*2,d=V(0,Math.cos(an),Math.sin(an)),q=V(0,-Math.sin(an),Math.cos(an))
+   const P=(rr,ww,xx=0)=>V(n.x+n.hub+xx,n.y,z).addScaledVector(d,rr).addScaledVector(q,ww)
+   slab([P(.4,-.24),P(n.prop,-.12),P(n.prop+.05,.1),P(.4,.27)],V(1,0,0),.09,s<0?5:6)
+  }
+ }
+ // Searchlight drums (2) under the car.
  for(const [x,z] of LAMPS)box(g.x+x,g.y-g.r*.95-.5,z,1.3,1.1,1.3,2)
+ // Mooring: the nose line hangs from the cone and streams back a little; two short handling
+ // lines trail from the car's bow (8).
+ line(Array.from({length:9},(_,i)=>{const f=i/8;return V(HULL.nose-.9-3.2*f*f,-1.2+(-13.5)*f,.4*Math.sin(f*3))}),.11,8)
+ for(const s of[-1,1])line(Array.from({length:5},(_,i)=>{const f=i/4;return V(g.x+g.len-1.2-1.8*f*f,g.y-1.5-5.5*f,s*(1.3+.5*f))}),.06,8)
  // Tail fins (part 3) in a cross, with brass caps (part 4) on their trailing tips.
  for(let k=0;k<4;k++){
-  const a=k*Math.PI/2+Math.PI/4*0,cy=Math.sin(a),cz=Math.cos(a)
+  const a=k*Math.PI/2,cy=Math.sin(a),cz=Math.cos(a)
   const out=(x,s)=>new T.Vector3(x,cy*s,cz*s)
   const span=k===3?12.5:11
   const pts=[out(-34,radius(-34)-.4),out(-53,radius(-53)-.4),out(-58.5,radius(-53)+span),out(-47,radius(-47)+span*.92)]
@@ -216,19 +304,33 @@ vec3 air(vec3 c,vec3 w){
 }`
 
 function hullMaterial(u,uni){
+ const f=v=>v.toFixed(2),W=(COLS+1)/2*PITCH,H=(ROWS+1)/2*PITCH
  return new T.ShaderMaterial({side:T.DoubleSide,uniforms:{moon:u.moon||{value:new T.Vector3(-.75,1,.42).normalize()},...uni},
- vertexShader:`attribute float part;varying vec3 vL,vW,vN;varying float vP;
- void main(){vL=position;vP=part;vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;
-  vN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*w;}`,
+ vertexShader:`attribute float part;uniform float time;varying vec3 vL,vW,vN;varying float vP;
+ void main(){
+  vec3 p=position,n=normal;
+  // Propellers turn about their hubs, port and starboard counter-rotating (~2.2 turns a second).
+  if(part>4.5&&part<6.5){
+   float s=part<5.5?-1.:1.,a=time*13.8*s,c=cos(a),sn=sin(a);
+   vec2 h=vec2(${f(NAC.y)},s*${f(NAC.z)}),q=p.yz-h;
+   p.yz=h+vec2(c*q.x-sn*q.y,sn*q.x+c*q.y);n.yz=vec2(c*n.y-sn*n.z,sn*n.y+c*n.z);
+  }
+  vL=p;vP=part;vec4 w=modelMatrix*vec4(p,1.);vW=w.xyz;
+  vN=normalize(mat3(modelMatrix)*n);gl_Position=projectionMatrix*viewMatrix*w;}`,
  fragmentShader:`uniform vec3 moon;uniform float signGlow,beat;varying vec3 vL,vW,vN;varying float vP;
  ${fogGLSL}
  float h1(float x){return fract(sin(x*91.7+3.1)*43758.5);}
+ // A row of rivet heads along a seam: u runs along the seam, v across it (metres).
+ float rivets(float u,float v,float gap){
+  vec2 q=vec2((fract(u/gap)-.5)*gap,v);float w=fwidth(u)+fwidth(v);
+  return (1.-smoothstep(.045,.045+w,length(q)))*(1.-smoothstep(.04,.12,w));
+ }
  void main(){
   vec3 N=normalize(vN),V=normalize(cameraPosition-vW);
   if(dot(N,V)<0.)N=-N;
   float nv=max(0.,dot(N,V));
   vec3 base=vec3(.028,.03,.04);
-  float seam=0.;
+  float seam=0.,shine=1.,rv=0.;
   if(vP<.5){
    // Doped fabric in gores and rings: each panel its own faint value, seams a shade darker.
    float ang=atan(vL.z,vL.y)/6.2831853*16.;
@@ -238,43 +340,73 @@ function hullMaterial(u,uni){
    float wa=fwidth(ang),wr=fwidth(ring);
    seam=max(1.-smoothstep(0.,1.6*wa,abs(fract(ang+.5)-.5)),1.-smoothstep(0.,1.6*wr,abs(fract(ring+.5)-.5)));
    // Nose battens: a stiffened cone of brass-grey ribs.
-   float bat=step(${(HULL.nose-8).toFixed(1)},vL.x)*(1.-smoothstep(0.,2.5*fwidth(ang*1.5),abs(fract(ang*1.5+.5)-.5)));
+   float bat=step(${f(HULL.nose-8)},vL.x)*(1.-smoothstep(0.,2.5*fwidth(ang*1.5),abs(fract(ang*1.5+.5)-.5)));
    base=mix(base,vec3(.16,.12,.07),bat*.8);
-   // The sign's black backing and a brass pinstripe along each flank below it.
-   float flank=step(-34.,vL.x)*step(vL.x,30.);
-   base=mix(base,vec3(.012,.011,.013),flank*step(abs(vL.y),6.6));
-   float stripe=flank*(1.-smoothstep(0.,.18,abs(abs(vL.y)-7.2)));
-   base=mix(base,vec3(.42,.27,.1),stripe);
+   // The sign's black backing and a brass pinstripe (with a stepped Deco end) along each flank.
+   float sx=vL.x-${f(SIGN_X)};
+   float flank=step(abs(sx),${f(W+1.2)});
+   base=mix(base,vec3(.012,.011,.013),flank*step(abs(vL.y),${f(H+.5)})*step(0.,abs(vL.z)-2.));
+   float stripe=step(abs(sx),${f(W+4)})*(1.-smoothstep(0.,.2,abs(abs(vL.y)-${f(H+1.2)})));
+   stripe=max(stripe,step(abs(sx),${f(W+1.6)})*(1.-smoothstep(0.,.12,abs(abs(vL.y)-${f(H+1.9)}))));
+   base=mix(base,vec3(.42,.27,.1),stripe*step(0.,abs(vL.z)-2.));
   }else if(vP<1.5){
-   base=vec3(.04,.035,.035);
+   // Gondola: black enamel with three brass speed lines and rivet seams.
+   base=vec3(.045,.038,.036);
+   float lx=vL.x-${f(GONDOLA.x)},ly=vL.y-(${f(GONDOLA.y)});
+   float lines=0.;
+   for(int i=0;i<3;i++){float y=-1.05-float(i)*.34;lines=max(lines,(1.-smoothstep(.04,.04+fwidth(ly)*1.5,abs(ly-y)))*step(lx,${f(GONDOLA.len-2.5)}-float(i)*1.2)*step(-${f(GONDOLA.len-3)},lx));}
+   base=mix(base,vec3(.46,.3,.12),lines);
+   rv=max(rivets(lx,ly-.78,.3),rivets(lx,ly+2.35,.3));
+   shine=1.3;
   }else if(vP<2.5){
+   base=vec3(.055,.048,.04);
+   // Nacelle panel seams with rivets every 25 cm along the top and flanks.
+   float an=atan(vL.y-(${f(NAC.y)}),abs(vL.z)-${f(NAC.z)});
+   float r=length(vec2(vL.y-(${f(NAC.y)}),abs(vL.z)-${f(NAC.z)}));
+   if(r<1.4)rv=max(rivets(vL.x,(fract(an/1.5708+.5)-.5)*1.5708*r,.25),0.);
+   shine=1.4;
+  }else if(vP<3.5){
    base=vec3(.06,.05,.04);
-  }else if(vP>3.5){
-   base=vec3(.5,.33,.12);
+  }else if(vP<4.5){
+   base=vec3(.5,.33,.12);shine=2.5;
+  }else if(vP<6.5){
+   base=vec3(.07,.06,.05);shine=1.6;
+  }else if(vP<7.5){
+   base=vec3(.2,.14,.07);shine=2.2;
+  }else{
+   // Rope and cable: tarred hemp, a little lighter than the hull so it reads against it.
+   base=vec3(.11,.09,.07);
   }
   base*=1.-.45*seam;
+  base=mix(base,vec3(.55,.38,.17),rv*.8);
   // Light: red sky from above, the amber city from below, a cool moon sheen on the smooth skin.
   vec3 c=base*(.35+vec3(1.7,.55,.5)*max(0.,N.y)+vec3(1.1,.7,.4)*max(0.,-N.y)*.8+vec3(.9,.95,1.2)*max(0.,dot(N,moon)));
   vec3 R=reflect(-V,N);
-  c+=vec3(.5,.55,.7)*pow(max(0.,dot(R,moon)),24.)*.13*(vP<.5?1.:.4);
+  c+=vec3(.5,.55,.7)*pow(max(0.,dot(R,moon)),24.)*.13*(vP<.5?1.:.4)*shine;
   c+=vec3(.3,.07,.05)*pow(1.-nv,4.)*.55*max(.2,N.y+.5);
+  // The underside lamp: a faint warm pool on the envelope's belly and the car's roof.
+  vec3 lamp=vec3(${f(GONDOLA.x+GONDOLA.len+2.5)},${f(-radius(GONDOLA.x+GONDOLA.len+2.5)-.6)},0.);
+  float ld=distance(vL,lamp);
+  c+=vec3(.6,.34,.13)*.3*exp(-ld*ld/40.)+vec3(.55,.32,.13)*.07*exp(-ld*ld/350.)*(vP<.5?1.:.6);
   // Warm spill from the lit bulbs onto the skin around the sign.
   if(vP<.5){
-   float near=1.-smoothstep(0.,9.,max(abs(vL.x+2.)-32.,0.)+max(abs(vL.y)-5.5,0.));
+   float near=1.-smoothstep(0.,9.,max(abs(vL.x-${f(SIGN_X)})-${f(W)},0.)+max(abs(vL.y)-${f(H-1)},0.));
    c+=vec3(.5,.24,.08)*near*signGlow*.12*smoothstep(.2,.7,abs(N.z));
   }
-  // Gondola windows: a warm band of panes with dark mullions; a few rooms dark.
+  // Gondola windows: a warm band of panes between the hoops; a few rooms dark.
   if(vP>.5&&vP<1.5){
-   float lx=vL.x-${GONDOLA.x.toFixed(1)},ly=vL.y-(${GONDOLA.y.toFixed(1)});
-   float pane=floor(lx/.85);
-   float band=step(-.55,ly)*step(ly,.45)*step(abs(lx),8.4);
-   float mull=smoothstep(.04,.09,abs(fract(lx/.85)-.5)*.85-.5*.85+.42);
+   float lx=vL.x-${f(GONDOLA.x)},ly=vL.y-(${f(GONDOLA.y)});
+   float pane=floor(lx/.68);
+   float band=step(-.6,ly)*step(ly,.5)*step(abs(lx),${f(GONDOLA.len-2.4)});
+   float mull=smoothstep(.03,.07,abs(fract(lx/.68)-.5)*.68-.24+.2);
    float lit=step(.16,h1(pane+5.));
    vec3 room=mix(vec3(1.,.5,.18),vec3(1.,.66,.32),h1(pane))*(.75+.25*h1(pane+9.));
+   // Lamplight is brighter toward the pane's lower sill, as from table lamps inside.
+   room*=1.+.35*smoothstep(.3,-.5,ly);
    c=mix(c,room*1.15,band*mull*lit);
    c=mix(c,vec3(.03,.025,.022),band*(1.-mull*lit));
    // The control-car windscreen glows a cooler white.
-   c=mix(c,vec3(.42,.27,.13)+vec3(.1,.12,.16)*pow(1.-nv,2.),step(8.8,lx)*step(-.4,ly)*step(ly,.35));
+   c=mix(c,vec3(.42,.27,.13)+vec3(.1,.12,.16)*pow(1.-nv,2.),step(${f(GONDOLA.len-2.1)},lx)*step(-.45,ly)*step(ly,.4));
   }
   gl_FragColor=vec4(air(c,vW),1.);
  }`})
@@ -290,11 +422,11 @@ const billboard=`
 uniform float px;
 vec4 place(vec3 c,float r,out vec2 q,out float gain){
  vec4 v=modelViewMatrix*vec4(c,1.);
- // Keep at least ~1.4 px of radius. Far away the light spreads but is not fully conserved,
- // so a distant sign still reads as glowing strokes rather than vanishing into sub-pixel dots.
+ // Keep at least ~1.8 px of radius. Far away the light spreads and is only partly conserved
+ // (round 3: brighter than 1/k), so a distant sign still reads as bright strokes of bulbs.
  float pr=r*projectionMatrix[1][1]*px/max(.1,-v.z);
- float k=max(1.,1.4/max(pr,1e-3));
- gain=1./k;q=position.xy;
+ float k=max(1.,1.8/max(pr,1e-3));
+ gain=pow(1./k,.6);q=position.xy;
  v.xy+=q*r*k;v.z+=r*.4;
  return projectionMatrix*v;
 }`
@@ -305,7 +437,7 @@ function bulbMaterial(uni){
  varying vec2 q;varying float lit,glow,fil;
  float h(float x){return fract(sin(x*78.23+1.7)*43758.5);}
  void main(){
-  float gain;gl_Position=place(at,.62,q,gain);
+  float gain;gl_Position=place(at,${BULB.toFixed(3)},q,gain);
   vec3 cam=camLocal;
   float face=smoothstep(-.05,.35,dot(facing,normalize(cam-at)));
   float l=0.;
@@ -327,7 +459,7 @@ function bulbMaterial(uni){
   lit=l*face*gain*(.88+.24*h(cue.z*31.));
   fil=face*gain;
   vec4 v=modelViewMatrix*vec4(at,1.);
-  glow=exp(-max(0.,-v.z-300.)*.0009);
+  glow=exp(-max(0.,-v.z-300.)*.0004);
  }`,
  fragmentShader:`varying vec2 q;varying float lit,glow,fil;
  void main(){
@@ -444,8 +576,10 @@ export function blimp(scene,u,world){
 
  // Running lights: port red, starboard green, white tail, slow red beacons, the searchlight lenses.
  const g=GONDOLA,L=[
-  [[g.x+2,g.y,-g.r*1.18-.15],[1,.12,.06,1.3],[0,0,0,.9]],
-  [[g.x+2,g.y,g.r*1.18+.15],[.25,1,.45,1.1],[0,0,0,.9]],
+  [[NAC.x+.4,NAC.y,-NAC.z-1.25],[1,.12,.06,1.3],[0,0,0,.8]],
+  [[NAC.x+.4,NAC.y,NAC.z+1.25],[.25,1,.45,1.1],[0,0,0,.8]],
+  // The underside lamp: a faint warm lantern on the envelope's belly, just ahead of the car.
+  [[g.x+g.len+2.5,-radius(g.x+g.len+2.5)-.9,0],[1,.62,.3,.45],[0,0,0,1.]],
   [[-HULL.tail-2.4,0,0],[1,.92,.8,.9],[0,0,0,.8]],
   [[-4,HULL.radius+.35,0],[1,.08,.04,1.6],[2.6,0,9,1.6]],
   [[g.x-4,g.y-g.r*1.0-.2,0],[1,.08,.04,1.4],[2.6,.5,9,1.4]],
@@ -470,7 +604,9 @@ export function blimp(scene,u,world){
  const px2=new T.Vector2(),mat=new T.Matrix4(),v=new T.Vector3(),d=new T.Vector3(),up=new T.Vector3(0,1,0),qq=new T.Quaternion()
  const reach=LAMPS.map(()=>({t:1,n:new T.Vector3(0,1,0),hit:false}))
  root.userData.reach=reach
- let posed=NaN,cued=null,music=false,offset=0
+ let posed=NaN,cued=null,music=false,offset=0,raw=0
+ // The first message this session is today's opener (dailyIndex), the rest follow in order.
+ const lead=leadFor(dailyIndex())
  const solid=world&&world.cast
  const now=()=>u.clock?.value??0
  function setPose(t){
@@ -482,10 +618,10 @@ export function blimp(scene,u,world){
  function signBeat(){
   const mb=typeof u.beat==='function'?u.beat():undefined,fb=fallbackBeat(now())
   if(Number.isFinite(mb)){
-   if(!music){offset=Math.round(uni.beat.value-mb);music=true}
+   if(!music){offset=Math.round(raw-mb);music=true}
    return mb+offset
   }
-  if(music){offset=uni.beat.value-fb;music=false}
+  if(music){offset=raw-fb;music=false}
   return fb+(music?0:offset)
  }
  // Pose, sign and beams update before the renderer projects the scene, so this frame's cues upload.
@@ -494,7 +630,7 @@ export function blimp(scene,u,world){
   prev.call(this,renderer,sc,camera,target)
   const t=now()
   setPose(t)
-  const beat=signBeat()
+  raw=signBeat();const beat=raw+lead
   uni.beat.value=beat;uni.time.value=t
   uni.px.value=renderer.getDrawingBufferSize(px2).y/2
   uni.camLocal.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(mat.copy(ship.matrixWorld).invert())
@@ -543,7 +679,8 @@ export function blimp(scene,u,world){
 
  // Solid hull: ellipsoids in the ship frame, inflated by the caster's radius.
  if(solid){
-  const parts=[[[-3,0,0],[56,15.2,15.2]],[[GONDOLA.x,GONDOLA.y,0],[GONDOLA.len+.5,3,3.4]],
+  const parts=[[[-2,0,0],[56.5,HULL.radius+1.2,HULL.radius+1.2]],[[GONDOLA.x,GONDOLA.y,0],[GONDOLA.len+.5,3.4,3.8]],
+   [[NAC.x,NAC.y,NAC.z],[4.6,2.5,2.5]],[[NAC.x,NAC.y,-NAC.z],[4.6,2.5,2.5]],
    [[-48,0,0],[9.5,radius(-53)+12.5,1.4]],[[-48,0,0],[9.5,1.4,radius(-53)+11]]]
   const inv=new T.Matrix4(),o=new T.Vector3(),e=new T.Vector3(),n=new T.Vector3()
   world.still=solid

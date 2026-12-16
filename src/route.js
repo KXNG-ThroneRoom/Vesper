@@ -1,3 +1,4 @@
+import {thread} from './links.js' // r3-reach hook (lead-applied)
 // Collision-aware 3D routes for the atlas (Routes team, 2026-12-15).
 // planRoute(world,start,goal) -> [[x,y,z],...] waypoints after start, ending at the reachable
 // endpoint, or null. Lazy Theta* on a lattice anchored at the start: every accepted leg is a
@@ -154,7 +155,7 @@ function pull(c,pts){
   return out
 }
 
-export function planRoute(world,start,goal){
+function planDirect(world,start,goal){
   if(!world||!Array.isArray(start)||!Array.isArray(goal))return null
   const s=start.slice(0,3).map(Number),g=goal.slice(0,3).map(Number)
   if(!s.every(Number.isFinite)||!g.every(Number.isFinite))return null
@@ -180,3 +181,12 @@ export function planRoute(world,start,goal){
 
 // Exposed for tests: how much work the last kind of call does is measured by the caller.
 export const routeLimits={radius:R,step:STEP,maxExpand:MAX_EXPAND,maxCast:MAX_CAST,near:NEAR,far:FAR,bounds:LIM}
+
+// r3-reach hook (lead-applied): long winding routes that run out of search budget go via a landing.
+export function planRoute(world,start,goal){
+  const r=planDirect(world,start,goal)
+  if(r||!world||!Array.isArray(start)||!Array.isArray(goal))return r
+  const s=start.slice(0,3).map(Number),g=goal.slice(0,3).map(Number)
+  if(!s.every(Number.isFinite)||!g.every(Number.isFinite)||!open(makeCaster(world),s))return null
+  return thread((a,b)=>planDirect(world,a,b),s,g,cost)
+}

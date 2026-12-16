@@ -8,6 +8,8 @@ import * as T from 'three'
 import {architecture} from '../src/architecture.js'
 import {planRoute,routeLimits} from '../src/route.js'
 import {district} from '../src/district.js'
+import {stops} from '../src/stops.js'
+import {landings} from '../src/links.js'
 
 const scene=new T.Scene()
 const {world}=architecture(scene,{})
@@ -82,5 +84,32 @@ places.forEach(([n,p])=>{for(const F of [P,E]){const [a,b]=F(p);svg+=`<circle cx
 writeFileSync('after/routes.svg',svg+'</svg>')
 
 console.log(JSON.stringify(summary))
+
+// r3-reach: every landing of a built connector is open air (planner radius, six directions),
+// and every named stop is reachable from the Terrace, the east (Crescent air, the Orangery,
+// the Solace Ballroom), the south-east (Belfry Loop) and the depths (Pump Court, Glasshouse Row).
+const openAt=p=>[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]].every(d=>!hit(p,p.map((v,k)=>v+d[k]),routeLimits.radius))
+for(const l of landings)assert.ok(openAt(l.point),`Landing ${l.id} is not open air`)
+const byId=Object.fromEntries(stops.map(s=>[s.id,s.point]))
+const origins=[['terrace',[0,0,-10]],['crescentAir',[174,45,-262]],['orangery',byId.orangery],['solace',byId['solace-ballroom']],
+ ['belfryLoop',byId['belfry-loop']],['pumpCourt',byId['pump-court']],['glasshouse',byId['glasshouse-row']]]
+const unreachable=[]
+let reachWorst=0
+for(const [on,o] of origins){
+ assert.ok(openAt(o),`Origin ${on} is not open air`)
+ for(const st of stops){
+  if(Math.hypot(...st.point.map((v,k)=>v-o[k]))<1)continue
+  const t0=performance.now(),route=planRoute(world,o,st.point)
+  reachWorst=Math.max(reachWorst,performance.now()-t0)
+  if(!route){unreachable.push(`${on}->${st.id}`);continue}
+  const pts=[o,...route]
+  for(let i=1;i<pts.length;i++)assert.ok(!hit(pts[i-1],pts[i],routeLimits.radius-.1),`Blocked leg ${i} ${on}->${st.id}`)
+  assert.ok(Math.hypot(...route.at(-1).map((v,k)=>v-st.point[k]))<=routeLimits.far+.01,`Endpoint far from ${st.id}`)
+ }
+}
+console.log(JSON.stringify({reachability:origins.length*stops.length,unreachable,worstMs:Math.round(reachWorst)}))
+// r3-reach: no tolerated failures. Every atlas sample is reachable from every start.
+assert.deepEqual(fails,[],`Unreachable routes: ${fails.join(', ')}`)
+assert.deepEqual(unreachable,[],`Stops unreachable: ${unreachable.join(', ')}`)
 assert.ok(median<50,`Median route ${median.toFixed(1)} ms over 50 ms`)
 console.log('Atlas routes are clear, bounded and deterministic.')

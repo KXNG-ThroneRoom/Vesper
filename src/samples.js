@@ -19,6 +19,8 @@ export function synthesize(sr, rail) {
   }
 
   // Write a seamless loop into `out` from a generator that yields len + xf samples.
+  // Equal-power crossfade (round 3): head and tail are uncorrelated noise, so a linear
+  // fade dipped 3 dB at every loop point; the square-root pair holds the level flat.
   function loopFill(out, gen) {
     const len = out.length;
     const xf = Math.min(4096, len >> 2);
@@ -27,7 +29,7 @@ export function synthesize(sr, rail) {
     for (let i = 0; i < len; i++) out[i] = raw[i];
     for (let i = 0; i < xf; i++) {
       const w = i / xf;
-      out[i] = raw[i] * w + raw[len + i] * (1 - w);
+      out[i] = raw[i] * Math.sqrt(w) + raw[len + i] * Math.sqrt(1 - w);
     }
   }
 
@@ -37,7 +39,7 @@ export function synthesize(sr, rail) {
     const pDrop = 85 / sr;
     for (let i = 0; i < n; i++) {
       let x = (rnd() * 2 - 1) * 0.22;
-      if (rnd() < pDrop) x += (rnd() * 2 - 1) * 5 * rnd() * rnd();
+      if (rnd() < pDrop) x += (rnd() * 2 - 1) * Math.min(3.5, 5 * rnd() * rnd()); // the loudest few drops were single-sample ticks near full scale
       lo += aLo * (x - lo);
       hi += aHi * (x - lo - hi);
       body += aBody * (x - body);
@@ -138,6 +140,10 @@ export function synthesize(sr, rail) {
     let m = 1e-9;
     for (let c = 0; c < buf.numberOfChannels; c++) {
       const d = buf.getChannelData(c);
+      let dc = 0; // remove any standing offset first (round 3)
+      for (let i = 0; i < d.length; i++) dc += d[i];
+      dc /= d.length;
+      for (let i = 0; i < d.length; i++) d[i] -= dc;
       for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > m) m = a; }
     }
     const k = peak / m;

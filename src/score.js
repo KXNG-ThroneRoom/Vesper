@@ -72,7 +72,9 @@ function connectScore(ctx, samples) {
     }
     guard.curve = c;
   }
-  master.connect(guardIn); guardIn.connect(guard); guard.connect(ctx.destination);
+  // Altitude make-up (round 3): the floor and the sky stay thin in arrangement but not in level.
+  const trim = ctx.createGain();
+  master.connect(trim); trim.connect(guardIn); guardIn.connect(guard); guard.connect(ctx.destination);
 
   // Music passes through a worn-record chain: wow/flutter, soft saturation, band-limit.
   const musicBus = ctx.createGain();
@@ -305,11 +307,23 @@ function connectScore(ctx, samples) {
   const roofChatS = spatial(roofChatSrc, 10, 1, 2800);
   const gramS = spatial(radio, 6, 1, 3400);
 
-  // Loggia of Hours: the brass clock ticks, and chimes the tune's first three notes.
+  // Loggia of Hours: the brass clock ticks (it strikes the real hour; see the clock below).
   const tickSrc = loopSrc(tickBuf);
   const tickS = spatial(tickSrc, 5, 1, 9000);
-  const clockIn = ctx.createGain();
-  const chimeS = spatial(clockIn, 10, 1, 7000);
+
+  // The Loggia of Hours clock (the ivory face on the Wick's first setback, spine.js) strikes
+  // the player's real local time. Close and soft at the Loggia; a faint, dark, reverberant
+  // trace of it carries across the mid city and the Terrace, and dies out above and below.
+  const LOGGIA_CLOCK = [WICK.x + 4.05, WICK.loggia + 12, WICK.z + 3];
+  const strikeIn = ctx.createGain();
+  const strikeSoft = biquad('lowpass', 2400, 0.5);
+  strikeIn.connect(strikeSoft);
+  const strikeS = spatial(strikeSoft, 26, 2.2, 4200);
+  const strikeFarLp = biquad('lowpass', 850, 0.5);
+  const strikeFar = ctx.createGain(); strikeFar.gain.value = 0;
+  const strikeFarDry = ctx.createGain(); strikeFarDry.gain.value = 0.3;
+  strikeSoft.connect(strikeFarLp); strikeFarLp.connect(strikeFar);
+  strikeFar.connect(strikeFarDry); strikeFarDry.connect(envBus); strikeFar.connect(cityIn);
 
   // Moon Belvedere: wind singing across the column ring, Bb and Eb.
   const singSrc = loopSrc(airBuf); singSrc.playbackRate.value = 1.13;
@@ -349,30 +363,39 @@ function connectScore(ctx, samples) {
   bellBus.connect(bellLp); bellLp.connect(bellGain); bellGain.connect(envBus);
   bellGain.connect(bellWet); bellWet.connect(cityIn);
 
-  // Sirens somewhere far off across the city: mostly canyon reverb, a little dry.
-  // Clearer up high, smothered in the depths. Original wail, a few every few minutes.
-  const sirenWave = ctx.createPeriodicWave(new Float32Array(7), Float32Array.from([0, 1, 0.42, 0.3, 0.14, 0.09, 0.04]));
+  // Sirens somewhere far off across the city (round 3): a low, slow, two-note wail heard
+  // through distance. Soft wave, two low-pass stages and a dip at 2.8 kHz so nothing pierces;
+  // mostly canyon reverb. Each one drifts past with a slow Doppler fall, its own air filter
+  // opening as it nears and closing as it goes. A few every few minutes.
+  const sirenWave = ctx.createPeriodicWave(new Float32Array(5), Float32Array.from([0, 1, 0.3, 0.11, 0.03]));
   const sirenBus = ctx.createGain();
-  const sirenLp = biquad('lowpass', 1600, 0.5);
+  const sirenLp = biquad('lowpass', 900, 0.5), sirenLp2 = biquad('lowpass', 1500, 0.6);
+  const sirenDip = biquad('peaking', 2800, 0.7); sirenDip.gain.value = -14;
   const sirenGain = ctx.createGain(); sirenGain.gain.value = 0;
-  const sirenDry = ctx.createGain(); sirenDry.gain.value = 0.35;
-  sirenBus.connect(sirenLp); sirenLp.connect(sirenGain); sirenGain.connect(sirenDry); sirenDry.connect(envBus);
+  const sirenDry = ctx.createGain(); sirenDry.gain.value = 0.22;
+  sirenBus.connect(sirenLp); sirenLp.connect(sirenLp2); sirenLp2.connect(sirenDip); sirenDip.connect(sirenGain);
+  sirenGain.connect(sirenDry); sirenDry.connect(envBus);
   sirenGain.connect(cityIn);
+  const dopplerCurve = (cents) => Float32Array.from({length: 33}, (_, i) => -cents * Math.tanh((i / 32 - 0.45) * 3.6));
   function siren(t, dest, len, pan) {
     const o = ctx.createOscillator(), sweep = ctx.createOscillator(), depth = ctx.createGain();
-    const amp = ctx.createGain(), pn = ctx.createStereoPanner();
-    const lo = 540 + rnd() * 90, hi = lo * (1.55 + rnd() * 0.12);
+    const amp = ctx.createGain(), air = ctx.createBiquadFilter(), pn = ctx.createStereoPanner();
+    const lo = 370 + rnd() * 60, hi = lo * (1.3 + rnd() * 0.12); // about a fourth: a sigh, not an alarm
     o.setPeriodicWave(sirenWave);
     o.frequency.value = (lo + hi) / 2;
-    sweep.frequency.value = 1 / (3.4 + rnd() * 1.4); depth.gain.value = (hi - lo) / 2;
+    sweep.frequency.value = 1 / (5.2 + rnd() * 2.2); depth.gain.value = (hi - lo) / 2;
     sweep.connect(depth); depth.connect(o.frequency);
-    o.detune.setValueAtTime(12, t); o.detune.linearRampToValueAtTime(-22, t + len); // passing by, far off
+    o.detune.setValueCurveAtTime(dopplerCurve(38 + rnd() * 22), t, len); // passing by, far off, slowly
+    air.type = 'lowpass'; air.Q.value = 0.4;
+    air.frequency.setValueAtTime(520, t);
+    air.frequency.linearRampToValueAtTime(1250, t + len * 0.45);
+    air.frequency.linearRampToValueAtTime(430, t + len);
     amp.gain.setValueAtTime(0, t);
-    amp.gain.linearRampToValueAtTime(0.7, t + len * 0.4);
-    amp.gain.linearRampToValueAtTime(0.55, t + len * 0.65);
+    amp.gain.linearRampToValueAtTime(0.7, t + len * 0.42);
+    amp.gain.linearRampToValueAtTime(0.5, t + len * 0.66);
     amp.gain.linearRampToValueAtTime(0, t + len);
     pn.pan.setValueAtTime(pan, t); pn.pan.linearRampToValueAtTime(clamp(pan + (rnd() - 0.5) * 0.6, -0.9, 0.9), t + len);
-    o.connect(amp); amp.connect(pn); pn.connect(dest);
+    o.connect(air); air.connect(amp); amp.connect(pn); pn.connect(dest);
     o.start(t); sweep.start(t); o.stop(t + len + 0.05); sweep.stop(t + len + 0.05);
     o.onended = () => pn.disconnect();
   }
@@ -384,17 +407,21 @@ function connectScore(ctx, samples) {
   function setBlimp(fn) {
     blimpFn = typeof fn === 'function' ? fn : null;
     if (!blimpFn || blimpS) return;
+    // Round 3: felt, not heard. Two engines a slow beat apart on a low G, a breath of the fifth,
+    // near-sine, everything above ~130 Hz filtered away; the propellers are a slow pressure pulse.
     const hum = ctx.createGain();
-    for (const [f, a] of [[mtof(31) * 0.998, 0.5], [mtof(31) * 1.004, 0.5], [mtof(43), 0.18]]) {
+    const soft = ctx.createPeriodicWave(new Float32Array(4), Float32Array.from([0, 1, 0.22, 0.05]));
+    for (const [f, a] of [[mtof(31) * 0.9975, 0.5], [mtof(31) * 1.0035, 0.5], [mtof(38), 0.16]]) {
       const o = ctx.createOscillator(), g = ctx.createGain();
-      o.setPeriodicWave(wBass); o.frequency.value = f; g.gain.value = a;
+      o.setPeriodicWave(soft); o.frequency.value = f; g.gain.value = a;
       o.connect(g); g.connect(hum); o.start();
     }
-    const throb = breathe(hum, 5.6, 0.4);
-    const lp = biquad('lowpass', 340, 0.6); throb.connect(lp);
-    blimpS = spatial(lp, 45, 1, 800);
+    const throb = breathe(hum, 2.3, 0.2);
+    const lp = biquad('lowpass', 105, 0.6), lp2 = biquad('lowpass', 170, 0.5);
+    throb.connect(lp); lp.connect(lp2);
+    blimpS = spatial(lp2, 45, 1, 260);
     blimpSirenIn = ctx.createGain();
-    blimpSirenS = spatial(blimpSirenIn, 50, 1, 2600);
+    blimpSirenS = spatial(blimpSirenIn, 50, 1, 1500);
   }
 
   // Wide, slow echoes of the tune: two delay lines thrown far left and right.
@@ -423,9 +450,13 @@ function connectScore(ctx, samples) {
     envTone: knob(envTone.frequency, 30), envWarm: knob(envWarm.gain, 0.05),
     floorRadio: knob(floorRadio.gain, 0.001), drip: knob(dripAmb.gain, 0.001), floorChat: knob(floorChat.gain, 0.001),
     gale: knob(galeGain.gain, 0.001), siren: knob(sirenGain.gain, 0.001), sirenLp: knob(sirenLp.frequency, 10), note: knob(noteGain.gain, 0.0004), bell: knob(bellGain.gain, 0.003),
+    trim: knob(trim.gain, 0.003), strikeFar: knob(strikeFar.gain, 0.0005),
   };
 
   // ------------------------------------------------------------------ listen
+  // Round 3 balance, set from offline loudness measurements (audio.mjs --r3; TECH-NOTES).
+  const TRIM_FLOOR = 0.3, TRIM_UNDER = 0.1, TRIM_SKY = 0.42;
+  const SIREN_LEVEL = 0.2, BLIMP_LEVEL = 0.19, STRIKE_NEAR = 0.75, STRIKE_FAR = 0.3;
   const L = { x: 0, y: 0, z: 0, rx: 1, rz: 0 };
   const WX = WICK.x, WZ = WICK.z;
   // Nearest point on the bridge deck (plan view), so its lamps follow you along it.
@@ -549,13 +580,18 @@ function connectScore(ctx, samples) {
     steer(K.note, 0.02 * smooth(300, 650, L.y), 3);
     steer(K.bell, 0.55 * sky, 2.5);
     const far = smooth(-260, 420, L.y);
-    steer(K.siren, 0.028 + 0.05 * far, 2.5);
-    steer(K.sirenLp, 650 + 2200 * far, 2.5);
+    steer(K.siren, SIREN_LEVEL * (1 - 0.28 * far), 2.5);
+    steer(K.sirenLp, 520 + 620 * far, 2.5);
+    steer(K.trim, 1 + TRIM_FLOOR * floor + TRIM_UNDER * under * (1 - floor) + TRIM_SKY * sky, 2.4);
+    const reach = smooth(-170, -60, L.y) * (1 - smooth(220, 360, L.y));
+    place(strikeS, LOGGIA_CLOCK[0], LOGGIA_CLOCK[1], LOGGIA_CLOCK[2], STRIKE_NEAR * reach, 6);
+    steer(K.strikeFar, STRIKE_FAR * smooth(-100, -20, L.y) * (1 - smooth(170, 300, L.y)), 2.5);
+    chimeClock();
     if (blimpFn && blimpS) {
       let q; try { q = blimpFn(); } catch { q = null; }
       const bx = num(q?.[0] ?? q?.x, NaN), by = num(q?.[1] ?? q?.y, NaN), bz = num(q?.[2] ?? q?.z, NaN);
       if (bx === bx && by === by && bz === bz) {
-        place(blimpS, bx, by, bz, 0.035, 15);
+        place(blimpS, bx, by, bz, BLIMP_LEVEL, 15);
         place(blimpSirenS, bx, by - 30, bz, 0.05, 20);
       } else { steer(blimpS.g, 0, 0.5); steer(blimpS.wet, 0, 0.5); steer(blimpSirenS.g, 0, 0.5); steer(blimpSirenS.wet, 0, 0.5); }
     }
@@ -573,7 +609,6 @@ function connectScore(ctx, samples) {
     place(roofChatS, WX + 21, WICK.tallow + 1.6, WZ + 2, 0.13, 6);
     place(gramS, WX + 17.5, WICK.tallow + 1.2, WZ + 6, 0.05, 0);
     place(tickS, WX + 4.05, WICK.loggia + 12, WZ, 0.45, 0);
-    place(chimeS, WX + 4.05, WICK.loggia + 12, WZ, 0.7, 0);
     place(singS, WX, WICK.belvedere + 3.5, WZ, 0.25, 8);
 
     // Height: the chasm opens below, wind and exposed rain above, air with speed.
@@ -785,6 +820,34 @@ function connectScore(ctx, samples) {
     { c: [[0, 'CmM7'], [2.5, 'G7alt']], m: [[1, 71, 2.5, 0.4]], rit: 0.1, hush: 1 },
   ];
 
+  // ------------------------------------------------------- the Loggia clock
+  // Quarter phrases in our own tune: four bells on the melody's opening rise (G, Bb, D) and the
+  // tonic C, in five orders of our own. One phrase at quarter past, two at the half, three at
+  // quarter to, four before the hour, timed so the first hour stroke (a low C) lands on the
+  // hour; then the count, twelve-hour. Read from the player's own clock (local time).
+  const Q_PHRASES = [[67, 70, 74, 72], [74, 70, 72, 67], [72, 74, 70, 67], [67, 72, 70, 74], [74, 72, 70, 67]];
+  const Q_ORDER = { 1: [0], 2: [1, 2], 3: [3, 4, 0], 0: [1, 2, 3, 4] };
+  const Q_STEP = 1.15, Q_PHRASE = 6.2, HOUR_LEAD = 4 * Q_PHRASE + 1.2, HOUR_STEP = 3.3;
+  let wallClock = () => new Date(), struck = 0, clockCheck = 0;
+  function ring(t, quarter, hour) {
+    Q_ORDER[quarter].forEach((p, i) => Q_PHRASES[p].forEach((m, k) =>
+      bell(t + i * Q_PHRASE + k * Q_STEP, m, k === 3 ? 0.2 : 0.17, strikeIn, 0, k === 3 ? 1.5 : 1)));
+    if (quarter === 0) for (let k = 0, n = hour % 12 || 12; k < n; k++) bell(t + HOUR_LEAD + k * HOUR_STEP, 48, 0.26, strikeIn, 0, 2.4);
+  }
+  function chimeClock() {
+    if (tNow < clockCheck) return;
+    clockCheck = tNow + 0.4;
+    let d; try { d = wallClock(); } catch { return; }
+    const ms = d.getTime();
+    if (!(ms === ms)) return;
+    const next = new Date(ms - ((d.getMinutes() % 15) * 60 + d.getSeconds()) * 1000 - d.getMilliseconds() + 900000);
+    const quarter = Math.round(next.getMinutes() / 15) % 4;
+    const start = next.getTime() - (quarter === 0 ? HOUR_LEAD * 1000 : 0), wait = (start - ms) / 1000;
+    if (start === struck || wait > 1.2 || wait < -2) return;
+    struck = start;
+    ring(tNow + Math.max(0.05, wait), quarter, next.getHours());
+  }
+
   // -------------------------------------------------------------- scheduler
   let bar = 0, pass = 0, total = 0, nextT = 0;
   const ledger = []; // recent bars as scheduled: start, beat length, ritardando, bar number
@@ -822,13 +885,10 @@ function connectScore(ctx, samples) {
       horn(T(1),root+(bar===20?6:7),bd*2.45,intensity);
       if (B.lift) horn(T(1.06),root,bd*2.22,.049);
     }
-    // The Loggia clock chimes the tune's opening three notes just before the piano
-    // plays them; distant bells answer on the tonic and dominant, rung only on chords
-    // where a minor tierce agrees. Both are always scheduled; position decides who hears.
+    // Distant bells answer on the tonic and dominant, rung only on chords where a minor
+    // tierce agrees. Always scheduled; position decides who hears. (The Loggia clock's old
+    // three-note chime is gone: it now strikes the real hour, see "the Loggia clock".)
     const chord = B.c[0][1];
-    if (bar === 0 || bar === 8 || bar === 24) {
-      [[0, 79], [0.5, 82], [1, 86]].forEach(([b, m], k) => bell(T(b), m, 0.12 - k * 0.015, clockIn, 0, 0.32));
-    }
     if (sirenAt < 0) sirenAt = t0 + 14 + rnd() * 20;
     if (t0 >= sirenAt) {
       const len = 9 + rnd() * 6, pan = (rnd() * 2 - 1) * 0.8;

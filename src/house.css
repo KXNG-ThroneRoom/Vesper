@@ -19,3 +19,18 @@
 
  }
 }
+/* Phones and Safari (platform QA, 2026-12-15). These come before the page rules, so they
+   only add what the page lacks or win by specificity (body …) where noted. */
+html,body{overscroll-behavior:none}
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+/* No double-tap zoom or 300 ms click wait on the bar, atlas and lift buttons. */
+button,select,label{touch-action:manipulation}
+/* Fallback for Safari < 16.2, which drops the page's color-mix() bar background. */
+nav{background:rgba(255,255,255,.8)}
+@media (prefers-color-scheme: dark){nav{background:rgba(15,15,15,.8)}}
+/* Safari < 18 only knows the prefixed backdrop blur. */
+#atlas{-webkit-backdrop-filter:blur(2px)}
+/* Notch side in landscape: keep the atlas card and help line clear of the sensor housing. */
+body #atlas{padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+body #help{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 62px);padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+@media (max-width:365px){body #help{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 87px)}}

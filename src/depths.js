@@ -524,7 +524,16 @@ export function lamplighter({box,glow}){
   box(.2,3.25,0,.16,.2,.16,0xffe2b0);box(-.26,.85,.05,.2,.3,.2,0xffd492)
   glow(.2,3.25,0,1.3,0xffd9a0,.7);glow(-.26,.85,.2,2.4,0xffb070,.8)
 }
+// Facing: [x,y,z,yaw]. He turns to the way he walks (front is +z), keeps his last heading while resting,
+// and bobs a little in step. ROUND 3 (lead): added so he no longer slides sideways up the stair.
+let lampYaw=0
 export function lamplighterAt(clock){
+  const p=lamplighterSpot(clock),q=lamplighterSpot(clock+.25),dx=q[0]-p[0],dz=q[2]-p[2],d=Math.hypot(dx,dz)
+  if(d>.02)lampYaw=Math.atan2(dx,dz)
+  const walk=Math.min(1,d/.12)
+  return [p[0],p[1]+walk*.04*Math.abs(Math.sin(clock*5.4)),p[2],lampYaw]
+}
+function lamplighterSpot(clock){
   const G=-325,N=28,rise=(-118.5-G)/N,xe=-95.6,xw=-105.9,span=N+3.2,T=520
   const f=clock/T%1,tri=f<.5?f*2:2-f*2,u=Math.min(Math.max(tri*(span+1.2)-.6,0),span) // rests a while at each end
   if(u<N){const k=Math.min(N-1,Math.floor(u)),g=u-k,a=k%2?xw:xe,b=k%2?xe:xw

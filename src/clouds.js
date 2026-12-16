@@ -64,19 +64,28 @@ export function cloudStudy(){
  return tex
 }
 
-// The cloud sea (atmos, 2026-12-15). One deck of cloud fixed in the world between
-// y≈428 and 486. The rich live above it. It is not a mesh: every painted surface and
-// the sky dome ask the same question — how much of the deck lies between the eye and
-// here, and what colour is it — so tower crowns pierce it with a soft collar, the city
-// below is hidden from altitude, and the sky and the stone always meet in one value.
-// Requires the `noise` chunk (gsn, gfbm, clock) and a `moon` uniform.
+// The cloud sea (atmos, 2026-12-15; sculpted and lit by r3-clouds, 2026-12-15). One deck of
+// cloud fixed in the world between y≈428 and 486. The rich live above it. It is not a mesh:
+// every painted surface and the sky dome ask the same question — how much of the deck lies
+// between the eye and here, and what colour is it — so tower crowns pierce it with a soft
+// collar, the city below is only sensed from altitude, and sky and stone meet in one value.
+// Three readings of the same volume, chosen by where the eye is:
+//  above  — billowed tops lit by the moon, rimmed by the ember horizon, the city's warmth
+//           bleeding up through thin patches and glowing in the rifts;
+//  inside — a short marched walk through world-fixed wisps (10 steps), so banks pass the
+//           glider and towers fade in and out;
+//  below  — the underside as a low ceiling, lumpy and lit warm from the streets.
+// Requires the `noise` chunk (gsn, gfbm, n, clock).
 export const seaGLSL=`
  const float SEA_LO=428.,SEA_HI=486.;
  const vec3 SEA_HAZE=vec3(.42,.085,.05);   // the ember horizon seen from above the deck
- const vec3 SEA_ROSE=vec3(.43,.27,.31);    // moonlit shoulders
- const vec3 SEA_DUSK=vec3(.03,.027,.058);   // folds in the deck
- const vec3 SEA_EDGE=vec3(.6,.14,.065);   // where deck and sky meet
- const vec3 SEA_GLOW=vec3(.95,.34,.1);     // city light at the lips of the rifts
+ const vec3 SEA_ROSE=vec3(.68,.52,.54);      // moonlit crowns of the billows
+ const vec3 SEA_MAUVE=vec3(.22,.12,.18);    // the body of the tops, lit by the red night
+ const vec3 SEA_DUSK=vec3(.05,.035,.08);    // folds in the deck
+ const vec3 SEA_EDGE=vec3(.6,.14,.065);    // where deck and sky meet
+ const vec3 SEA_RIM=vec3(1.,.36,.14);      // the horizon glow caught on a billow's edge
+ const vec3 SEA_GLOW=vec3(1.,.48,.16);     // city light rising through the deck
+ const vec3 SEA_MOON=vec3(-.75,1.,.42)*.7546; // normalize(moon)
  vec2 seaP(vec2 xz){return xz*.0021+clock*vec2(.0019,.0007);}
  // Coverage: 1 a solid bank, 0 an open rift. Rifts gather over the district and the
  // deck closes beyond the flight bounds, hiding the edge of the world.
@@ -89,75 +98,150 @@ export const seaGLSL=`
   float far=smoothstep(.7,1.3,length(o));
   return clamp(.76+2.7*(e-.47)+.6*far,0.,1.);
  }
- // Height of the cloud tops in metres: puffs of 150, 55 and 20 m riding on the swell.
+ // Height of the cloud tops in metres: rounded heaps of ~150, 55 and 20 m riding on the swell.
+ // 1-(2n-1)^2 makes domes with creases between them rather than ridges.
  float seaPuff(vec2 g,float c,float detail){
   vec2 g1=mat2(.8,.6,-.6,.8)*g*.0067,g2=mat2(.34,-.94,.94,.34)*g*.019,g3=mat2(-.5,.87,-.87,-.5)*g*.052;
-  float b1=abs(2.*gsn(g1+3.)-1.),b2=abs(2.*gsn(g2+9.)-1.),b3=abs(2.*gsn(g3+21.)-1.);
-  return 40.*c+(22.*b1+9.*b2*detail+3.5*b3*detail)*smoothstep(.3,.7,c);
+  float b1=2.*gsn(g1+3.)-1.,b2=2.*gsn(g2+9.)-1.,b3=2.*gsn(g3+21.)-1.;
+  b1=1.-b1*b1;b2=1.-b2*b2;b3=1.-b3*b3;
+  return 40.*c+(38.*b1+10.*b2*detail+3.*b3*detail)*smoothstep(.3,.7,c);
+ }
+ // Warm pools of city light under the deck: brighter over the district's lit quarters.
+ float seaPool(vec2 xz){
+  return (.45+.9*gsn(xz*.0045+vec2(7.,3.)))*(1.-.5*smoothstep(500.,1100.,length(xz-vec2(0.,-300.))));
  }
  // From the abyss floor, the haze in a direction of elevation y: teal toward the walls,
  // a dull ember straight up where the sky glows through. Shared by stone and sky so
  // that, seen from the bottom, the two meet in one value.
  vec3 pitHaze(float y){return mix(vec3(.29,.43,.48),vec3(.29,.13,.115),smoothstep(.35,.97,y));}
+
+ // Inside the deck: march ten geometric steps (3 m to ~170 m) through a world-fixed field of
+ // wisps, then let the rest of the ray take a uniform bank. Returns colour and coverage.
+ vec4 seaInside(vec3 ro,vec3 rd,float tEnd,float c){
+  float ry=abs(rd.y)<1e-4?1e-4:rd.y;
+  float tx=rd.y>0.?(SEA_HI-ro.y)/ry:(SEA_LO-ro.y)/ry;
+  float tMax=min(tEnd,tx);
+  float pool=seaPool(ro.xz);
+  vec3 acc=vec3(0.);float T=1.;
+  float t=0.,next=3.;
+  for(int i=0;i<10;i++){
+   float e=min(next,tMax);
+   if(e<=t)break;
+   float dt=e-t;vec3 p=ro+rd*(t+.5*dt);
+   float h=clamp((p.y-SEA_LO)/(SEA_HI-SEA_LO),0.,1.);
+   vec2 q=p.xz*.021+vec2(.031,-.017)*p.y+clock*vec2(.05,.018);
+   float w=.6*gsn(q)+.4*gsn(q*2.9+vec2(.06*p.y,13.));
+   float prof=smoothstep(0.,.22,h)*(1.-smoothstep(.72,1.,h));
+   float d=smoothstep(.42,.6,w)*prof*(.45+.55*c);
+   float sigma=.0015+.04*d;
+   // Lit warm from the streets below, rose-violet toward the top; thick cores sit darker.
+   vec3 col=mix(vec3(.5,.17,.08)*pool,vec3(.34,.17,.24),smoothstep(.15,.95,h));
+   // Wisps scatter the light: their thin edges glow, their cores hold a shadow, and the
+   // further banks sink into a darker, warmer murk, so the deck has layers rather than a fog.
+   float edge=d*(1.-smoothstep(.56,.75,w));
+   col*=.5+.9*edge+.25*d;
+   col=mix(col,vec3(.2,.06,.06)*pool,smoothstep(25.,260.,t)*.6);
+   float a=1.-exp(-sigma*dt);
+   acc+=T*a*col;T*=1.-a;
+   t=e;next*=1.68;
+  }
+  if(t<tMax){
+   float a=1.-exp(-.006*(tMax-t)*(.5+.5*c));
+   float h=clamp((ro.y+rd.y*tMax-SEA_LO)/(SEA_HI-SEA_LO),0.,1.);
+   acc+=T*a*mix(vec3(.24,.075,.06)*pool,vec3(.22,.1,.15),h);T*=1.-a;
+  }
+  return vec4(acc/max(1.-T,1e-4),1.-T);
+ }
+
  // rgb: the deck's colour along the ray; a: how much of what lies behind it is hidden.
  vec4 cloudSea(vec3 ro,vec3 rd,float tEnd){
   float ry=abs(rd.y)<1e-4?1e-4:rd.y;
   float ta=(SEA_LO-ro.y)/ry,tb=(SEA_HI-ro.y)/ry;
   float t0=max(0.,min(ta,tb)),t1=min(tEnd,max(ta,tb));
   if(t1<=t0)return vec4(0.);
-  // Find the surface the eye meets: sample where the ray enters, then let the deck's
-  // top sink into its rifts and look again (one step of relief).
   vec3 m=ro+rd*t0;
   float c=seaCover(m.xz);
   float top=SEA_HI-50.*(1.-c),bot=SEA_LO+22.*(1.-c);
   float above=step(top,ro.y),below=step(ro.y,bot);
-  if(above+below>0.){m=ro+rd*max(0.,((above>0.?top:bot)-ro.y)/ry);c=seaCover(m.xz);top=SEA_HI-50.*(1.-c);bot=SEA_LO+22.*(1.-c);}
+  // Anywhere within the slab the eye is in the volume, thin or thick, so the walk through is continuous.
+  if(ro.y>SEA_LO+2.&&ro.y<SEA_HI-2.)return seaInside(ro,rd,tEnd,c);
+  above=step(SEA_HI-2.,ro.y);below=1.-above;
+  // Find the surface the eye meets: let the deck's top sink into its rifts and look again.
+  m=ro+rd*max(0.,((above>0.?top:bot)-ro.y)/ry);c=seaCover(m.xz);top=SEA_HI-50.*(1.-c);bot=SEA_LO+22.*(1.-c);
   ta=(bot-ro.y)/ry;tb=(top-ro.y)/ry;
   float s0=max(0.,min(ta,tb)),s1=min(min(tEnd,max(ta,tb)),s0+2400.);
   float L=max(0.,s1-s0);
-  float dens=smoothstep(.3,.6,c);
-  // Seen across from above or below the deck is dense; from inside you see a little way.
-  float a=1.-exp(-mix(.05,.13,above+below)*L*dens);
-  // Looking down through a rift the city lies deep in glowing haze, never bare.
-  float endY=ro.y+rd.y*min(tEnd,1e5);
-  a=1.-(1.-a)*(1.-.6*above*(1.-smoothstep(bot-80.,bot,endY)));
-  // Billows: rounded puffs with creases between them (|2n-1| at three sizes), on the
-  // deck's own swell. The moon lights the shoulders that face it; the light is laid in
-  // three values with lost and found edges, and a dry bristle drags across the tops.
-  float detail=exp(-s0*.0009);
+  float dens=smoothstep(.26,.5,c);
+  float detail=exp(-s0*.0008);
   vec2 g=m.xz+clock*vec2(.6,.25);
-  vec3 hx=vec3(seaPuff(g,c,detail),seaPuff(g+vec2(5.,0.),c,detail),seaPuff(g+vec2(0.,5.),c,detail));
-  vec3 Nc=normalize(vec3(hx.x-hx.y,9.,hx.x-hx.z));
-  float diff=dot(Nc,normalize(vec3(-.75,.62,.42)));
-  // Cloud is not stone: light wraps round the puffs and the creases stay luminous.
-  float puff=clamp((hx.x-40.*c)/26.,0.,1.);
-  float soft=mix(.08,.2,gsn(g*.012+70.));
-  float lit=.55*smoothstep(.45-soft,.75+soft,diff)+.45*smoothstep(.25,.75,puff);
-  vec2 sw=vec2(.9*g.x-.43*g.y,.43*g.x+.9*g.y)*.02;
-  float bristle=(.6*n(sw*vec2(3.,30.))+.4*n(sw*vec2(8.,80.)))-.5;
-  float h=clamp((m.y-SEA_LO)/(SEA_HI-SEA_LO),0.,1.);
-  vec3 col=mix(SEA_DUSK,SEA_ROSE,(.2+.8*lit)*smoothstep(.42,.82,c));
-  col+=vec3(.035,.025,.05)*(1.-lit)*smoothstep(.5,.9,c);
-  col*=1.+.3*bristle*detail;
-  // Toward the horizon the tops take the ember glow on their backs.
-  float graze=pow(1.-abs(rd.y),6.);
-  col=mix(col,SEA_HAZE*(.8+.6*lit),graze*.75*smoothstep(.4,.8,c));
-  // The lips of the rifts are lit from below; inside, the city lies in a dark warm haze.
-  float lip=smoothstep(.3,.42,c)*(1.-smoothstep(.42,.54,c));
-  col=mix(col,vec3(.06,.03,.04),(1.-dens)*above);
-  col+=SEA_GLOW*lip*.13*above;
-  // Seen from inside or under, the deck is the painted ceiling: dark crimson, lit from below.
-  // Inside it, banks loom out of the murk at two depths as the glider passes through.
-  vec3 inner=mix(vec3(.1,.02,.03),vec3(.4,.085,.05),(1.-h)*(.4+.6*c));
-  if(above+below<.5){
-   vec3 r1=ro+rd*min(28.,L),r2=ro+rd*min(75.,L);
-   float bank=smoothstep(.4,.7,.6*gsn(r1.xz*.045+r1.y*.03)+.4*gsn(r2.xz*.02+r2.y*.02+40.));
-   inner=mix(vec3(.07,.018,.03),vec3(.34,.1,.08),clamp(.5-.6*rd.y+.0*h,0.,1.)*(.3+.7*bank));
-   inner+=vec3(.1,.05,.06)*smoothstep(.2,.8,rd.y)*(1.-bank);
+  // The normal's footprint widens with distance, so far billows soften instead of shimmering.
+  float ep=7.+s0*.008;
+  float pool=seaPool(m.xz);
+  float thin=1.-smoothstep(.38,.82,c);
+  vec3 col;float a;
+  if(above>.5){
+   a=1.-exp(-.1*L*dens);
+   // Looking down through a rift the city lies in glowing haze, never bare.
+   float endY=ro.y+rd.y*min(tEnd,1e5);
+   float gap=.5*(1.-smoothstep(bot-80.,bot,endY));
+   a=1.-(1.-a)*(1.-gap);
+   // Soft collar: whatever stands in the deck sinks into it over ~30 m, never a cut edge.
+   // It takes the cover a ray straight through the deck would get, so a roof inside it is no patch.
+   float aFull=1.-.5*exp(-.1*min((top-bot)/abs(ry),2400.)*dens);
+   a=max(a,aFull*smoothstep(top-3.,top-32.,endY));
+   vec3 hx=vec3(seaPuff(g,c,detail),seaPuff(g+vec2(ep,0.),c,detail),seaPuff(g+vec2(0.,ep),c,detail));
+   vec3 N=normalize(vec3(hx.x-hx.y,ep*1.7,hx.x-hx.z));
+   float puff=clamp((hx.x-40.*c)/34.,0.,1.);   // 0 in a crease, 1 on a crown
+   vec2 gb=mat2(.8,.6,-.6,.8)*g*.0067;float big=2.*gsn(gb+3.)-1.;big=1.-big*big;
+   // Light wraps round the heaps (cloud is not stone); the creases stay dim but luminous.
+   float moonK=clamp(dot(N,SEA_MOON)*.75+.25,0.,1.);
+   float crown=smoothstep(.1,.95,mix(puff,big,.6));
+   float lit=moonK*moonK*moonK*(.3+.7*crown)+.1*crown;
+   col=mix(SEA_DUSK,SEA_MAUVE,smoothstep(0.,.35,lit));
+   col=mix(col,SEA_ROSE,smoothstep(.35,.95,lit));
+   // Creases between heaps hold a cool shadow; it lifts with distance as the forms merge.
+   col*=mix(.5+.5*crown,1.,.6*(1.-detail));
+   // Rim: the edges of the heaps that turn away from the eye catch the ember horizon.
+   float facing=clamp(dot(N,-rd),0.,1.);
+   float rim=pow(1.-facing,3.)*smoothstep(.05,.45,length(N.xz));
+   col+=SEA_RIM*rim*(.15+.45*crown)*dens*(.4+.6*detail);
+   // Thin cloud glows from within, warm, where the city's light comes up through it.
+   col+=SEA_GLOW*pool*(.05+.3*thin*thin)*(1.-.6*puff)*smoothstep(.15,.4,c);
+   // A soft bristle of drift across the crowns, kept faint so it never smears the forms.
+   vec2 sw=vec2(.9*g.x-.43*g.y,.43*g.x+.9*g.y)*.02;
+   col*=1.+.06*(n(sw*vec2(3.,12.))-.5)*detail*puff;
+   // In the rifts: the city's amber haze, deepest at the centre, a hot lip where light spills.
+   float lip=smoothstep(.22,.36,c)*(1.-smoothstep(.36,.52,c));
+   // The rift's haze is patchy, like lit quarters seen through smoke, not a flat wash.
+   float quarters=gsn(m.xz*.03+vec2(3.,9.));
+   vec3 riftC=mix(vec3(.3,.11,.055),vec3(.13,.045,.04),smoothstep(.0,.3,c))*pool*(.6+.8*quarters);
+   col=mix(col,riftC,1.-dens);
+   col+=SEA_GLOW*lip*.28*pool;
+   // Toward the horizon the tops take the ember glow on their backs.
+   float graze=pow(1.-abs(rd.y),5.);
+   col=mix(col,SEA_HAZE*(.9+.7*lit)+SEA_RIM*.12*rim,graze*.7*dens);
+  }else{
+   // The low ceiling from under it: lumpy undersides (mammatus) lit warm from the streets.
+   a=1.-exp(-.08*L*dens);
+   a=max(a,.5*smoothstep(.15,.45,c));
+   // At grazing angles the ceiling dissolves into the painted horizon, so there is no seam.
+   a*=smoothstep(.0,.09,rd.y);
+   vec2 gu=g*1.4+vec2(17.,5.);
+   vec3 hx=vec3(seaPuff(gu,c,detail),seaPuff(gu+vec2(ep,0.),c,detail),seaPuff(gu+vec2(0.,ep),c,detail));
+   vec3 N=normalize(vec3(hx.x-hx.y,-ep*.9,hx.x-hx.z));
+   float puff=clamp((hx.x-40.*c)/34.,0.,1.);
+   // The streets light the bellies from below and a little from the brighter south-west.
+   float up=clamp(dot(N,vec3(-.34,-.9,.27))*.8+.2,0.,1.);
+   float warm=up*up*(.2+.8*puff)*pool;
+   col=mix(vec3(.07,.02,.034),vec3(.5,.16,.065),clamp(warm,0.,1.)*(.6+.4*dens));
+   // A few hot pools straight above the brightest lit quarters.
+   col+=SEA_GLOW*.12*pool*pool*puff*puff*dens;
+   // Thin places let the red night through, dark and smouldering.
+   col=mix(col,vec3(.22,.035,.04),(1.-dens)*.7);
   }
-  col=mix(col,inner,(1.-above)*.85);
   // Distance lays the ember haze over it, so the deck meets the horizon without a line.
-  col=mix(col,SEA_HAZE,1.-exp(-.00036*s0));
+  // From under the deck the far ceiling sinks into the same dark ember as the sky below the horizon.
+  col=mix(col,above>.5?SEA_HAZE:vec3(.16,.045,.04),1.-exp(-(above>.5?.0004:.0011)*s0));
   col=mix(col,SEA_EDGE,smoothstep(.9,1.,1.-exp(-.00042*s0))*above);
   return vec4(col,a);
  }

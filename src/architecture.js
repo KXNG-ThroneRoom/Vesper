@@ -22,6 +22,7 @@ import {district,rail} from './district.js'
 import {viaduct} from './viaduct.js'
 import {terrace} from './terrace.js'
 import {assemble} from './batch.js'
+import {links} from './links.js' // r3-reach: Exchange Descent connectors
 
 // Use the same solids for the playable district and the automated flight check.
 // Capture shadows before distant scenery and the approach behind the terrace.
@@ -53,6 +54,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   ink(add(life)) // life
   rig(add(sky),u)
   add(depths) // the Old Quarter and floor pockets (src/depths.js)
+  add(links) // r3-reach: connective architecture (src/links.js)
   captureShadows()
   // Gather static collision surfaces before adding the moving train and weather.
   const south=add(draw=>skyline(draw,true),0,0,0,Math.PI)
@@ -71,7 +73,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   // Depths (src/depths.js): the lamplighter's round and two puffs of kitchen steam ride the scene clock, outside collision.
   for(const [draw,at] of[[lamplighter,lamplighterAt],[kitchenPuff(1.3),t=>kitchenPuffAt(t,0)],[kitchenPuff(1.7),t=>kitchenPuffAt(t,.5)]]){
     const g=add(draw);g.children.forEach(m=>{m.frustumCulled=false;m.onBeforeRender=()=>{
-      m.position.fromArray(at(u.clock?.value??0));m.updateMatrixWorld(true)}})}
+      const v=at(u.clock?.value??0);m.position.fromArray(v);if(v.length>3)m.rotation.y=v[3];m.updateMatrixWorld(true)}})}
   // Beyond the flight bounds, distant silhouettes need no collision geometry.
   add(outskirts)
   // EDGES 2026-12-15: a lit tram crosses the Long Bridge on the east horizon (one draw call, no collision).

@@ -123,6 +123,30 @@ for(const c of sorted){if(nodes.length>=95)break;if(!far(c.p,38))continue;if(!op
 // 2b. fill sparse places: any open cand far (>70) from all nodes with modest warmth
 const filler=all.filter(c=>inHome(c)&&c[3]>40).sort((a,b)=>b[3]-a[3])
 for(const c of filler){if(nodes.length>=140)break;const p=[c[0],c[1],c[2]];if(!far(p,62))continue;if(!open(p,10))continue;nodes.push({p,warm:Math.min(.5,c[3]/150),fill:true})}
+// 2c. coverage fill (round 3): every quarter of the district in every band below the sky gets
+// viewpoints, so the wanderer is able to spend time west and in the depths, not only where it is
+// warmest. The dark quarters are full of blind pockets, so a fill node must already have two
+// swept-clear legs to the graph; passes repeat so chains can grow in from the connected edge.
+// Off by default (FILL_OPEN=16 turns it on): in trials the fill viewpoints sat in tight dark
+// streets and cost more facade skims than the coverage was worth; columns do that job instead.
+const FILL_OPEN=+(process.env.FILL_OPEN||0)
+{const band=y=>y<-200?0:y<-50?1:y<150?2:3,quad=p=>(p[0]<15?0:1)+(p[2]<-255?0:2),WANT=FILL_OPEN?[7,7,7,6]:[0,0,0,0]
+ const count=()=>{const t={};for(const n of nodes){if(n.sky)continue;const k=band(n.p[1])+':'+quad(n.p);t[k]=(t[k]||0)+1}return t}
+ const linkable=(a,b)=>{const h=Math.hypot(a[0]-b[0],a[2]-b[2]),dy=Math.abs(a[1]-b[1]),d=Math.hypot(h,dy)
+  if(d<20||d>180)return false
+  const steep=dy/Math.max(h,1);if(steep>.42&&(dy<60||!(h<0.6*dy+60)||h<.31*dy))return false
+  const r=steep>.42?8:6;return !hit(a,b,r)&&!hit(b,a,r)}
+ const pool=all.filter(c=>inHome(c)&&c[1]<400).sort((a,b)=>b[3]-a[3]);let added=0
+ for(let pass=0;pass<4;pass++){
+  const t=count();let grew=0
+  for(const c of pool){const p=[c[0],c[1],c[2]],k=band(p[1])+':'+quad(p)
+   if((t[k]||0)>=WANT[band(p[1])]||!far(p,44)||!open(p,FILL_OPEN))continue
+   let links=0;for(const n of nodes){if(n.sky&&n.p[1]>340)continue;if(linkable(p,n.p)&&++links>=2)break}
+   if(links<2)continue
+   nodes.push({p,warm:Math.min(.5,c[3]/150),fill:true});t[k]=(t[k]||0)+1;added++;grew++}
+  if(!grew)break
+ }
+ console.log('coverage fill added',added,JSON.stringify(count()))}
 // 3. sky nodes
 for(const y of [330,460,600,700])for(let x=-140;x<=190;x+=75)for(let z=-470;z<=-40;z+=75){
  const p=[x+(y%150?20:0),y,z];if(open(p,25))nodes.push({p,warm:0,sky:true})}
@@ -182,9 +206,57 @@ let steep=0;edges0.forEach((e,i)=>e.forEach(j=>{const a=out[i],b=out[j];if(Math.
 const ys=out.map(o=>o[1]);console.log('y range',Math.min(...ys),Math.max(...ys),'abyss',ys.filter(y=>y<-220).length,'deg avg',(edges.reduce((s,e)=>s+e.length,0)/edges.length).toFixed(1))
 const fmt=a=>JSON.stringify(a)
 GRAPH=(`const NODES=${fmt(out)}\nconst LINKS=${fmt(edges.map(e=>e.join(' ')).join(','))}\nconst PLACE_IDS=${fmt(places.map(p=>p.id))}\n`)
+{const band=y=>y<-200?0:y<-50?1:y<150?2:y<400?3:4,quad=p=>(p[0]<15?0:1)+(p[2]<-255?0:2),t=[...Array(5)].map(()=>[0,0,0,0]);for(const o of out)t[band(o[1])][quad(o)]++;console.log('final nodes',out.length,'band x quad',JSON.stringify(t))}
 
 }
+// --- 4. columns (round 3): rings of clear air the wanderer can spiral up or swoop down, found by
+// casting a 12-point ring at every level. Rings that wrap a tower are preferred; "top" columns
+// run out into the open sky. A level also has to look at something: where more than a sixth of
+// the tangent gazes round the ring end on unlit stone within 50 m, the level is left out, so
+// the wanderer does not corkscrew down a dark shaft. Format: [cx,cz,R,ylo,yhi,tower 0/1].
+let COLS
+{
+const found=[]
+const ringClear=(cx,cz,R,y)=>{for(let i=0;i<12;i++){const a=i*Math.PI/6,b=(i+1)*Math.PI/6
+  if(hit([cx+R*Math.cos(a),y,cz+R*Math.sin(a)],[cx+R*Math.cos(b),y,cz+R*Math.sin(b)],11))return false}return true}
+const axes=[];for(let cx=-150;cx<=200;cx+=12)for(let cz=-480;cz<=-30;cz+=12)axes.push([cx,cz])
+axes.push([-78,-116])   // the Wick
+const LG4=new Map(),K4=(x,y,z)=>Math.floor(x/14)+','+Math.floor(y/14)+','+Math.floor(z/14)
+for(const l of LIGHTS.lights){const k=K4(l[0],l[1],l[2]);LG4.set(k,(LG4.get(k)||0)+3)}
+for(const l of LIGHTS.wins){const k=K4(l[0],l[1],l[2]);LG4.set(k,(LG4.get(k)||0)+1)}
+const lit4=p=>{let s=0;const gx=Math.floor(p[0]/14),gy=Math.floor(p[1]/14),gz=Math.floor(p[2]/14);for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(let c=-1;c<=1;c++)s+=LG4.get((gx+a)+','+(gy+b)+','+(gz+c))||0;return s}
+const dull=(cx,cz,R,y)=>{let n=0;for(let i=0;i<12;i++){const a=i*Math.PI/6,p=[cx+R*Math.cos(a),y,cz+R*Math.sin(a)]
+  for(const d of [1,-1]){const q=[p[0]-d*Math.sin(a)*70,y,p[2]+d*Math.cos(a)*70],t=hit(p,q,1)
+   if(t&&t.t*70<60&&lit4([p[0]+(q[0]-p[0])*t.t,y,p[2]+(q[2]-p[2])*t.t])<4&&++n>2)return true}}
+ return false}
+for(const R of [30,36,48,60,72])for(const [cx,cz] of axes){
+ if(cx-R<-195||cx+R>245||cz-R<-515||cz+R>-2)continue
+ let lo=null,solid=0,n=0
+ const close=y=>{if(lo==null)return;const h=y-12-lo;if(h>=120&&(R>30||lo<=-150))found.push({cx,cz,R,lo,hi:y-12,tower:solid/n});lo=null}
+ for(let y=-292;y<=404;y+=12){
+  if(ringClear(cx,cz,R,y)&&!dull(cx,cz,R,y)){if(lo==null){lo=y;solid=0;n=0}n++;if(!open([cx,y,cz],R-14))solid++}
+  else close(y)
+ }
+ close(416)
+}
+console.log('column spans',found.length,'casts',nc)
+const quad=c=>(c.cx<15?0:1)+(c.cz<-255?0:2)
+const score=c=>(c.hi-c.lo)+(c.tower>.4?160:0)+(c.hi>=400?60:0)+(c.lo<=-200?80:0)+(c.R-36)*1.5
+found.sort((a,b)=>score(b)-score(a))
+const pick=[]
+const apart=(c,d)=>pick.every(q=>Math.hypot(q.cx-c.cx,q.cz-c.cz)>=d||q.hi<c.lo||q.lo>c.hi)
+{let k=0;for(const c of found){if(k>=8)break;if(c.tower<=.4||!apart(c,100))continue;pick.push(c);k++}}
+for(let q=0;q<4;q++){let k=pick.filter(c=>quad(c)===q).length;for(const c of found){if(k>=3)break;if(quad(c)!==q||!apart(c,70))continue;pick.push(c);k++}}
+{let k=0;for(const c of found){if(k>=6)break;if(c.lo>-150||!apart(c,70))continue;pick.push(c);k++}}   // ways down into the depths
+for(const c of found){if(pick.length>=34)break;if(apart(c,80))pick.push(c)}
+COLS=pick.map(c=>[c.cx,c.cz,c.R,c.lo,c.hi,c.tower>.4?1:0])
+console.log('columns',COLS.length,JSON.stringify(COLS))
+GRAPH+='const COLUMNS='+JSON.stringify(COLS)+'\n'
+}
 const file='src/auto-fly.js',src=readFileSync(file,'utf8')
-const next=src.replace(/const NODES=[\s\S]*?\nconst PLACE_IDS=[^\n]*\n/,()=>GRAPH)
+// Round 3 ships the round-2 viewpoint graph unchanged (its flight numbers are the reference) and
+// bakes only the columns. REBAKE=1 also rewrites NODES and LINKS from today's district.
+if(process.env.REBAKE!=='1'){const old=src.match(/const NODES=[\s\S]*?\nconst PLACE_IDS=[^\n]*\n/);if(old){GRAPH=old[0]+'const COLUMNS='+JSON.stringify(COLS)+'\n';console.log('graph kept; columns only')}}
+const next=src.replace(/const NODES=[\s\S]*?\nconst PLACE_IDS=[^\n]*\n(?:const COLUMNS=[^\n]*\n)?/,()=>GRAPH)
 writeFileSync(file,next)
 console.log(next===src?'graph unchanged':'graph written to '+file)

@@ -141,9 +141,10 @@ export function sky(uniforms){
   float mo=max(dot(d,normalize(moon)),0.);
   up+=vec3(1.,.87,.72)*smoothstep(.99955,.99975,mo)*.85+vec3(.55,.26,.17)*pow(mo,140.)*.3+vec3(.32,.09,.06)*pow(mo,10.)*.1;
   c=mix(c,up,aloft);
-  if(H>330.){
+  // r3-clouds: the true deck takes over from the painted ceiling a little lower (was 330–430).
+  if(H>290.){
    vec4 sea=cloudSea(cameraPosition,d,1e6);
-   c=mix(c,sea.rgb,sea.a*smoothstep(330.,430.,H));
+   c=mix(c,sea.rgb,sea.a*smoothstep(290.,390.,H));
   }
   // From the floor the slot of sky is seen through three hundred metres of haze:
   // the same dull ember that the high stone fades to, with the red glowing through it.
@@ -367,9 +368,9 @@ export function paint(uniforms,boxes,kind){
   // The cloud sea between the eye and this surface. Stone lost inside the deck is
   // never painted: from above the clouds that is most of the city, and it costs nothing.
   vec4 sea=vec4(0.);
-  if(cameraPosition.y>330.){
+  if(cameraPosition.y>290.){ // r3-clouds: was 330–430, matches the sky dome
    sea=cloudSea(cameraPosition,(world-cameraPosition)/max(dist,1e-3),dist);
-   sea.a*=smoothstep(330.,430.,cameraPosition.y);
+   sea.a*=smoothstep(290.,390.,cameraPosition.y);
    if(sea.a>.996){gl_FragColor=vec4(sea.rgb,1.);return;}
   }
   vec2 wall=vec2(world.x+world.z*.83,world.y);

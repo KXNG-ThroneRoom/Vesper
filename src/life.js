@@ -33,7 +33,8 @@ function frame(x,y,z,yaw=0,s=1,lean=0,roll=0){
   return (lx,ly,lz)=>{lz+=lean*ly;lx+=roll*ly;lx*=s;ly*=s;lz*=s;return[x+lx*c+lz*n,y+ly,z-lx*n+lz*c]}
 }
 
-export function lifeKit({quad,glow}){
+export function lifeKit(draw){
+  let {quad,glow}=draw
   // A warm plane on the lamp side, shadow on the other: the two-tone of a drawn figure.
   let light=null
   function Q(a,b,c,d,col){
@@ -42,7 +43,8 @@ export function lifeKit({quad,glow}){
       let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;const l=Math.hypot(nx,ny,nz)||1
       const k=(nx*light.d[0]+ny*light.d[1]+nz*light.d[2])/l
       // a hard plane of lamp colour, not a gradient: the facet either catches the light or stays ink
-      col=blend(col,light.c,Math.min(1,Math.max(0,(k-.62)/.2))*light.k)
+      // (Folk r3) and a thinner kicker on the facets turning away, so a backlit figure keeps a warm edge
+      col=blend(col,light.c,Math.max(Math.min(1,Math.max(0,(k-.62)/.2)),k>.3?.24:0)*light.k)
     }
     quad(a,b,c,d,col)
   }
@@ -189,6 +191,18 @@ export function lifeKit({quad,glow}){
   function car(F,o={}){
     const {body=0x16181d,fender=dim(body,.55),glass=0x1a222b,trim=0x8f8a7a,taxi=false,lamps=true,pool=false,
       roofCol=body,sign=0xffc468}=o
+    // (Folk r3) Lacquer, not stone: planes that face the sky carry a cool sheen, undersides sink to
+    // ink. Baked per facet, so it holds while the car turns. Lamps and bright trim are left alone.
+    const paintQ=quad
+    quad=(a,b,c,d,col,w)=>{
+      if(w===undefined&&Math.max(ch(col,16),ch(col,8),ch(col,0))<150){
+        const ux=d[0]-a[0],uy=d[1]-a[1],uz=d[2]-a[2],vx=b[0]-a[0],vy=b[1]-a[1],vz=b[2]-a[2]
+        const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,up=Math.abs(ny)/(Math.hypot(nx,ny,nz)||1)
+        col=up>.8?blend(col,0x6f7f9c,.13):up>.45?blend(col,0x6f7f9c,.05):up<.12?dim(col,.72):col
+      }
+      paintQ(a,b,c,d,col,w)}
+    try{carBody()}finally{quad=paintQ}
+    function carBody(){
     const sec=st=>{const[x,yb,be,hw,yr,hr]=st,top=yr?yr:be+.07,ht=yr?hr:hw*.5
       return z=>[F(x,yb,z*hw*.86),F(x,(yb+be)/2+.03,z*hw),F(x,be,z*hw*.97),F(x,top,z*ht),F(x,top+(yr?.045:.03),0)]}
     for(let i=0;i<BODY.length-1;i++){
@@ -264,6 +278,7 @@ export function lifeKit({quad,glow}){
     }
     // the lamps' reach on the wet road: a wash that dies with distance
     if(pool)quad(F(2.35,.035,-.62),F(2.35,.035,.62),F(11,.035,2.5),F(11,.035,-2.5),0xffd9a0,-1.95)
+    }
   }
   return {frame,person,umbrella,car,tube,limb,slab,disc}
 }
@@ -281,7 +296,17 @@ export function ink(group){
   #ifdef PANES
    lifeKeep=max(lifeKeep,step(pane.z,-.5)); // a lamp's wash on the road is light, not cloth
   #endif
-   c=mix(c*vec3(.24,.28,.38)+vec3(.0025,.003,.006),c,lifeKeep);}`)
+   c=mix(c*vec3(.24,.28,.38)+vec3(.0025,.003,.006),c,lifeKeep);
+   // (Folk r3) lacquer keeps its own hue under the cool city light: take the light's value, not its grey
+   float lifeV=min(dot(c,vec3(.34))/max(dot(tone,vec3(.34)),.02),1.15);
+   c=mix(c,tone*lifeV,.7*lifeKeep*(1.-smoothstep(.62,.8,max(tone.r,max(tone.g,tone.b)))));}`)
+    // (Folk r3) Cloth and lacquer are not masonry. The stone pass drew ashlar joints, pilaster flutes
+    // and verdigris across coats and cab bodies, and the round-2 close brush octave then marbled
+    // them at 3-8 m. For these materials only: no stone drawing, and the pigment sheet is held to a
+    // quarter weight, so the figures stay in the painted world but read as flat ink shapes.
+    for(const [a,b] of[['c=material(baseColor,world,N,dist);','c=mix(tone,baseColor,.6);'],
+      ['c=layPigment(c,assetP,assetN,paintScale);','c=mix(c,layPigment(c,assetP,assetN,paintScale),.24);']])
+      if(m.fragmentShader.includes(a))m.fragmentShader=m.fragmentShader.replace(a,b)
     m.needsUpdate=true})
   if(!group.name)group.name='life'
   return group
@@ -308,7 +333,7 @@ const face=(x,z,tx,tz)=>Math.atan2(tx-x,tz-z)
 const INK=0x0c0d12,NAVY=0x1b2738,GARNET=0x4a141c,WINE=0x38121a,CREAM=0xc9bd9a,TEAL=0x1c4744,VERM=0x8d2b1d,HONEY=0x9a6c2c
 const TOWN=[0x14161c,0x1b1d24,0x22252c,0x2b2230,0x26242a,0x3a1a20,0x2a2228,0x1a2028,0x33291f]
 const WORK=[0x1a2236,0x222b44,0x3a2a22,0x2c2838,0x24332f,0x40281c,0x1c1e26]
-const LAMP=0x8f5f30
+const LAMP=0xb9783a
 
 // ── Static life ─────────────────────────────────────────────────────────────────────────────────
 export function life(draw){
@@ -367,7 +392,7 @@ export function life(draw){
     person(183.75,G,-262.95,{yaw:Math.PI+.35,coat:0x16181d,rim:gl,collar:true})
     person(182.9,G,-258.3,{yaw:-Math.PI/2,coat:0x26242a,rim:gl,pose:'smoke',ember:true})
     couple(183.6,G,-260.6,-Math.PI/2-.2,{umb:null,rim:gl,his:0x1b1d24,hers:0x45392b,turn:.25})
-    person(182.6,PY,-266.3,{yaw:-Math.PI/2+.4,coat:0x22252c,pose:'hail',rim:gl})
+    person(182.6,G,-266.3,{yaw:-Math.PI/2+.4,coat:0x22252c,pose:'hail',rim:gl})
     // kiosk custom
     person(167.75,PY,-258.9,{yaw:face(167.75,-258.9,166.2,-257.5),coat:0x2b2a30,rim:{d:[-1,.3,.8]},carry:'case'})
     person(167.3,PY,-255.5,{yaw:face(167.3,-255.5,166.4,-257.3),coat:0x3a2a24,sex:'f',hat:'cloche',rim:{d:[-.4,.3,-1]},umb:NAVY})
@@ -499,9 +524,9 @@ function curved(P,y,off,inset=9,flip=false){
   return lane(pts,y)
 }
 export const CABS={
-  garnet:{body:0x6e1d1a,fender:0x0b0c10,taxi:true,glass:0x5d4424},
-  bottle:{body:0x14302a,fender:0x0b0c10,taxi:true,glass:0x5d4424},
-  ochre:{body:0x86601f,fender:0x0b0c10,taxi:true,glass:0x5d4424},
+  garnet:{body:0x561412,fender:0x0b0c10,taxi:true,glass:0x4a3418},
+  bottle:{body:0x12332b,fender:0x0b0c10,taxi:true,glass:0x4a3418},
+  ochre:{body:0x664512,fender:0x0b0c10,taxi:true,glass:0x4a3418},
   midnight:{body:0x141c2c,trim:0x9aa0a6},
   black:{body:0x121317,trim:0x9aa0a6},
   claret:{body:0x2e1016,trim:0x9a927c}
@@ -549,16 +574,110 @@ export function traffic(scene,u){
         for(const {g} of f){place(g,L,Math.min(sEnd,(c-from)*speed),Math.PI/2+k*1.2,.03*Math.abs(Math.sin(Math.PI*d/.68)),-k*.8);g.updateMatrixWorld(true)}
       }})
     }
-    walker((K,st)=>{K.person(-.27,0,0,{coat:0x121318,umb:INK,share:1,pose:'walk',collar:true,step:st})
-      K.person(.27,0,0,{coat:WINE,sex:'f',hat:'cloche',pose:'walk',step:-st,s:.97,carry:'bag',roll:-.03})},4.35,13,19.9,1.3)
-    walker((K,st)=>K.person(0,0,0,{coat:0x1b1d24,pose:'walk',carry:'case',step:st}),4.7,15.6,21.3,1.36)
+    walker((K,st)=>{K.person(-.27,0,0,{coat:0x121318,umb:INK,share:1,pose:'walk',collar:true,step:st,rim:{d:[-1,.3,-.55],k:.45,c:0x9a5a28}})
+      K.person(.27,0,0,{coat:WINE,sex:'f',hat:'cloche',pose:'walk',step:-st,s:.97,carry:'bag',roll:-.03,rim:{d:[-1,.3,-.55],k:.45,c:0x9a5a28}})},4.35,13,19.9,1.3)
+    walker((K,st)=>K.person(0,0,0,{coat:0x1b1d24,pose:'walk',carry:'case',step:st,rim:{d:[-1,.3,-.55],k:.45,c:0x9a5a28}}),4.7,15.6,21.3,1.36)
   }
-  // The rondel: three cars circling the lamplit ring, never quite evenly spaced.
+  // ── The rondel (Folk r3). The old ring of three cars circled at r 11.45 straight through the
+  // Garnet's steps. Traffic now comes in from the north-east avenue, sweeps the north side of the
+  // rondel away from the cinema and leaves by the west avenue: tower to tower, like every other lane.
+  const SHOW=170,OUT=20   // a show lets out every SHOW seconds, OUT seconds into the cycle
+  const s2b=S2b(),s3=S3()
+  const round=(()=>{
+    const pts=[],a=s3[s3.length-1],o3=-1.25,o2=1.75,z=s2b[s2b.length-1]
+    pts.push([a.x+a.nx*o3+a.tx*7,a.z+a.nz*o3+a.tz*7])
+    for(let i=s3.length-1;i>=1;i--)pts.push([s3[i].x+s3[i].nx*o3,s3[i].z+s3[i].nz*o3])
+    for(let d=296;d>=206;d-=10){const r=d*Math.PI/180;pts.push([174+11.45*Math.cos(r),-262+11.45*Math.sin(r)])}
+    for(let i=1;i<s2b.length;i++)pts.push([s2b[i].x+s2b[i].nx*o2,s2b[i].z+s2b[i].nz*o2])
+    pts.push([z.x+z.nx*o2+z.tx*7,z.z+z.nz*o2+z.tz*7])
+    return lane(pts,11)
+  })()
+  // arc length of the lane point nearest (x,z)
+  const nearestS=(L,x,z)=>{let best=1e9,at=0
+    for(let i=1;i<L.P.length;i++){const p=L.P[i-1],q=L.P[i],n=Math.max(1,Math.ceil((q.s-p.s)/.25))
+      for(let j=0;j<=n;j++){const k=j/n,d=Math.hypot(p.x+(q.x-p.x)*k-x,p.z+(q.z-p.z)*k-z);if(d<best){best=d;at=p.s+(q.s-p.s)*k}}}
+    return at}
+  const cyc=t=>((t%SHOW)+SHOW)%SHOW
+  // through traffic, locked to the show clock so it never meets a cab standing for a fare
+  for(const [spec,start,speed] of[[CABS.midnight,3,3.7],[CABS.ochre,96,3.5],[CABS.garnet,126,3.9],[CABS.claret,150,3.4]]){
+    const {g,mine}=fleet(K=>K.car(id,{...spec,pool:true}))
+    movers.push({g,mine,pose(t){const c=cyc(t-start);place(g,round,c*speed);g.position.y=c*speed<round.len?round.y:-4000}})
+  }
+  // ── The Garnet lets out. A small crowd comes through the doors, crosses the steps and thins away
+  // down the three avenues; two parties wait at the north-east kerb with an arm up, and a cab comes
+  // for each. Then the square is quiet until the next house. The whole crowd is instanced: ten
+  // small meshes (pose × footfall), drawn only while someone is using them.
   {
-    const r=11.45,ring=[[0,CABS.ochre],[2.05,CABS.midnight],[4.3,CABS.garnet]]
-    const {g,mine}=fleet(K=>{for(const [a,spec] of ring)K.car(frame(r*Math.cos(a),0,-r*Math.sin(a),a+Math.PI/2),{...spec,pool:true})})
-    g.position.set(174,11.3,-262)
-    movers.push({g,mine,pose(t){g.rotation.y=t*.2}})
+    const hailAt=p=>{const q=s3[0],sx=q.tx,sz=q.tz;return[q.x+q.nx*p[0]+sx*p[1],q.z+q.nz*p[0]+sz*p[1]]}
+    const stopS=nearestS(round,...hailAt([-1.25,5.2]))
+    for(const [spec,ta] of[[CABS.bottle,OUT+47],[CABS.ochre,OUT+74]]){
+      const {g,mine}=fleet(K=>K.car(id,{...spec,pool:true}))
+      movers.push({g,mine,pose(t){const c=cyc(t),k=(c-(ta-11))/11,l=(c-ta-7)/17
+        place(g,round,k<1?stopS*(1-(1-Math.max(0,k))**2):l<0?stopS:stopS+(round.len-stopS)*Math.min(1,l)**1.7)
+        g.position.y=k>0&&l<1?round.y:-4000}})
+    }
+    // one flank only: a strip of marquee light down the side of the coat, never a lit back
+    const rimBack={d:[1,.3,-.55],k:.42,c:0x9a5a28}
+    const KIT={
+      m:st=>K=>K.person(0,0,0,{coat:0x15171c,pose:'walk',collar:true,step:st,rim:rimBack}),
+      f:st=>K=>K.person(0,0,0,{coat:0x26101a,sex:'f',cut:'dress',hat:'cloche',pose:'walk',step:st,carry:'bag',rim:rimBack}),
+      mu:st=>K=>K.person(0,0,0,{coat:0x1a1c22,pose:'walk',umb:INK,step:st,carry:'case',rim:rimBack}),
+      fu:st=>K=>K.person(0,0,0,{coat:0x211a26,sex:'f',hat:'cloche',pose:'walk',umb:GARNET,step:st,rim:rimBack}),
+      hail:()=>K=>K.person(0,0,0,{coat:0x1b1d24,pose:'hail',collar:true,rim:{d:[-1,.3,.35],k:.4,c:0x9a5a28}}),
+      wait:()=>K=>K.person(0,0,0,{coat:0x26101a,sex:'f',hat:'cloche',carry:'bag',rim:{d:[-1,.3,.35],k:.4,c:0x9a5a28}})
+    }
+    const CAP=16,mesh={}
+    for(const [key,make] of Object.entries(KIT))for(const st of key==='hail'||key==='wait'?[1]:[1,-1]){
+      const src=assemble(({quad})=>make(st)(lifeKit({quad,glow(){}})),u);ink(src)
+      const m0=src.children[0],mat=m0.material
+      // the painted material, taught to stand each instance where its matrix says; paint stays on the cloth
+      mat.vertexShader=mat.vertexShader.replace('vec4 pos=modelMatrix*vec4(assetP,1.);',
+        'worldN=mat3(modelMatrix)*mat3(instanceMatrix)*normal;\n   hue*=instanceColor;\n   vec4 pos=modelMatrix*instanceMatrix*vec4(assetP,1.);')
+      const im=new T.InstancedMesh(m0.geometry,mat,CAP)
+      im.setColorAt(0,new T.Color(1,1,1));im.count=0;im.visible=false;im.frustumCulled=false;im.name='life-traffic'
+      scene.add(im);mesh[key+st]=im
+    }
+    // A way through the square: [x,y,z] points; s is filled in below.
+    const way=pts=>{const P=pts.map(([x,y,z])=>({x,y,z,s:0}));for(let i=1;i<P.length;i++)P[i].s=P[i-1].s+Math.hypot(P[i].x-P[i-1].x,P[i].z-P[i-1].z);return P}
+    const pave=(S,off,i0,i1)=>{const o=[],d=i1>i0?1:-1;for(let i=i0;i!==i1+d;i+=d)o.push([S[i].x+S[i].nx*off,11.15,S[i].z+S[i].nz*off]);return o}
+    const s2a=S2a(),G=11.55,PY=11.3
+    const south=way([[187.7,G,-257.6],[184,G,-256.2],[180.75,G,-254.3],[180.2,PY,-254.2],[178.4,PY,-253.2],...pave(s2a,3.5,12,2),[190.1,11.15,-220.6],[190,11.15,-216.3]])
+    const west=way([[187.7,G,-260.3],[185.9,G,-258.9],[183.2,G,-259.3],[180.75,G,-261.2],[180.2,PY,-261.2],[177.4,PY,-261.3],[170,PY,-262.7],[163.6,PY,-262.2],...pave(s2b,-3.7,0,14),[136.3,11.15,-296.5]])
+    const north=way([[187.7,G,-264.4],[184,G,-266.5],[180.75,G,-269],[180.2,PY,-269.1],[178.7,PY,-270.4],...pave(s3,-2.85,0,12),[209.15,11.15,-292]])
+    const kerb=(s,off=-2.75)=>{const h=hailAt([off,s]);return way([[187.7,G,-264.4],[184,G,-266.5],[180.75,G,-269],[180.2,PY,-269.1],[178.7,PY,-270.6],[h[0],11.15,h[1]]])}
+    // [way, kind, leaves the door at, pace, drift to one side, coat tint, boards at]
+    const C=(r,g,b)=>new T.Color(r,g,b),plain=C(1,1,1),wine=C(1.08,.92,.92),blue=C(.9,.96,1.1),umber=C(1.06,1,.92)
+    const folk=[
+      [south,'m',0,1.34,.28,plain],[south,'f',0,1.34,-.28,plain],[south,'mu',7.5,1.22,0,blue],[south,'f',13,1.4,.2,umber],[south,'m',19.5,1.5,-.15,umber],
+      [west,'fu',2.5,1.2,0,plain],[west,'m',6,1.42,.3,blue],[west,'mu',11,1.3,-.25,plain],[west,'f',11,1.3,.3,wine],[west,'m',22,1.25,0,plain],
+      [north,'m',4,1.45,0,umber],[north,'fu',15,1.18,.1,wine],[north,'f',20.5,1.3,-.2,blue],
+      [kerb(4.6),'m',1.5,1.3,0,plain,OUT+50],[kerb(5.5),'f',1.5,1.3,0,wine,OUT+51],
+      [kerb(7.1),'m',9,1.36,0,blue,OUT+77],[kerb(8),'f',16.5,1.25,0,plain,OUT+78.5]
+    ]
+    const M=new T.Matrix4(),E=new T.Euler(),Qn=new T.Quaternion(),V=new T.Vector3(),Sc=new T.Vector3()
+    const upS3=Math.atan2(s3[0].tx-.35*s3[0].nx,s3[0].tz-.35*s3[0].nz)
+    let shown=false
+    movers.push({g:new T.Group(),mine:[],pose(t){
+      const c=cyc(t)-OUT,live=c>=0&&c<112
+      if(!live&&!shown)return
+      for(const k in mesh)mesh[k].count=0
+      if(live)folk.forEach(([P,kind,t0,pace,side,tint,board],i)=>{
+        const len=P[P.length-1].s,d=(c-t0)*pace
+        if(d<0||(board==null&&d>=len)||(board!=null&&c+OUT>=board))return
+        const dd=Math.min(d,len);let j=1;while(j<P.length-1&&P[j].s<dd)j++
+        const a=P[j-1],b=P[j],k=(dd-a.s)/(b.s-a.s||1),tx=(b.x-a.x)/(b.s-a.s||1),tz=(b.z-a.z)/(b.s-a.s||1)
+        const stood=d>=len,walk=!stood
+        const im=mesh[stood?(kind==='m'||kind==='mu'?'hail1':'wait1'):kind+(Math.floor(d/.68+i*.37)%2?-1:1)]
+        if(!im||im.count>=CAP)return
+        const sz=.94+.1*((i*7)%5)/4
+        V.set(a.x+(b.x-a.x)*k-tz*side,a.y+(b.y-a.y)*k+(walk?.03*Math.abs(Math.sin(Math.PI*(d/.68+i*.37))):0),a.z+(b.z-a.z)*k+tx*side)
+        Qn.setFromEuler(E.set(0,stood?upS3:Math.atan2(tx,tz),0))
+        M.compose(V,Qn,Sc.set(sz,sz,sz));im.setMatrixAt(im.count,M);im.setColorAt(im.count,tint);im.count++
+      })
+      shown=false
+      for(const k in mesh){const im=mesh[k];im.visible=im.count>0;shown=shown||im.visible
+        if(im.visible){im.instanceMatrix.needsUpdate=true;im.instanceColor.needsUpdate=true}}
+    }})
   }
   // The Crescent's west reach, tower to tower.
   const s1=S1()
