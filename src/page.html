@@ -117,7 +117,12 @@ button:focus-visible{outline:2px solid var(--accent)}
 <option value="9">9 · The Belfry</option>
 </select></label>
 <button id="map" title="District atlas (L or Tab)" aria-expanded="false" aria-controls="atlas">Map</button>
-<button id="play" title="Toggle original score (M)">Music</button>
+<button id="play" title="Toggle music (M)">Music</button>
+<label class="places" title="Choose soundtrack">Track<select id="tracks" aria-label="Soundtrack">
+<option value="original" selected>Vesper · Original</option>
+<option value="iris">Iris’ Secret</option>
+<option value="horns">Jazz reference 1</option>
+</select></label>
 <button id="home" aria-label="Reset view" title="Reset view (R)">Reset</button>
 <button id="full" title="Fullscreen" aria-label="Fullscreen"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"><path d="M1 6V1H6M10 1H15V6M15 10V15H10M6 15H1V10"/></svg></button>
 </nav>

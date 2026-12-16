@@ -459,8 +459,12 @@ if (!matchMedia('(pointer:coarse)').matches) {
 }
 const right=new T.Vector3(),engine=new T.Vector3(),overhead=new T.Vector3()
 const [clubX,clubY,clubZ]=district.club,[marketX,marketY,marketZ]=district.market
+const tracks=$('tracks')
+const music=new Audio()
+music.loop=true;music.volume=.65
+const refTrack=()=>tracks?.value==='iris'?'private-audio/iris.mp3':tracks?.value==='horns'?'private-audio/horns.mp3':''
 function listen(ms){
- if(!playing||!original||ms-lastListen<50)return
+ if(!playing||!original||refTrack()||ms-lastListen<50)return
  lastListen=ms
  right.set(1,0,0).applyQuaternion(camera.quaternion)
  right.y=0;right.normalize()
@@ -473,7 +477,7 @@ function listen(ms){
    trainX:engine.x,trainY:engine.y,trainZ:engine.z,clubX,clubY,clubZ,marketX,marketY,marketZ})
 }
 function pause(){
- playing=false;original?.pause();play.textContent='Music'
+ playing=false;music.pause();original?.pause();play.textContent='Music'
 }
 async function start(){
  $('problem').hidden=true
@@ -482,30 +486,43 @@ async function start(){
  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}
  playing=true;play.textContent='Mute'
  try{
-   if(!original){original=createScore();original?.setBlimp?.(blimpPosition)}
-   lastListen=-Infinity
-   await original.play()
-   if(playing)listen(performance.now())
- }catch{pause();error('Music unavailable. Check browser audio permissions.')}
+   const ref=refTrack()
+   if(ref){
+     original?.pause()
+     const url=new URL(ref,location.href).href
+     if(music.src!==url)music.src=url
+     await music.play()
+   }else{
+     music.pause()
+     if(!original){original=createScore();original?.setBlimp?.(blimpPosition)}
+     lastListen=-Infinity
+     await original.play()
+     if(playing)listen(performance.now())
+   }
+ }catch(e){if(e?.name!=='AbortError'){pause();error(refTrack()?'Audio unavailable. Select Vesper · Original to hear the built-in score.':'Music unavailable. Check browser audio permissions.')}}
 }
 play.onclick=()=>playing?pause():start()
+if(tracks)tracks.onchange=()=>{tracks.blur();pause();start()}
 // QA r3 (compat 5/5): after a call, Siri or a return from the background, iOS can leave the
 // audio context "interrupted"; resume() only works inside a user gesture. Every tap or key
 // while the music is meant to play nudges it (a no-op when it is already running).
 let nudged=0
 for(const type of ['touchend','click','keydown'])addEventListener(type,()=>{
- if(!playing||!original)return
+ if(!playing)return
  const ms=performance.now();if(ms-nudged<1500)return
- nudged=ms;original.play().catch(()=>{})
+ nudged=ms
+ if(refTrack())music.play().catch(()=>{})
+ else if(original)original.play().catch(()=>{})
 })
 document.querySelector('nav').onclick=e=>{if(e.target.closest('button'))e.target.closest('button').blur();reveal()}
+canvas.onclick=()=>tracks?.blur()
 
 addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()))
 addEventListener('blur',()=>{clearInput();if(flying&&!paused)toggleFlight()})
 addEventListener('keydown',e=>{
  if(e.metaKey||e.ctrlKey||e.altKey)return
  if(atlas.isOpen()){atlas.key(e);return}
- if(e.target===$('places'))return
+ if(e.target===$('places')||e.target===$('tracks'))return
  if(!chooser.hidden){
    if(e.key==='Escape'){e.preventDefault();chooser.lastElementChild.click()}
    return
@@ -555,10 +572,10 @@ document.addEventListener("visibilitychange",()=>{
  clearTimeout(hiddenTimer)
  if(document.hidden){
    if(!playing)return
-   const away=()=>{awayPaused=true;original.pause()}
+   const away=()=>{awayPaused=true;music.pause();original?.pause()}
    if(matchMedia('(pointer:coarse)').matches)away()
    else hiddenTimer=setTimeout(()=>{if(document.hidden&&playing)away()},600000)
- }else if(playing&&(awayPaused||original)){awayPaused=false;start()}
+ }else if(playing&&(awayPaused||original||refTrack())){awayPaused=false;start()}
 })
 let typical=1000/60
 function tick(ms){
