@@ -79,7 +79,8 @@ export function weather(scene,uniforms){
   fragmentShader:busGLSL+`varying vec2 streak;varying vec3 tint;varying vec3 wpos;
   void main(){
     float falloff=(1.-smoothstep(.05,.5,abs(streak.x-.5)))*(1.-streak.y);
-    vec3 c=tint;c=bus(c,wpos);
+    // Additive: attenuate by the opaque air only (never add busAir.rgb to zero-alpha pixels).
+    vec3 c=busLamp(tint)*(1.-busAir(wpos,distance(wpos,cameraPosition)).a);
     gl_FragColor=vec4(c,falloff);
   }`})
  const rain=new T.Mesh(g,mat)
@@ -136,9 +137,8 @@ export function weather(scene,uniforms){
     float s=smoothstep(.5,.86,.62*a+.5*b);
     float fade=smoothstep(0.,.14,q.x)*(1.-smoothstep(.86,1.,q.x))*smoothstep(0.,.2,q.y)*(1.-smoothstep(.72,1.,q.y));
     float haze=.35+.65*smoothstep(.2,.8,n(vec2(q.x*5.+info.z*40.,q.y*2.+clock*.05)));
-    float k=info.x*fade*(.1*haze+.9*s*haze)*.22;
-    vec3 c=vec3(.5,.74,1.)*k;
-    c=bus(c,wpos);
+    float k=info.x*fade*haze*(.03+.09*s);
+    vec3 c=busLamp(vec3(.5,.74,1.)*k)*(1.-busAir(wpos,distance(wpos,cameraPosition)).a);
     gl_FragColor=vec4(c,1.);
   }`})
  const curtains=new T.Mesh(cg,curtainMat)

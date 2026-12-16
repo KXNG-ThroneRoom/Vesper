@@ -664,7 +664,12 @@ export function paint(uniforms,boxes,kind){
       c+=mirror*vec3(1.12,.87,.73)*shine;
     }
     c=mix(above,c,street);
-    // (The floor's own air, fading the high stone into the veiled sky, is in busAir.)
+    // From the floor, the high stone fades toward the same haze as the veiled sky:
+    // the original Round 3 street fog (matches busAir's street mode).
+    vec3 streetFog=mix(vec3(.13,.24,.32),vec3(.31,.46,.51),smoothstep(25.,180.,dist));
+    streetFog=mix(streetFog,pitHaze((world.y-cameraPosition.y)/max(dist,1e-3)),smoothstep(60.,260.,dist));
+    fog=mix(fog,streetFog,street);
+    layer=mix(layer,1.-exp(-.013*max(dist-11.,0.)),street);
   }
   // Bind even the light reflected by the wet street to the painted stone.
   #if defined(ENGINE)

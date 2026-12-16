@@ -74,7 +74,7 @@ export const busGLSL=`
  }
  // The haze seen from the floor in a direction of elevation y: petrol-amber gloom toward the walls,
  // a dull ember straight up where the sky glows through (the sky dome's pit veil uses it too).
- vec3 busPit(float y){return mix(mix(BUS_PETROL,BUS_GLOOM,.55),vec3(.17,.092,.062),smoothstep(.35,.97,y));}
+ vec3 busPit(float y){return mix(vec3(.29,.43,.48),vec3(.29,.13,.115),smoothstep(.35,.97,y));}
  // 2. Shared air. rgb: the air's colour here; a: how much of it lies between the eye and p.
  //    d is the eye distance (paint.js passes a per-block value for far towers).
  vec4 busAir(vec3 p,float d){
@@ -102,11 +102,13 @@ export const busGLSL=`
   // walls the same dull ember as the slot of sky (busPit), so stone and sky meet in one value.
   float street=smoothstep(210.,304.,-E.y);
   if(street>0.){
-   vec3 sf=mix(vec3(.045,.075,.09),BUS_GLOOM,smoothstep(20.,160.,d));
+   // Round 3 / Vesper-Flight street air: cool luminous teal through the near and middle
+   // distance, fading to the ember pit haze up the walls and overhead.
+   vec3 sf=mix(vec3(.13,.24,.32),vec3(.31,.46,.51),smoothstep(25.,180.,d));
    float dy=(p.y-E.y)/max(d,1e-3);
-   sf=mix(sf,busPit(dy),smoothstep(70.,260.,d));
+   sf=mix(sf,busPit(dy),smoothstep(60.,260.,d));
    fog=mix(fog,sf,street);
-   layer=mix(layer,1.-exp(-.012*max(d-11.,0.)),street);
+   layer=mix(layer,1.-exp(-.013*max(d-11.,0.)),street);
   }
   return vec4(fog,clamp(layer,0.,1.));
  }
