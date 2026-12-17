@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "generator": "bake_vangogh_sky.ipynb",
+  "model": "Lykon/dreamshaper-8",
+  "seed": 1889,
+  "candidateIndex": 0,
+  "width": 3072,
+  "height": 768,
+  "seamLRMeanAbsError": 0.02733,
+  "prompt": "masterpiece oil painting of a turbulent night sky by Vincent van Gogh, Starry Night swirling clouds, thick expressive impasto oil brushstrokes, bold curved dashes and swirling vortex eddies of paint, deep crimson red and burnt vermilion clouds swirling against dark midnight indigo and petrol blue sky, warm glowing ember and molten amber light along the lower horizon, rich oil paint ridges on canvas, seamless panoramic sky and clouds only, dramatic chiaroscuro",
+  "files": {
+    "skyVanGogh": "skyVanGogh.png (3072x768 RGB sRGB, 360 horizontal wrap)",
+    "skyImpasto": "skyImpasto.png (3072x768 RGBA linear: RGB tangent normal, A impasto height)",
+    "cloudStudy": "cloudStudy.png (3072x768 RGB linear: R stroke relief, G ridge, B bristle grain)"
+  }
+}
