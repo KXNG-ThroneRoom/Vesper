@@ -10,10 +10,13 @@ import {circuit,arrival} from '../src/district.js'
 import {stops} from '../src/stops.js'
 import {autoGraph} from '../src/auto-fly.js'
 import {windAt,windDirection} from '../src/wind.js'
+import {createPilot} from '../src/pilot.js'
+import {createCourse} from '../src/course.js'
+import {mergePlaces} from '../src/atlas.js'
 
 const scene=new T.Scene()
 const t0=performance.now()
-architecture(scene,{})
+const {world}=architecture(scene,{})
 const ms=performance.now()-t0
 const st=banners.stats
 console.log('cloth',JSON.stringify(st),'architecture ms',Math.round(ms))
@@ -23,20 +26,33 @@ const meshes=[];scene.traverse(o=>{if(o.isMesh&&/^cloth/.test(o.name))meshes.pus
 assert.ok(meshes.length<=6,'cloth draw calls '+meshes.length)
 assert.equal(meshes.length,st.drawCalls)
 // Every cluster found its walls, roofs, lamps and lanes.
-const need={procession:4,crescent:8,roofs:4,festival:40,span:20,washing:20,awnings:5,valances:4}
+// r5-cloth: great banners on the procession towers, the hotel, the circuit, the Lyric, the Belfry and the
+// rich towers; streamers on the crowns; flagstaff and gonfalon rows; festoons across the lower streets.
+const need={procession:4,hotel:2,circuit:2,lyric:3,belfry:2,rich:3,high:2,streamers:16,flags:10,gonfalons:10,festoons:150,
+ crescent:8,roofs:4,festival:40,span:20,washing:20,awnings:5,valances:4}
 for(const [k,n] of Object.entries(need))assert.ok((st.sites[k]||0)>=n,`cluster ${k}: ${st.sites[k]||0} < ${n}`)
 
 // How far each vertex can reach: a flag turns right round its mast (its whole distance down the
-// fly); hanging cloth swings out up to ~33° (0.55 of its distance below the edge); every piece also
-// rides its cord's sag. Spheres about the rest positions, a few centimetres of thickness added.
+// fly); hanging cloth swings out up to ~33° (0.55 of its distance below the edge); a great banner
+// (mode 5) bellies at most ~3 m off its wall and its hem slides sideways at most 4% of its length;
+// every piece also rides its cord's sag. Spheres about the rest positions, a few centimetres of thickness added.
 const g=meshes.find(m=>m.name==='cloth').geometry
 const P=g.getAttribute('position'),A=g.getAttribute('anchor'),C=g.getAttribute('cloth'),L=g.getAttribute('line')
+// spheres carry the index of the piece they belong to (clothPieces[k].from..to)
+const owner=new Int32Array(A.count).fill(-1)
+clothPieces.forEach((c,k)=>{for(let i=c.from;i<c.to;i++)owner[i]=k})
 const spheres=[]
 for(let i=0;i<A.count;i+=2){
- const flag=C.getW(i)===3,s=C.getX(i),o=flag?[A.getX(i),A.getY(i),A.getZ(i)]:[P.getX(i),P.getY(i),P.getZ(i)]
- spheres.push([...o,(flag?s:C.getW(i)===4?.3:.55*s)+L.getX(i)+.3])
+ const m=C.getW(i),flag=m===3,s=C.getX(i),o=flag?[A.getX(i),A.getY(i),A.getZ(i)]:[P.getX(i),P.getY(i),P.getZ(i)]
+ spheres.push([...o,(flag?s:m===4?.3:m===5?3.2+.04*C.getY(i):.55*s)+L.getX(i)+.3,owner[i]])
 }
-function gap(p){let best=Infinity;for(const s of spheres){const d=Math.hypot(s[0]-p[0],s[1]-p[1],s[2]-p[2])-s[3];if(d<best)best=d}return best}
+// gap from p to the nearest reach (only r5 pieces when asked); gap.piece names the nearest piece
+function gap(p,r5=false){
+ let best=Infinity,k=-1
+ for(const s of spheres){if(r5&&!(clothPieces[s[4]]?.r5))continue;const d=Math.hypot(s[0]-p[0],s[1]-p[1],s[2]-p[2])-s[3];if(d<best){best=d;k=s[4]}}
+ gap.piece=clothPieces[k];return best
+}
+const name=c=>c?c.kind+" "+c.site+" "+c.centre.join(","):"?"
 
 const loop=new T.CatmullRomCurve3(circuit.map(p=>new T.Vector3(...p)),true)
 let worstRoute=Infinity
@@ -45,11 +61,36 @@ let worstStop=Infinity,stopName=''
 for(const s of stops){const d=gap(s.point);if(d<worstStop){worstStop=d;stopName=s.id}}
 let worstNode=Infinity,nodeAt=null
 for(const n of autoGraph.nodes){const d=gap(n.p)-Math.min(10,(n.clr||10)*.5);if(d<worstNode){worstNode=d;nodeAt=n.p}}
+if(worstNode<0){gap(nodeAt);console.log('node culprit',name(gap.piece))}
 console.log('clearance: guided route',worstRoute.toFixed(1),'m; stops',worstStop.toFixed(1),'m ('+stopName+'); auto-fly nodes beyond half their clearance',worstNode.toFixed(1),'m',JSON.stringify(nodeAt))
 assert.ok(worstRoute>=8,'cloth within 8 m of the guided route')
 assert.ok(worstStop>=6,'cloth within 6 m of a stop')
 assert.ok(worstNode>=0,'cloth inside an auto-fly node clearance')
-assert.ok(clothPieces.length>=40,"pieces "+clothPieces.length)
+assert.ok(clothPieces.length>=120,"pieces "+clothPieces.length)
+
+// r5-cloth: the atlas courses (as test/courses.mjs flies them, from the terrace and from each place)
+// keep clear of the reach of every piece this round added (r4 laundry and bunting sit by places on
+// purpose: the Washing Lane course sinks under its washing).
+{
+ let worstCourse=Infinity,where=null;const hits=new Set()
+ const places=mergePlaces(stops)
+ for(const mode of ['terrace','local']){
+  const bird=new T.Group(),camera=new T.PerspectiveCamera(60,1.6,.24,4600),pilot=createPilot(camera,bird,world)
+  for(const p of places){
+   if(mode==='terrace')pilot.launch()
+   const path=createCourse(world)
+   path.set(p,bird.position.toArray())
+   if(!path.start(bird.position,pilot))continue
+   let count=0
+   while(path.active&&count++<4500){
+    if(!pilot.follow(1/30,path.advance(1/30)))break
+    if(count%6===0){const q=bird.position.toArray(),d=gap(q,true);if(d<3)hits.add(name(gap.piece)+" <- "+p.name+" "+q.map(Math.round).join(","));if(d<worstCourse){worstCourse=d;where=[p.name,...q.map(Math.round)]}}
+   }
+  }
+ }
+ console.log('clearance: atlas courses',worstCourse.toFixed(1),'m',JSON.stringify(where),[...hits].join('; '))
+ assert.ok(worstCourse>=3,'cloth within 3 m of an atlas course')
+}
 
 // One wind everywhere: a CPU mirror of the drape's steady part (no flutter). At several clocks,
 // every hanging hem must swing downwind (or not at all) and every flag fly downwind.
