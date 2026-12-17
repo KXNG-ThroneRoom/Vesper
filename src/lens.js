@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {rainU,rainGLSL} from './rain.js' // r6-rain: the rain map (wet ground only where it rains)
 
 // Only radiance and colour grading belong here. A uniformly lit frame must
 // stay uniform. All brush placement happens before the scene is projected.
@@ -11,6 +12,7 @@ export function lens(renderer){
  const cam=new T.Camera()
  const uniforms={eye:{value:new T.Matrix4()},project:{value:new T.Matrix4()},unproject:{value:new T.Matrix4()},depthView:{value:frame.depthTexture},clipRange:{value:new T.Vector2()},frame:{value:frame.texture},lights:{value:lights.texture},
                  haze:{value:haze.texture},pixel:{value:new T.Vector2()}}
+ Object.assign(uniforms,rainU) // r6-rain
  const plane=new T.PlaneGeometry(2,2)
  function pass(source){
   return new T.Mesh(plane,new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
@@ -40,7 +42,7 @@ export function lens(renderer){
    }
    gl_FragColor=vec4(sum/24.,1.);
  }`)
- const finish=pass(`
+ const finish=pass(rainGLSL+`
  uniform highp sampler2D depthView;
  uniform vec2 clipRange;
  uniform mat4 eye,project,unproject;
@@ -70,18 +72,60 @@ export function lens(renderer){
    return mix(mix(grain(i),grain(i+vec2(1,0)),f.x),
               mix(grain(i+vec2(0,1)),grain(i+1.),f.x),f.y);
  }
+ // ── r6-rain: wet ground ───────────────────────────────────────────────────────────────────
+ // Rain falls only where the rain map (src/rain.js) says the sky is open: a pixel is "open" when
+ // it is the top surface at its spot (within a few cm of the map) and the slanted rain reaches it.
+ // Open ground gets ring ripples (analytic, two staggered cells per pixel, no texture), puddle
+ // patches with a sharp mirror, and wet stone with a broken sheen. Sheltered ground (under bridges,
+ // decks, awnings, beside walls on the lee side) stays dry: no mirror, no rings.
+ // Seam for a later baked exposure: multiply 'open' below by it.
+ uniform float rainTime;
+ vec4 rainRings(vec2 q,float t){
+   vec2 g=vec2(0.);float glint=0.;
+   for(int l=0;l<3;l++){
+     float sc=l==0?.62:l==1?.47:.83;
+     vec2 qq=q/sc+vec2(float(l)*.37,float(l)*.71);
+     vec2 id=floor(qq),f=fract(qq)-.5;
+     vec3 h=fract(sin(vec3(dot(id,vec2(127.1,311.7)),dot(id,vec2(269.5,183.3)),dot(id,vec2(419.2,371.9)))+float(l)*13.1)*43758.5453);
+     float period=.55+.6*h.z;
+     float ph=fract(t/period+h.z*7.31);
+     vec2 d=f-(h.xy-.5)*.34;
+     float r=length(d);
+     float x=(r-.05-ph*.4)/.045;
+     float amp=(1.-ph)*(1.-ph)*exp(-x*x);
+     float wave=sin(x*2.6)*amp;
+     g+=d/max(r,1e-3)*wave;
+     glint+=amp*smoothstep(.3,1.,-x+.6)*(1.-ph);
+   }
+   return vec4(g,glint,0.);
+ }
  vec3 puddles(vec3 paint){
-   if(eye[3].y>-277.)return paint;
    float z=rangeAt(st);
+   if(z>95.)return paint;
    vec3 ray=(unproject*vec4(st*2.-1.,1.,1.)).xyz;
    vec3 local=ray*(z/-ray.z),p=(eye*vec4(local,1.)).xyz;
-   if(p.y> -324.27 || p.y< -325.45 || z>95.)return paint;
+   bool street=eye[3].y<=-277.&&p.y<=-324.27&&p.y>=-325.45;
+   float top=rainTop(p.xz);
+   float onTop=1.-smoothstep(.1,.35,abs(p.y-top));
+   // away from the floor, only top surfaces near the eye (roofs, decks, the podium, courts)
+   if(!street&&(onTop<=0.||z>60.))return paint;
+   // two slants average to a soft rain-shadow edge instead of a ruled line
+   float open=onTop>0.?onTop*.5*(rainReach3(vec3(p.x,top+.02,p.z),rainLean.xy*.55)+rainReach3(vec3(p.x,top+.02,p.z),rainLean.xy*1.5)):0.;
+   open*=rainLean.z;
+   if(!street&&open<=0.)return paint;
    vec2 q=p.xz;
    float rain=ripple(q*vec2(4.,25.))-.5;
    float wet=smoothstep(.22,.72,ripple(q*vec2(.87,1.5))+.23*rain);
-   vec3 normal=vec3(.012*rain,1.,.035*rain+.012*(ripple(q*3.)-.5));
+   // standing water in the hollows, only where it rains
+   float pool=open*smoothstep(.6,.74,ripple(q*.31+3.7)*.75+ripple(q*1.3)*.25);
+   vec2 fw=fwidth(q);float foot=max(fw.x,fw.y);
+   vec4 rr=rainRings(q,rainTime)*open*(1.-smoothstep(.015,.05,foot));
+   float rk=.012+.022*pool; // ring slope: small, the reflection does the showing
+   vec3 normal=vec3(.012*rain*(1.-pool)+rk*rr.x,1.,(.035*rain+.012*(ripple(q*3.)-.5))*(1.-pool)+rk*rr.y);
+   float dry=mix(.12,1.,open); // sheltered ground keeps a faint damp sheen only
+   float sheen=rr.z*(.05+.1*pool);
    vec3 dir=reflect(normalize(p-eye[3].xyz),normalize(normal));
-   if(dir.y<.02)return paint;
+   if(dir.y<.02)return paint*(1.-.18*pool)+sheen;
    vec3 path=transpose(mat3(eye))*dir;
    vec2 uv;
    float prev=0.;
@@ -94,7 +138,7 @@ export function lens(renderer){
      vec2 edge=min(uv,1.-uv);
      if(min(edge.x,edge.y)<0.)break;
      float gap=-test.z-rangeAt(uv);
-     if(gap>0. && p.y+t*dir.y> -324.){
+     if(gap>0. && t*dir.y>(street?-324.-p.y:.9)){
        if(gap>1.5+t-prev)break;
        float lo=prev,hi=t;
        for(int j=0;j<3;j++){
@@ -105,12 +149,14 @@ export function lens(renderer){
        vec3 image=texture2D(frame,uv).rgb;
        float mask=smoothstep(0.,.1,min(edge.x,edge.y))*(1.-smoothstep(49.,95.,z));
        float fresnel=1.-dir.y;
-       return mix(paint,image*vec3(.95,.95,1.),mask*(.14+.56*wet)*(.3+.7*fresnel));
+       float k=mask*mix(.14+.56*wet,.9,pool)*(.3+.7*fresnel)*dry;
+       return mix(paint*(1.-.18*pool),image*vec3(.95,.95,1.),k)+sheen*(1.+3.*luma(image));
      }
      prev=t;
    }
-   return paint;
+   return paint*(1.-.18*pool)+sheen;
  }
+ // ── end r6-rain ──────────────────────────────────────────────────────────────────────────────
  float contact(){
    float z=rangeAt(st);
    if(z>410.)return 0.;
@@ -153,6 +199,7 @@ export function lens(renderer){
    uniforms.pixel.value.set(1/w,1/h)
   },
   render(scene,camera){
+   camera.updateMatrixWorld() // r6-rain: this frame's pose (it was a frame stale; the wet ground needs exact world positions)
    uniforms.eye.value.copy(camera.matrixWorld)
    uniforms.project.value.copy(camera.projectionMatrix)
    uniforms.unproject.value.copy(camera.projectionMatrixInverse)

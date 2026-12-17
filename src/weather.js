@@ -9,7 +9,7 @@ import {rainU,rainGLSL,bakeRain,updateRain} from './rain.js' // r6-rain
 // Each beam is a soft wedge embedded in the scene. Intervening buildings
 // occlude it, and the colour dies away in the air above the roof.
 // r6-rain: renderer and the moving things to leave out of the rain map (see src/rain.js).
-export function weather(scene,uniforms,renderer=null,exclude=[]){
+export function weather(scene,uniforms,renderer=null,exclude=[],reveal=[]){
  const rand=randomSequence(142)
  function beam(x,y,z,angle,width,length,colour,strength,sway=0){
    const material=new T.ShaderMaterial({transparent:true,side:T.DoubleSide,depthWrite:false,blending:T.AdditiveBlending,
@@ -35,7 +35,7 @@ export function weather(scene,uniforms,renderer=null,exclude=[]){
  for(const [x,z,y] of [[-125,-111,-60],[144,-118,-76],[104,-198,-40],[-209,-261,-66],[-81,-64,-32],[75,-49,-41],[24,-210,-111]]){
    for(let k=-1;k<=1;k++)beam(x+k*13,y,z+32,0,24,122,k?ice:ochre,.29)
  }
- rain(scene,uniforms,renderer,exclude)
+ rain(scene,uniforms,renderer,exclude,reveal)
 }
 
 // ── r6-rain: rain that lives in the world ────────────────────────────────────────────────────
@@ -55,8 +55,9 @@ const lampGLSL=`
  float rainLuma(vec3 c){return dot(c,vec3(.3,.55,.15));}
  vec3 rainFwd(){return -vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]);}
 `
-function rain(scene,uniforms,renderer,exclude){
- if(renderer)bakeRain(scene,renderer,exclude)
+function rain(scene,uniforms,renderer,exclude,reveal){
+ if(renderer)bakeRain(scene,renderer,exclude,reveal)
+ dryShelter(scene)
  const rand=randomSequence(611)
  const coarse=typeof matchMedia!=='undefined'&&matchMedia('(pointer:coarse)').matches
  const U={...uniforms,...rainU}
@@ -84,7 +85,7 @@ function rain(scene,uniforms,renderer,exclude){
  const mat=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
   vertexShader:windGLSL+spillGLSL+rainGLSL+lampGLSL+`
   attribute vec4 drop; uniform float clock;
-  varying vec2 streak; varying vec3 tint; varying vec3 wpos; varying float floorY;
+  varying vec2 streak; varying vec3 tint; varying vec3 wpos; varying float floorY; varying float vw;
   void main(){
     float tier=floor(drop.w),r=fract(drop.w);
     vec3 S=tier<.5?vec3(20.):tier<1.5?vec3(54.,44.,54.):vec3(128.,84.,128.);
@@ -100,7 +101,7 @@ function rain(scene,uniforms,renderer,exclude){
     vec3 vr=vec3(lean.x*speed,-speed,lean.y*speed)-eye;
     float tau=.012+.018*r;
     vec3 d=-vr*tau;
-    float L0=speed*tau,L=length(d),lmax=tier<.5?1.5:tier<1.5?2.4:3.6;
+    float L0=speed*tau,L=length(d),lmax=tier<.5?3.:tier<1.5?4.:4.5;
     if(L>lmax){d*=lmax/L;L=lmax;}
     vec3 tail=p+d;
     // Where the rain stops: march from the upper end, clip the lower end on the surface below it.
@@ -114,7 +115,8 @@ function rain(scene,uniforms,renderer,exclude){
     float weight=open*keep*edge*smoothstep(.5,2.,reach)*(.11+.25*r)*(.78+.44*smoothstep(.3,.85,gst));
     weight*=tier<.5?1.:tier<1.5?.92:.85;
     weight*=1.-smoothstep(470.,505.,p.y); // it rains from the cloud sea down
-    weight*=pow(clamp(L0/max(L,1e-3),.2,1.),.55)*rainLean.z; // a longer smear spreads the same light
+    weight*=pow(clamp(L0/max(L,1e-3),.1,1.),.3)*rainLean.z; // a longer smear spreads the light (partly: the eye reads speed lines as brighter than they are)
+    weight*=1.+1.3*smoothstep(10.,50.,length(eye)); // in flight the rain is a rush of lines, not a veil
     vec3 tip=(viewMatrix*vec4(p,1.)).xyz,tl=(viewMatrix*vec4(tail,1.)).xyz;
     if(weight<=1e-4||tip.z>-.3){gl_Position=vec4(2.,2.,2.,1.);return;}
     if(tl.z>-.3)tl=mix(tip,tl,(tip.z+.3)/(tip.z-tl.z));
@@ -124,6 +126,7 @@ function rain(scene,uniforms,renderer,exclude){
     float back=clamp((rainLuma(rainLamp(p+vdir*3.))-rainLuma(lamp))*5.,0.,1.);
     vec3 tl3=vec3(sign(p.x)*2.32,p.x<0.?.17:1.16,-3.38); // the Terrace lanterns, close by at the opening
     float gold=exp(-.58*length(p-tl3));
+    vw=weight;
     tint=weight*(vec3(.5,.72,.95)+lamp*(2.4+6.*back)+gold*vec3(3.2,1.34,.32));
     vec3 v=mix(tip,tl,uv.y);
     vec2 dir=tl.xy*tip.z-tip.xy*tl.z;
@@ -134,12 +137,17 @@ function rain(scene,uniforms,renderer,exclude){
     streak=uv;
     wpos=mix(p,tail,uv.y);
   }`,
-  fragmentShader:busGLSL+`varying vec2 streak;varying vec3 tint;varying vec3 wpos;varying float floorY;
+  fragmentShader:busGLSL+`varying vec2 streak;varying vec3 tint;varying vec3 wpos;varying float floorY;varying float vw;
   void main(){
     if(wpos.y<floorY)discard; // the drop ends on the surface it hit
     float falloff=(1.-smoothstep(.05,.5,abs(streak.x-.5)))*(1.-.82*streak.y);
     // Additive: attenuate by the opaque air only (never add busAir.rgb to zero-alpha pixels).
-    vec3 c=busLamp(tint)*(1.-busAir(wpos,distance(wpos,cameraPosition)).a);
+    vec3 c=busLamp(tint);
+    // The Belfry eye's searchlight (src/bus.js): drops inside the cone flare, far more when the
+    // beam comes toward the eye (water scatters forward).
+    float sp=busSpotAt(wpos);
+    if(sp>0.){float fwd=max(dot(busSpotD.xyz,normalize(cameraPosition-wpos)),0.);c+=busSpotC.rgb*sp*vw*(2.2+14.*pow(fwd,6.));}
+    c*=1.-busAir(wpos,distance(wpos,cameraPosition)).a;
     gl_FragColor=vec4(c,falloff);
   }`})
  const streaks=new T.Mesh(g,mat)
@@ -165,7 +173,7 @@ function rain(scene,uniforms,renderer,exclude){
  const curtainMat=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,
   vertexShader:windGLSL+spillGLSL+rainGLSL+lampGLSL+`
   attribute vec4 veil; uniform float clock;
-  varying vec2 q; varying vec4 info; varying vec3 wpos; varying vec3 glow;
+  varying vec2 q; varying vec4 info; varying vec3 wpos; varying vec3 glow; varying vec3 wdir;
   void main(){
     const vec3 per=vec3(720.,170.,720.);
     vec3 base=veil.xyz*per;
@@ -190,10 +198,11 @@ function rain(scene,uniforms,renderer,exclude){
     float heavy=.16+.84*smoothstep(.38,.86,g);
     info=vec4(vis*heavy*rainLean.z,along*tall,veil.w,g);
     glow=rainLamp(p);
+    wdir=vec3(normalize(W.xz+1e-4),length(W.xz));
     gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
   }`,
   fragmentShader:noise+busGLSL+rainGLSL+`
-  varying vec2 q; varying vec4 info; varying vec3 wpos; varying vec3 glow;
+  varying vec2 q; varying vec4 info; varying vec3 wpos; varying vec3 glow; varying vec3 wdir;
   void main(){
     // The sheet ends on the first surface below it; under a deck there is no sheet at all.
     float top=rainTop(wpos.xz);
@@ -207,8 +216,16 @@ function rain(scene,uniforms,renderer,exclude){
     float s=smoothstep(.5,.86,.62*a+.5*b);
     float fade=smoothstep(0.,.14,q.x)*(1.-smoothstep(.86,1.,q.x))*smoothstep(0.,.2,q.y)*(1.-smoothstep(.72,1.,q.y));
     float haze=.35+.65*smoothstep(.2,.8,n(vec2(q.x*5.+info.z*40.,q.y*2.+clock*.05)));
-    float k=info.x*fade*haze*(.03+.09*s)*land;
-    vec3 c=busLamp((vec3(.5,.74,1.)+glow*3.2)*k)*(1.-busAir(wpos,distance(wpos,cameraPosition)).a);
+    // Sheets: bands of heavy rain in world space, travelling downwind (shared by every veil, so a
+    // front crosses the district as one moving wall), each band torn by noise.
+    float ph=dot(wpos.xz,wdir.xy)*.0095-clock*(.16+.012*wdir.z)+.35*n(wpos.xz*.006+vec2(0.,clock*.03));
+    float front=smoothstep(.15,.9,.5+.5*sin(ph*6.2832));
+    float shaft=smoothstep(.3,.75,n(vec2(dot(wpos.xz,vec2(-wdir.y,wdir.x))*.05,wpos.y*.004+clock*.35)));
+    float k=info.x*fade*haze*(.03+.09*s)*land*(.3+1.3*front)*(.6+.7*shaft);
+    vec3 c=busLamp((vec3(.5,.74,1.)+glow*3.2)*k);
+    float sp=busSpotAt(wpos);
+    if(sp>0.)c+=busSpotC.rgb*sp*k*2.5;
+    c*=1.-busAir(wpos,distance(wpos,cameraPosition)).a;
     gl_FragColor=vec4(c,1.);
   }`})
  const curtains=new T.Mesh(cg,curtainMat)
@@ -306,7 +323,7 @@ function rain(scene,uniforms,renderer,exclude){
       if(dd>best){best=dd;dir=dk;}
     }
     float h1=h0-best;
-    if(best<1.6||best>36.||h0-rainTop(xz+dir*2.2)<1.4||h22(cell*1.7+5.).y>.8){hide();return;}
+    if(best<1.6||best>36.||h0-rainTop(xz+dir*2.2)<1.4||h22(cell*1.7+5.).y>.85){hide();return;}
     if(rainReach(vec3(xz.x,h0,xz.y),lean,.35)<.5){hide();return;}
     // The edge: bisect once between the high texel and the low one.
     vec2 e=xz+dir*(rainTop(xz+dir*.5)>h0-.5?1.1:.65); // edge plus a lip, so the thread clears the wall
@@ -315,21 +332,24 @@ function rain(scene,uniforms,renderer,exclude){
     vec2 eb=e+lean*F*.5;vec3 B=vec3(eb.x,h0-F,eb.y);
     float dist=distance(.5*(A+B),cameraPosition);
     if(distance(A,cameraPosition)>S*.6&&distance(B,cameraPosition)>S*.6){hide();return;}
-    float period=seed<.2?.06+.06*seed:.3+1.6*seed;   // a few run as streams, most bead slowly
+    float period=seed<.2?.06+.06*seed:.16+.55*seed;   // a few run as streams, the rest bead steadily
     vec3 V=cameraPosition-A;
     vec3 lampA=rainLamp(A+vec3(dir.x,0.,dir.y)*.6),lampB=rainLamp(B+vec3(0.,.5,0.));
     vec3 p;
     if(part<.5){
       vec3 right=normalize(vec3(-V.z,0.,V.x)+1e-5);
-      float w=.008+.0016*distance(mix(A,B,position.y),cameraPosition);
+      float dv=distance(mix(A,B,position.y),cameraPosition);
+      float w=max(.016,.0024*dv);  // about 1.5 px wide at any distance, a finger's width up close
       p=mix(A,B,position.y)+right*position.x*w;
-      vTint=(vec3(.42,.58,.78)*.9+mix(lampA,lampB,position.y)*4.)*(.02/w)*(1.-smoothstep(S*.4,S*.6,dist));
+      // Cool and dim in the dark; bright only where a lamp is near (the bead catches the lamp).
+      vec3 lampT=mix(lampA,lampB,position.y);
+      vTint=(vec3(.42,.58,.78)*.45+lampT*7.*smoothstep(.01,.12,rainLuma(lampT)))*(1.-smoothstep(S*.4,S*.6,dist));
     }else{
       float R=.16+.08*seed;
       float grow=max(1.,2.2*px*distance(B,cameraPosition)/R);
       R*=grow;
       p=B+vec3(position.x*R,.006,position.y*R);
-      vTint=(vec3(.42,.58,.78)*.5+lampB*3.4)/(grow*grow)*(1.-smoothstep(S*.4,S*.6,dist))*(seed<.2?1.:.55);
+      vTint=(vec3(.42,.58,.78)*.4+lampB*4.5)/(grow*grow)*(1.-smoothstep(S*.4,S*.6,dist))*(seed<.2?1.:.55);
     }
     wpos=p;
     vInfo=vec4(fract(clock/(seed<.2?.18:max(period,.3))+seed*13.),1.,seed*91.,F);
@@ -370,14 +390,17 @@ function rain(scene,uniforms,renderer,exclude){
       float s=vq.y*F;                       // metres fallen at this fragment
       float t=sqrt(2.*s/9.8);               // seconds to get here
       float vel=9.8*t+.4;
-      float len=.08+vel*.035;               // bead + its motion smear, in metres
+      float len=.06+vel*.03;               // bead + its motion smear, in metres
       float ph=fract((clock-t)/period+vInfo.z);
       float bead=1.-smoothstep(0.,len/(vel*period),ph);
-      a=bead*(1.-smoothstep(.15,.5,abs(vq.x)))*2.4;
-      a+=(period<.13?.16:.035)*(1.-smoothstep(.2,.5,abs(vq.x)))*(1.-.6*vq.y); // a faint wet rope; a stream reads as a thin rope
+      float across=1.-smoothstep(.1,.5,abs(vq.x));
+      // the water leaves the eave as beads; a few metres down they break up and thin out
+      a=bead*across*1.8*(1.-.5*smoothstep(4.,30.,s));
+      a+=period<.13?.22*across*(1.-smoothstep(1.,6.,s)):0.; // a steady stream: a short glassy rope
     }
     if(a<=.002)discard;
-    vec3 c=busLamp(vTint)*(1.-busAir(wpos,distance(wpos,cameraPosition)).a);
+    vec3 c=busLamp(vTint)+busSpotC.rgb*busSpotAt(wpos)*.6; // the searchlight catches crowns and beads
+    c*=1.-busAir(wpos,distance(wpos,cameraPosition)).a;
     gl_FragColor=vec4(c,min(a,1.5));
   }`})
  const impacts=new T.Mesh(ig,impMat)
@@ -385,4 +408,24 @@ function rain(scene,uniforms,renderer,exclude){
  impacts.renderOrder=8
  impacts.onBeforeRender=()=>{ig.instanceCount=Math.round(NI*level())}
  scene.add(impacts)
+}
+
+// The painted street (src/paint.js) lays a wet sheen and lamp reflections on every floor surface.
+// Under bridges, decks and awnings the ground is dry: patch the paint shader from here so paint.js
+// keeps no rain code (one anchor line; if the anchor ever changes, this quietly does nothing and
+// dataset.rainDry reports 0).
+const DRY_ANCHOR='float wetLight=wash(world.xz*vec2(3.3,.76));'
+function dryShelter(scene){
+ let n=0
+ scene.traverse(o=>{for(const m of [].concat(o.material||[])){
+  if(!m.isShaderMaterial||m.userData.rainDry)continue
+  const fs=String(m.fragmentShader)
+  if(!fs.includes('#define BUS_PAINT')||!fs.includes(DRY_ANCHOR))continue
+  m.fragmentShader=fs.replace('#define BUS_PAINT 1\n','#define BUS_PAINT 1\n'+rainGLSL)
+   .replace(DRY_ANCHOR,DRY_ANCHOR+`
+    if(world.y<-324.){float rt=rainTop(world.xz);wetLight*=mix(.28,1.,step(abs(world.y-rt),.35)*rainReach3(vec3(world.x,rt+.02,world.z),rainLean.xy));}`)
+  for(const k in rainU)if(!(k in m.uniforms))m.uniforms[k]=rainU[k]
+  m.userData.rainDry=true;m.needsUpdate=true;n++
+ }})
+ if(typeof document!=='undefined')document.documentElement.dataset.rainDry=String(n)
 }

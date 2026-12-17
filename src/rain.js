@@ -94,19 +94,21 @@ function solid(o,skip){
  const m=o.material
  if(!m||Array.isArray(m)||m.transparent||m.depthWrite===false||m.visible===false)return false
  if(o.geometry?.isInstancedBufferGeometry&&!o.isInstancedMesh)return false // GPU-placed (lamps, cars, rain)
- if(o.onBeforeRender!==T.Object3D.prototype.onBeforeRender)return false   // moved every frame
+ if(o.onBeforeRender!==T.Object3D.prototype.onBeforeRender&&o.name!=='eye')return false // moved every frame (the eye's hook only sets uniforms)
  if(o.isInstancedMesh&&o.count===0)return false
  for(let q=o;q;q=q.parent){
   if(q.visible===false||skip.has(q))return false
-  if(/traffic|blimp|gondola/.test(q.name))return false
+  if(/traffic|blimp|gondola|swing|folk|people/.test(q.name))return false
  }
  return true
 }
 
 // The bake. One render of the static city from above with a trivial height shader, read back once.
 // Returns the milliseconds spent on the main thread (the read-back finishes asynchronously).
-export function bakeRain(scene,renderer,exclude=[]){
+export function bakeRain(scene,renderer,exclude=[],reveal=[]){
  const t0=performance.now()
+ // Groups hidden at boot but shown in flight (the south city) belong in the map: show them for the bake.
+ const shown=reveal.filter(o=>o&&!o.visible);for(const o of shown)o.visible=true
  const skip=new Set(exclude.filter(Boolean))
  const target=new T.WebGLRenderTarget(W,H,{depthBuffer:true,stencilBuffer:false})
  target.texture.generateMipmaps=false
@@ -144,6 +146,7 @@ export function bakeRain(scene,renderer,exclude=[]){
  renderer.setRenderTarget(prevTarget);renderer.setClearColor(clear,alpha)
  scene.overrideMaterial=prevOverride;scene.background=prevBg
  for(const o of marked)o.layers.disable(LAYER)
+ for(const o of shown)o.visible=false
  mat.dispose()
  // Frame 0 already reads the render target itself (RGBA8, same encoding in .rg). The read-back
  // runs asynchronously (no GPU stall at boot); then the map shrinks to RG8 and the target with
@@ -191,3 +194,5 @@ export function updateRain(camera,t,weight=1){
  }
  rainU.rainTime.value=t
 }
+export {solid as rainSolid} // debug and tools: the filter the bake uses
+if(typeof globalThis!=='undefined')globalThis.vesperRain=rainU // inspection tools (tools/rain-fly.mjs)

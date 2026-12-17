@@ -1,6 +1,7 @@
 // r6-rain: frame-time A/B for the rain. Renders posed views N times with a 1-pixel
 // read-back after each frame (so the GPU work is inside the timing) and prints the median ms.
-//   node tools/rain-bench.mjs [old-weather.js]   (optional file replaces src/weather.js for the A side)
+//   node tools/rain-bench.mjs [old-weather.js | dir]   (a file replaces src/weather.js; a directory replaces
+//   every src/<name>.js it holds, for an A side spanning several modules)
 import {chromium} from 'playwright-core'
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
@@ -8,12 +9,18 @@ import {build} from 'esbuild'
 import {resolve,join} from 'node:path'
 mkdirSync('after/_probe',{recursive:true})
 const alt=process.argv[2]
-const swap={name:'weather',setup(b){if(alt)b.onLoad({filter:/src[\\/]weather\.js$/},()=>({contents:readFileSync(alt,'utf8'),resolveDir:resolve('src'),loader:'js'}))}}
+import {statSync,existsSync} from 'node:fs'
+const swap={name:'swap',setup(b){if(!alt)return
+ const dir=statSync(alt).isDirectory()
+ b.onLoad({filter:/src[\\/][\w-]+\.js$/},a=>{const name=a.path.split(/[\\/]/).pop(),f=dir?join(alt,name):(name==='weather.js'?alt:null)
+  return f&&existsSync(f)?{contents:readFileSync(f,'utf8'),resolveDir:resolve('src'),loader:'js'}:undefined})}}
 const views=[
  {name:'street',eye:[-1.35,-323.4,-40],at:[-1,-325,-46],clock:30},
  {name:'quarter',eye:[1,-323.4,-24],at:[1,-322.5,-60],clock:30},
  {name:'chase',eye:[60,40,-120],at:[0,20,-260],clock:30},
  {name:'aerial',eye:[0,260,60],at:[0,0,-300],clock:30},
+ {name:'washing',eye:[-101,-323.4,-138],at:[-101,-324.5,-165],clock:30},
+ {name:'beam',eye:[70,80,-170],at:[-18,72,-223],clock:60},
 ]
 const code=readFileSync('src/main.js','utf8')+`
 window.__bench=(views,n)=>{
