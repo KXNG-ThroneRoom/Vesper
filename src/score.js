@@ -517,7 +517,8 @@ function connectScore(ctx, samples) {
     const cover = clamp(num(o.cover, 0), 0, 1);
     const tau = cover > .2 ? .16 : .74;
     const yy = num(o.y, 0);
-    steer(K.rain, (.33 - .21 * cover) * (1 - 0.4 * smooth(-215, -305, yy)) * (1 - 0.8 * smooth(250, 560, yy)), tau);
+    const rainOn = clamp(num(o.rain, 1), 0, 1); // r7-polish: the page's Rain switch (eased 0..1) fades the rain out
+    steer(K.rain, rainOn * (.33 - .21 * cover) * (1 - 0.4 * smooth(-215, -305, yy)) * (1 - 0.8 * smooth(250, 560, yy)), tau);
 
     // Train
     const tx = num(o.trainX, NaN), ty = num(o.trainY, NaN), tz = num(o.trainZ, NaN);
@@ -629,7 +630,7 @@ function connectScore(ctx, samples) {
     steer(K.chasm, 0.05 + 0.13 * depth - 0.05 * floor + 0.03 * sky, 0.8);
     steer(K.chasmLp, 450 + 1100 * depth - 750 * floor - 150 * sky, 0.8);
     steer(K.rainLp, (3800 + 8000 * (1 - depth)) * (1 - .82 * cover) * (1 - 0.55 * sky), tau);
-    steer(K.rainVerb, 0.03 + 0.12 * depth - 0.06 * floor, 0.8);
+    steer(K.rainVerb, rainOn * (0.03 + 0.12 * depth - 0.06 * floor), 0.8); // r7-polish: rainOn
     steer(K.wind, (0.075 + 0.11 * alt + 0.08 * sky + 0.04 * s) * (1 - .48 * cover) * (1 - 0.6 * floor), tau);
     steer(K.windF, 230 + 160 * alt, 0.8);
     steer(K.air, 0.16 * Math.pow(s, 1.6) * (0.75 + 0.25 * alt), 0.25);

@@ -30,4 +30,29 @@ try{
  assert.equal(errors.length,0)
  await p.close()
  }
+
+ // r7-polish: the Rain switch. K and the bar button turn it off and on; the choice survives a reload.
+ {
+ const p=await browser.newPage({viewport:{width:1180,height:760}})
+ const errors=[]
+ p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,130))})
+ await p.goto(url);await p.waitForSelector('canvas[data-ready]')
+ await p.evaluate(()=>{try{localStorage.removeItem('vesper.rain')}catch{}});await p.reload();await p.waitForSelector('canvas[data-ready]')
+ const state=()=>p.evaluate(()=>({rain:document.documentElement.dataset.rain,pressed:document.getElementById('rain').getAttribute('aria-pressed'),saved:localStorage.getItem('vesper.rain')}))
+ assert.deepEqual(await state(),{rain:'on',pressed:'true',saved:null})
+ await p.keyboard.press('k')
+ await p.waitForFunction(()=>document.documentElement.dataset.rain==='off',null,{timeout:8000}) // dries out, then the draws stop
+ assert.deepEqual(await state(),{rain:'off',pressed:'false',saved:'off'})
+ await p.reload();await p.waitForSelector('canvas[data-ready]')
+ assert.deepEqual(await state(),{rain:'off',pressed:'false',saved:'off'},'off survives a reload')
+ await p.click('#rain')
+ assert.deepEqual(await state(),{rain:'on',pressed:'true',saved:'on'})
+ await p.keyboard.press('k');await p.keyboard.press('k') // off and straight back on
+ assert.equal((await state()).rain,'on')
+ await p.reload();await p.waitForSelector('canvas[data-ready]')
+ assert.deepEqual(await state(),{rain:'on',pressed:'true',saved:'on'},'on survives a reload')
+ console.log('rain switch',errors)
+ assert.equal(errors.length,0)
+ await p.close()
+ }
 }finally{await browser.close()}

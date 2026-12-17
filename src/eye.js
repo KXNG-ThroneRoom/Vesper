@@ -11,8 +11,9 @@
 //
 // The searchlight sweeps the city in a patient, deterministic patrol (a pure function of the scene
 // clock), lingers on places (the Terrace, the Lamplighters' Bridge, the Loggia of Hours, the Belfry
-// Cut, the avenue, a few windows, the express) and now and then finds the glider: it slews onto it,
-// narrows its lids and iris, holds and tracks for a few seconds, blinks and lets go. It never lights
+// Cut, the avenue, a few windows, the express). r7-polish: it never looks for the glider any more. The
+// patrol steers clear of the player (the glider in flight, the camera always), so the beam only ever
+// crosses him in passing, quickly, and its light on him is a soft wash (eyeGentle). It never lights
 // the upper city: the pitch stops at the horizon. Its light lands on every surface that goes through
 // bus() (src/bus.js busSpot*), reaching only as far as the first solid the axis meets (one segmented
 // march of the collision world per frame, ~0.04 ms).
@@ -26,6 +27,7 @@ import {busGLSL,busSpotUniforms} from './bus.js'
 import {writer,sprites,PART,MAT,rgb,v3} from './eye-kit.js'
 import {billboards,makeAtlas,FLICKER_GLSL} from './billboard.js'
 import {blimpPosition} from './blimp.js'
+import {rainU} from './rain.js' // r7-polish: the Rain switch dims the rain in the beam
 
 // The eye's centre and the dial behind it (world). The Belfry's south face is at z -375; its
 // pilasters stand 1.34 m proud, so the dial drum hangs in front of them.
@@ -33,28 +35,35 @@ export const EYE={x:31,y:109,z:-366.8,R:4}
 export const DIAL={x:31,y:109,z:-373.3,R:8.2}
 const C=[EYE.x,EYE.y,EYE.z],R=EYE.R
 const LIMIT={yaw:1.7,down:-1.36,up:-.02} // radians; up stops at the horizon: the eye looks down only
-const BEAM={open:.056,lock:.038,r0:1.1,reach:900} // half-angles (rad), lens aperture radius, far reach
+const BEAM={open:.056,r0:1.1,reach:900} // half-angle (rad), lens aperture radius, far reach
+// r7-polish: the player keeps out of the beam. Within AVOID.r (rad, seen from the eye) of him the aim is
+// pushed off him smoothly; at most it stays AVOID.min away, just outside the cone's edge (BEAM.open).
+const AVOID={r:.16,min:.08}
+// r7-polish: the beam's light on the glider: a fraction of the city's, never more than a wash.
+const GENTLE={k:.22,max:.5}
 const COLD=[.88,.94,1] // the eye's light: colder than any lamp in the city
 
 // ── Where it looks ───────────────────────────────────────────────────────────────────────────
 // A patrol of places, each held for `hold` seconds with a slow searching drift of `drift` metres,
-// joined by slews of `slew` seconds. 'sweep' walks the aim from a to b over the hold. Kinds 'train'
+// joined by slews of `slew` seconds (r7-polish: 2-3 s, smootherstep eased, then a critically damped spring). 'sweep' walks the aim from a to b over the hold. Kinds 'train'
 // and 'blimp' follow moving things. Lines of sight measured from the lens (tools/eye-poi.mjs).
 const PATROL=[
- {at:[0,1,-14],hold:9,drift:3,slew:4.5,name:'terrace'},
- {at:[0,40.5,21.5],hold:6,drift:1.5,slew:3,name:'board-expected'},    // the great board behind the terrace
- {sweep:[[-6,-30,-300],[2,-26,-150]],hold:10,slew:4,name:'avenue'},
- {at:[-70,-118,-150],hold:8,drift:4,slew:4,name:'lamplighters-bridge'},
- {at:[-50,-28,-161],hold:6,drift:2,slew:3.5,name:'window'},
- {at:[-55,43,-113],hold:7,drift:2,slew:4,name:'loggia-of-hours'},
- {kind:'train',hold:9,slew:3.5,name:'express'},
- {at:[26,4,-214],hold:5,drift:2,slew:3,name:'window'},
- {at:[30,-111,-300],hold:7,drift:5,slew:4,name:'belfry-cut'},
- {sweep:[[-40,63,-249],[-104,93,-298]],hold:8,slew:4,name:'facades'},
- {at:[100,17,-210],hold:6,drift:2,slew:4,name:'window'},
- {at:[131,97.5,-145],hold:6,drift:1.5,slew:4,name:'board-unrecorded'}, // the gilt great board on the circuit
- {at:[-48,-118,-181],hold:7,drift:6,slew:4,name:'market'},
- {at:[-171,-32,-323],hold:6,drift:3,slew:4.5,name:'window'},
+ // r7-polish: the Terrace hold now lands on the tower ahead and to the right (it used to sit on the
+ // opening's camera, 10 m in front of the visitor); the beam still reaches toward the opening frame.
+ {at:[52,8,-74],hold:9,drift:3,slew:3,name:'terrace'},
+ {at:[0,40.5,21.5],hold:6,drift:1.5,slew:2.4,name:'board-expected'},    // the great board behind the terrace
+ {sweep:[[-6,-30,-300],[2,-26,-150]],hold:10,slew:2.6,name:'avenue'},
+ {at:[-70,-118,-150],hold:8,drift:4,slew:2.6,name:'lamplighters-bridge'},
+ {at:[-50,-28,-161],hold:6,drift:2,slew:2.2,name:'window'},
+ {at:[-55,43,-113],hold:7,drift:2,slew:2.6,name:'loggia-of-hours'},
+ {kind:'train',hold:9,slew:2.4,name:'express'},
+ {at:[26,4,-214],hold:5,drift:2,slew:2.2,name:'window'},
+ {at:[30,-111,-300],hold:7,drift:5,slew:2.6,name:'belfry-cut'},
+ {sweep:[[-40,63,-249],[-104,93,-298]],hold:8,slew:2.6,name:'facades'},
+ {at:[100,17,-210],hold:6,drift:2,slew:2.6,name:'window'},
+ {at:[131,97.5,-145],hold:6,drift:1.5,slew:2.6,name:'board-unrecorded'}, // the gilt great board on the circuit
+ {at:[-48,-118,-181],hold:7,drift:6,slew:2.6,name:'market'},
+ {at:[-171,-32,-323],hold:6,drift:3,slew:3,name:'window'},
 ]
 const CYCLE=PATROL.reduce((s,p)=>s+p.hold+p.slew,0)
 
@@ -355,7 +364,7 @@ const LIGHT_VERT=`
    if(kind<1.5){
     vec3 toCam=normalize(cameraPosition-lensP);
     vIn=smoothstep(.985,.9995,dot(toCam,beamD.xyz));
-    size=mix(clamp(dc*.03,1.2,9.),clamp(dc*.042,2.5,12.),vIn*vIn); // r6-eye follow-up: capped when it stares at you
+    size=clamp(dc*.03,1.2,9.); // r7-polish: never swells when it points your way
    }
    vec3 R=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]),U=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
    p=c+(R*corner.x+U*corner.y)*size+normalize(cameraPosition-c)*(kind<1.5?min(2.5,dc*.1):.3);
@@ -364,7 +373,7 @@ const LIGHT_VERT=`
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
  }`
 const LIGHT_FRAG=`
- uniform vec4 beamA,beamD,eyeLook;uniform float beamL,beamI,beamInside,beamNear,clock;uniform vec3 lensP;
+ uniform vec4 beamA,beamD,eyeLook;uniform float beamL,beamI,beamInside,beamNear,clock,rainAir;uniform vec3 lensP;
  varying vec3 vW;varying vec4 vK,vC;varying float vIn;
  ${busGLSL}
  ${FLICKER_GLSL}
@@ -437,9 +446,10 @@ const LIGHT_FRAG=`
    // Forward scatter brightens the shaft seen back toward the lens; in or near the cone (beamNear)
    // most of that bloom goes, the rain dims, and a soft clip keeps the whole shaft under a ceiling
    // that drops from 1.1 to .6 there, so the glider and the frame stay readable when it locks on.
-   float ph=.55+2.6*(1.-.65*beamNear)*pow(max(dot(-r,D),0.),8.);
-   c=COLD*beamI*(sum*.05*ph+rain*min(.5+ph*.5,1.4)*(1.-.45*beamNear));
-   float cap=mix(1.1,.6,beamNear);
+   // r7-polish: near the cone the bloom all but goes (was 65%), the rain dims more, the ceiling drops to .4.
+   float ph=.55+2.6*(1.-.92*beamNear)*pow(max(dot(-r,D),0.),8.);
+   c=COLD*beamI*(sum*.05*ph+rain*rainAir*min(.5+ph*.5,1.4)*(1.-.65*beamNear));
+   float cap=mix(1.1,.4,beamNear);
    c=cap*(1.-exp(-c/cap));
    vec3 mid=O+r*(.5*(t0+t1));
    c*=1.-.75*busAir(mid,distance(mid,O)).a;
@@ -450,6 +460,7 @@ const LIGHT_FRAG=`
     // a hard white core with a soft-clipped rim: dazzling straight down the beam, never a white-out
     float core=exp(-r2*40.),halo=exp(-r2*6.)*.3*(1.-.5*vIn),streak=exp(-q.y*q.y*900.)*exp(-abs(q.x)*3.)*(.2+.5*vIn);
     float g=eyeLook.x*(core*2.+halo*.8+streak)*(.45+vIn*.9);
+    g*=1.-beamNear; // r7-polish: no glare sprite when the camera is in or near the cone
     c=COLD*1.4*(1.-exp(-g/1.4));
    }else{
     float f=kind<2.5?1.:kind<3.5?vesperFlicker(floor(vC.w/8.),mod(vC.w,8.),clock):eyeLook.z;
@@ -470,8 +481,19 @@ function anglesTo(p){
  return [clampv(Math.atan2(dx,dz),-LIMIT.yaw,LIMIT.yaw),clampv(Math.atan2(dy,Math.hypot(dx,dz)),LIMIT.down,LIMIT.up)]
 }
 let watched=null,watchOn=()=>false
-// src/main.js tells the eye who to watch: the glider's root, and whether he is in flight.
+// src/main.js tells the eye who to keep its beam off: the glider's root, and whether he is in flight.
 export function eyeWatch(root,active){watched=root;watchOn=active}
+// r7-polish: the glider's own copy of the spot colour (GENTLE: a soft wash, never a glare). eyeGentle(root)
+// swaps it into every bus() material under root; call it after busLink (src/main.js does).
+const gentleC={value:new T.Vector4(0,0,0,.9995)}
+export function eyeGentle(root){
+ let n=0
+ root?.traverse(o=>{for(const m of [].concat(o.material||[])){
+  if(!m.isShaderMaterial||!m.uniforms?.busSpotC||m.uniforms.busSpotC===gentleC)continue
+  m.uniforms.busSpotC=gentleC;m.needsUpdate=true;n++
+ }})
+ return n
+}
 
 export function eye(scene,u,world,{track}={}){
  const t0=typeof performance!=='undefined'?performance.now():0
@@ -493,6 +515,7 @@ export function eye(scene,u,world,{track}={}){
   beamA:{value:new T.Vector4(...C,0)},
   beamD:{value:new T.Vector4(0,0,1,.05)},
   beamL:{value:100},beamI:{value:1},beamInside:{value:0},beamNear:{value:0},
+  rainAir:rainU.rainAir, // r7-polish
   lensP:{value:new T.Vector3(...C)},
  }
  const solid=new T.Mesh(W.geometry(),new T.ShaderMaterial({uniforms:uni,vertexShader:SOLID_VERT,fragmentShader:SOLID_FRAG,side:T.DoubleSide}))
@@ -502,9 +525,10 @@ export function eye(scene,u,world,{track}={}){
  light.name='eye-light';light.frustumCulled=false;light.renderOrder=10
  scene.add(solid,light)
 
- // ── the brain: patrol (pure function of t), noticing the glider (state), springs on the angles
- const st={pp:null,pv:[0,0,0],t:null,yaw:0,pitch:-.3,vy:0,vp:0,mode:'patrol',since:0,next:9,lock:0,lost:0,los:0,losAt:-1,reach:300,blinkAt:-9,release:0}
- const tmp=new T.Vector3(),A=new T.Vector3(),Bv=new T.Vector3()
+ // ── the brain: patrol (pure function of t) that steers clear of the player, springs on the angles.
+ // r7-polish: no noticing, no lock, no tracking. `lock` stays 0 (kept in the state for old tools).
+ const st={t:null,yaw:0,pitch:-.3,vy:0,vp:0,mode:'patrol',lock:0,reach:300}
+ const tmp=new T.Vector3(),pl=new T.Vector3()
  const trainAt=(t)=>{
   if(!track)return [0,-40,-200]
   const x=((t*32+299)%800)-260-28 // the express (src/main.js), aimed at its middle carriages
@@ -530,13 +554,19 @@ export function eye(scene,u,world,{track}={}){
   const ph=(m-cur.slew)/cur.hold,b=aim(cur,t,ph)
   return {yaw:b[0],pitch:b[1],settle:m-cur.slew,name:cur.name}
  }
- // the eye can see him: in its field, in range, nothing solid between
- function sees(p){
-  const [yaw,pitch]=anglesTo(p),dx=p[0]-C[0],dy=p[1]-C[1],dz=p[2]-C[2]
-  const raw=Math.atan2(dx,dz),rp=Math.atan2(dy,Math.hypot(dx,dz)),d=Math.hypot(dx,dy,dz)
-  if(Math.abs(raw)>LIMIT.yaw||rp<LIMIT.down||rp>.25||d>700||d<12)return false
-  A.set(...C);Bv.set(dx/d,dy/d,dz/d);A.addScaledVector(Bv,5)
-  return march(A,Bv,d-9)>=d-11
+ // r7-polish: push an aim off a point the eye must not dwell on. Works in angles seen from the eye
+ // (yaw scaled by cos pitch). Smooth in the aim and the point: inside AVOID.r the distance d becomes
+ // d+(r-d)^2*(1-min/r)/r, which is min at d=0 and meets d with matching slope at r.
+ function avoid(g,p){
+  const dx=p.x-C[0],dy=p.y-C[1],dz=p.z-C[2],h=Math.hypot(dx,dz)
+  if(h<12)return g
+  const py=Math.atan2(dx,dz),pp=Math.atan2(dy,h),cp=Math.cos(pp)
+  if(Math.abs(py)>LIMIT.yaw+AVOID.r||pp>LIMIT.up+AVOID.r)return g // out of the beam's reach anyway
+  const ax=wrapA(g[0]-py)*cp,ay=g[1]-pp,d=Math.hypot(ax,ay)
+  if(d>=AVOID.r)return g
+  const r=AVOID.r,d2=d+(r-d)*(r-d)*(1-AVOID.min/r)/r
+  const nx=d>1e-5?ax/d:0,ny=d>1e-5?ay/d:-1 // dead on: slide down, in front of him
+  return [py+nx*d2/Math.max(cp,.2),Math.max(LIMIT.down,Math.min(LIMIT.up,pp+ny*d2))]
  }
  function march(o,dir,max){
   if(!world)return max
@@ -553,37 +583,13 @@ export function eye(scene,u,world,{track}={}){
   const dt=jump?0:Math.min(t-st.t,1.5)
   if(!jump&&dt<=0){inside(camera);return}
   st.t=t
-  // the glider
-  const player=watched&&watchOn()&&watched.visible?watched.position.toArray():null
-  if(jump){st.mode='patrol';st.next=t+(player?3:9);st.lock=0}
-  if(player&&!st.pp)st.next=Math.min(st.next,t+3+3*hash(Math.floor(t))) // a new flight: it notices him soon
-  if(st.mode==='patrol'){
-   if(player&&t>=st.next){
-    if(sees(player)){st.mode='acquire';st.since=t;st.lost=0}
-    else st.next=t+1.5
-   }
-  }else if(!player){st.mode='patrol';st.next=t+12;st.release=t}
-  else{
-   if(t-st.losAt>.4){st.losAt=t;st.los=sees(player)?1:0}
-   st.lost=st.los?0:st.lost+dt
-   const held=t-st.since
-   if(st.mode==='acquire'&&held>5)st.mode='hold',st.since=t
-   if(st.lost>1.4||(st.mode==='hold'&&held>3.8+2.4*hash(Math.floor(st.since)))){
-    st.mode='patrol';st.release=t;st.blinkAt=t+.15
-    st.next=t+22+16*hash(Math.floor(t*3.1))
-   }
-  }
   const pt=patrolTarget(t)
-  let gy=pt.yaw,gp=pt.pitch,om=2.4
-  if(player&&!jump&&st.pp&&dt>0){for(let i=0;i<3;i++)st.pv[i]+=((player[i]-st.pp[i])/dt-st.pv[i])*Math.min(1,dt*4)}
-  else st.pv=[0,0,0]
-  st.pp=player
-  if(st.mode!=='patrol'&&player){
-   om=st.mode==='acquire'?3.2:4
-   const lead=2/om // a critically damped spring trails a steady mover by 2v/om: aim that far ahead
-   const a=anglesTo([player[0]+st.pv[0]*lead,player[1]+st.pv[1]*lead,player[2]+st.pv[2]*lead]);gy=a[0];gp=a[1]
-  }
-  else if(t-st.release<4)om=1.4
+  // r7-polish: keep the beam off the player: the camera always, and the glider while he flies.
+  let g=[pt.yaw,pt.pitch]
+  if(camera)g=avoid(g,camera.position)
+  if(watched&&watchOn()&&watched.visible)g=avoid(g,watched.getWorldPosition(pl))
+  let gy=g[0],gp=g[1]
+  const om=3 // a critically damped spring after the eased slews: no overshoot, no jerk
   if(jump){st.yaw=gy;st.pitch=gp;st.vy=st.vp=0}
   else{ // critically damped springs on yaw and pitch
    const n=Math.min(90,Math.ceil(dt/.02)),h=dt/n,k=om*om,c2=2*om
@@ -592,19 +598,16 @@ export function eye(scene,u,world,{track}={}){
     st.vp+=(k*(gp-st.pitch)-c2*st.vp)*h;st.pitch=clampv(st.pitch+st.vp*h,LIMIT.down,LIMIT.up)
    }
   }
-  if(st.mode==='acquire'&&player){const a=anglesTo(player);if(Math.abs(wrapA(a[0]-st.yaw))+Math.abs(a[1]-st.pitch)<.05){st.mode='hold';st.since=t}}
-  st.lock+=((st.mode==='hold'?1:st.mode==='acquire'?.55:0)-st.lock)*(jump?1:1-Math.exp(-dt*3))
-  // lids: wide on patrol, narrowed when it has him; blinks now and then and on letting go
+  // lids: wide open on patrol; a blink now and then
   const bp=Math.floor(t/11),bt=bp*11+hash(bp)*8
-  let blink=Math.max(0,1-Math.abs(t-bt)/.17)
-  blink=Math.max(blink,Math.max(0,1-Math.abs(t-st.blinkAt-.12)/.2))
+  const blink=Math.max(0,1-Math.abs(t-bt)/.17)
   const settle=pt.settle
   const focus=.06*Math.exp(-settle*1.6)*Math.sin(settle*9) // the iris hunts for focus at each new place
   const open=1-smooth(Math.min(1,blink*1.4))
-  const lidUp=(1.08-.62*st.lock)*open+.01,lidDn=(.98-.6*st.lock)*open+.01
-  const iris=clampv(.8-.42*st.lock+focus,.18,.95)
+  const lidUp=1.08*open+.01,lidDn=.98*open+.01
+  const iris=clampv(.8+focus,.18,.95)
   const lamp=smooth(clampv((Math.min(lidUp,lidDn)-.08)/.35,0,1))
-  const red=st.lock>.3?(Math.sin(t*12)>0?1:.05):(.25+.75*Math.max(0,Math.sin(t*1.6))**8)
+  const red=.25+.75*Math.max(0,Math.sin(t*1.6))**8
   // pose
   uni.eyeAng.value.set(st.yaw,st.pitch,lidUp,lidDn)
   uni.eyeLook.value.set(lamp,iris,red,st.lock)
@@ -613,24 +616,26 @@ export function eye(scene,u,world,{track}={}){
   uni.lensP.value.copy(lensP)
   // the reach: march the collision world along the axis (segments keep each query small)
   const reach=march(lensP,lensDir,BEAM.reach)
-  st.reach=jump?reach:reach
-  const half=BEAM.open+(BEAM.lock-BEAM.open)*st.lock+(iris-.8)*.01
+  st.reach=reach
+  const half=BEAM.open+(iris-.8)*.01
   const tn=Math.tan(half),a0=BEAM.r0*(.5+.6*iris)/tn
   uni.beamD.value.set(lensDir.x,lensDir.y,lensDir.z,tn)
   uni.beamA.value.set(lensP.x-lensDir.x*a0,lensP.y-lensDir.y*a0,lensP.z-lensDir.z*a0,a0)
   uni.beamL.value=a0+st.reach
-  uni.beamI.value=lamp*(1+.6*st.lock)
+  uni.beamI.value=lamp
   // the shared spot every bus() surface reads
-  const I=lamp*(2.4+.8*st.lock)
+  const I=lamp*2.4
   busSpotUniforms.busSpotP.value.set(lensP.x,lensP.y,lensP.z,st.reach)
   busSpotUniforms.busSpotD.value.set(lensDir.x,lensDir.y,lensDir.z,Math.cos(half))
   busSpotUniforms.busSpotC.value.set(COLD[0]*I,COLD[1]*I,COLD[2]*I,Math.cos(half*.7))
+  const Ig=Math.min(I*GENTLE.k,GENTLE.max) // r7-polish: the glider's share (eyeGentle)
+  gentleC.value.set(COLD[0]*Ig,COLD[1]*Ig,COLD[2]*Ig,Math.cos(half*.7))
   // the clock: real local time; the minute hand creeps
   const ms=typeof globalThis.vesperWall==='number'?globalThis.vesperWall:Date.now()
   const d=new Date(ms),mins=d.getMinutes()+d.getSeconds()/60
   uni.eyeHands.value.set(((d.getHours()%12)+mins/60)/12*Math.PI*2,mins/60*Math.PI*2)
   inside(camera)
-  if(typeof globalThis!=='undefined')globalThis.vesperEye={mode:st.mode,lock:+st.lock.toFixed(2),yaw:+st.yaw.toFixed(3),pitch:+st.pitch.toFixed(3),reach:Math.round(st.reach),place:pt.name,hit:[0,1,2].map(i=>Math.round(lensP.getComponent(i)+lensDir.getComponent(i)*st.reach))}
+  if(typeof globalThis!=='undefined')globalThis.vesperEye={mode:st.mode,lock:+st.lock.toFixed(2),yaw:+st.yaw.toFixed(3),pitch:+st.pitch.toFixed(3),reach:Math.round(st.reach),place:pt.name,near:+uni.beamNear.value.toFixed(2),hit:[0,1,2].map(i=>Math.round(lensP.getComponent(i)+lensDir.getComponent(i)*st.reach))}
  }
  function inside(camera){
   // which faces of the cone to draw: the near ones from outside, the far ones from inside

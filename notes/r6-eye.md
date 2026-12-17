@@ -182,3 +182,27 @@ The clock tower carries a mechanical eye whose searchlight sweeps the city and s
   - The lettering is clean and the four kinds differ, but at gliding distance they are small lit rectangles.
   - The civic bill is generic.
   - Follow-up: three great boards now carry the slogans from the circuit, and the beam lands on two of them every cycle ("YOU WERE EXPECTED" in the searchlight is the strongest frame in the lane).
+
+## r7 polish (owner: "I don't ever want the eye to focus on me ... light and quick but a smooth sweep")
+- **No lock-on.** The noticing, acquire, hold, tracking and lead code is gone. `vesperEye.mode` is always
+  `patrol` and `lock` is always 0 (both kept for old tools); the red lamp no longer blinks fast.
+- **The beam keeps off the player.** Each frame the patrol aim is pushed off the camera, and off the glider
+  while he flies, in angles seen from the eye: inside 0.16 rad the distance `d` becomes
+  `d + (r−d)²(1−min/r)/r`, never less than 0.08 rad (1.4 cone half-angles, just outside the cone). It is
+  smooth in the aim and the player, so the beam slides aside rather than jumping. Because the spring lags
+  a moving glider, he can still fly through the cone; then it is brief (about half a second at cruise).
+- **The Terrace hold moved** from 10 m in front of the opening camera to the tower face ahead and right
+  (52, 8, −74); the beam still reaches toward the opening frame without landing on the visitor.
+- **Soft light on the glider.** `eyeGentle(bird.root)` (called once from `main.js` after `busLink`) gives
+  the glider's materials their own spot colour: 22 % of the city's, capped at 0.5.
+- **No glare near the cone.** The lens glare sprite is multiplied by `1−beamNear` and no longer swells when
+  it points your way; near the cone the shaft's forward bloom drops by 92 % (was 65 %), its lit rain by
+  65 % and its ceiling to 0.4. The world rain's streaks right around the eye barely catch the beam.
+- **Sweeps.** Slews are 2.2–3 s (were 3–4.5 s), smootherstep-eased, followed by a critically damped spring
+  (ω 3, no overshoot). Holds on the boards and places are unchanged.
+- **Evidence** (`tools/eye-pass.mjs`, chase camera, glider at cruise):
+  - `after/r7-polish-eye-pass-*.jpg` and `-sheet.jpg`: flying up the avenue into the avenue sweep. The
+    glider is inside the cone for about 0.5 s (0.66 half-angles at closest), the camera for about 0.75 s;
+    the frame gets a pale wash, no glare, no white streak burst, then the beam is gone.
+  - `after/r7-polish-eye-up-*.jpg` and `-sheet.jpg`: flying straight up the beam toward the eye while it
+    holds on "YOU WERE EXPECTED". The beam stays 1.4–1.65 half-angles off the glider and passes beside him.
