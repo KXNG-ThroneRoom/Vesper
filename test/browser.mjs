@@ -39,7 +39,10 @@ try{
  await p.goto(url);await p.waitForSelector('canvas[data-ready]')
  await p.evaluate(()=>{try{localStorage.removeItem('vesper.rain')}catch{}});await p.reload();await p.waitForSelector('canvas[data-ready]')
  const state=()=>p.evaluate(()=>({rain:document.documentElement.dataset.rain,pressed:document.getElementById('rain').getAttribute('aria-pressed'),saved:localStorage.getItem('vesper.rain')}))
- assert.deepEqual(await state(),{rain:'on',pressed:'true',saved:null})
+ await p.waitForFunction(()=>document.documentElement.dataset.rain==='off',null,{timeout:8000})
+ assert.deepEqual(await state(),{rain:'off',pressed:'false',saved:null},'rain starts off by default')
+ await p.click('#rain')
+ assert.deepEqual(await state(),{rain:'on',pressed:'true',saved:'on'})
  await p.keyboard.press('k')
  await p.waitForFunction(()=>document.documentElement.dataset.rain==='off',null,{timeout:8000}) // dries out, then the draws stop
  assert.deepEqual(await state(),{rain:'off',pressed:'false',saved:'off'})

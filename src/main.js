@@ -529,7 +529,7 @@ function rainSet(on,instant=false){
  rainButton.setAttribute('aria-pressed',String(on))
  rainButton.title=(on?'Turn the rain off':'Turn the rain on')+' (K)'
 }
-{let saved=null;try{saved=localStorage.getItem('vesper.rain')}catch{};if(saved==='off')rainSet(false,true)}
+{let saved=null;try{saved=localStorage.getItem('vesper.rain')}catch{};if(saved!=='on')rainSet(false,true)} // the owner prefers a dry city: rain starts off unless chosen
 rainButton.onclick=()=>{
  const on=!rainIsOn();rainSet(on)
  try{localStorage.setItem('vesper.rain',on?'on':'off')}catch{}
