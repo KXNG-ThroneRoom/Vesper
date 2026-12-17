@@ -115,3 +115,62 @@ The strongest are `rag-fair`, `shift-halt`, `casting-yard`, `long-street`, `unde
 ## Art critique
 
 The best of it is the ground-level street. The Rag Fair under its awnings, with lanterns and the crowd, the Shift Halt's iron rib roof over a lit tram, and the casting yard with its pour all feel like places, warm against the blue-black canyon, and they match the vision note's "floor = Birmingham plus favela". The shanty tiers climbing tower bases do the most for the Chongqing verticality: they are the bridge between the floor and the walls. The weakest part is the read from above. The brief asks for a floor that "glows with life" from the guided route, and today it only murmurs. The second weakness is that the people are blocky. Washing, smoke, the moving lifts and the forge hammer give the place motion and sound that earn their cost, but the brick terraces are still flat boxes with lit rectangles. Next round's best spend: include Undercity lamps in the light bake, then give the figures a silhouette pass.
+
+## Pass 2: messier, more crowded, seen from above (after the review)
+
+The review's direction: the mood was right, but the floor read too tidy for a favela or barrio. Changes:
+
+1. **Rag Fair.** The grid is broken.
+   - Stalls are built from oriented quads (`obox`) and vary in width (1.6–4.2 m), depth, height, yaw (±0.28 rad), lean and offset.
+   - Covers are 1–3 sagging panels in faded mixed fabrics (`FAB`), with ragged valances, sewn patches and side sheets.
+   - Goods are heaped. Cloth hangs and moves, and pans hang on strings. Crates and sacks spill into the aisles.
+   - Ground sellers sit on blankets. Sleepers lie at the row ends.
+2. **Shanties.**
+   - Wall materials are corrugated sheet with ribs, plank with seams, tarp, or scrap, with 1–3 patches per wall. Roofs get second crooked sheets. Every shack has 1–3 tiny windows, about 70% of them lit. Window and patch placement on the shack front is also fixed: in pass 1 they sat inside the wall.
+   - Climbs are 1 tier taller everywhere (6–7 storeys). Upper tiers jut out on raking struts. There are more ladders and washing on most rails. Roof shanties on the terraces stack 2–3 high.
+   - Plank bridges with rope rails cross the courts streets and Long Street at roof level.
+3. **The Heap**, in the north yard (x −32…86, z −638…−562). Six rubble steps 3.3 m high, every ledge crusted with shacks (some jutting on struts, some stacked two high). It also has stair cuts, ladders, washing along the ledges, braziers, lamp posts, sleepers, a summit lookout and a crowd at its foot.
+4. **Washing.** Clothes now have shapes: shirts with splayed sleeves, trousers in two legs from a waistband, long sheets, and small vests and rags, all in a muted `CLOTH` palette. There are about 3× as many lines (every 2.5–5 m in the streets), and cloth no longer glows near lamps.
+5. **Figures.** A tapered hexagonal coat (hem, waist, shoulders, collar) and a domed head. The garment set varies per figure: coat and trousers, shawl over the head with a skirt (about 36%), or a long coat. Hats are a flat cap, a bowler or none. The lamp facet is softened (1.5×, capped). More sleepers lie on blankets in every alley.
+6. **From the guided route.** A new fire kind, 7 ("smog glow"), adds large additive halos 22–60 m across over the pour, furnace tap, flares, Rag Fair, courts, smithy, slag, halt, Back Lane and the Heap. They fade in only beyond about 1.2–4 radii from the camera, so the street isn't washed out. They take `pow(air, .12)` so they carry through the floor haze. From the circuit the Rag Fair and the works now show as warm patches. The light bake is still deferred.
+
+**Cost (node, same scripts).**
+
+| | Pass 1 | Pass 2 |
+|---|---|---|
+| `undercity()` own time, first build / warm | 48.8 | 89 / about 75 ms |
+| Draw calls | 7 | 7 |
+| Triangles | about 222k | about 460k: 114k instanced boxes, 93k batch quads, 238k figures (218 each), 14k cloth and motion |
+| People | 769 | 1091 |
+| Fire sprites | 901 | 1140 |
+| Fume emitters | 137 | 341 |
+| Motion verts | 5310 | 42336 |
+| Proxies | 610 | 1266 |
+
+The nearest-lamp lookup is now gridded (32 m cells). Before that it was the biggest boot cost.
+
+**Clearance** (`tools/under-clear.mjs`): clear. Nearest auto node 96.8 m, no leg within 5 m, circuit 115.7 m, column ring 17.6 m.
+
+**Tests (heavy.sh, one at a time, pass 2 tree).**
+- build: exit 0
+- route: reachability 126, unreachable [], "Atlas routes are clear, bounded and deterministic."
+- auto: passed
+- courses: 58 tests, failed []
+- walk: "walk browser checks passed"
+- district: "District checks passed."
+- flight: passed
+- cloth: "passed: 144 pieces"
+- smoke: passed
+- check-browser: desktop [], mobile [], file:// []
+
+**Renders.** Pass-2 views are `after/r6-under-p2-*.jpg`. The pass-1 views are kept as they were. `after/r6-under-p2-compare.jpg` puts before and after side by side, left to right:
+- Rag Fair
+- Courts washing
+- From the circuit
+- Market from −150
+
+**Still wrong.**
+- Washing reads as shirts and sheets up close. From 30 m it is still rectangles on a line.
+- The Heap from above is a stepped block with lights. Its silhouette is still too regular at the outer edge.
+- Figures are better at 5–10 m (coats, shawls, bowlers) but still faceted up close.
+- The smog halos are a cheat: firelight in haze, not light on surfaces. A bake that includes Undercity lamps remains the real fix.

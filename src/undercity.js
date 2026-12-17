@@ -81,6 +81,11 @@ const TIN=[0x4a3a30,0x5a4030,0x3c4044,0x6a3a22,0x464a48,0x55453a,0x3a3430,0x2e35
 const TARP=[0x2c4c52,0x5a2a2a,0x4a4a3a,0x3a2f45,0x6b5a3a,0x2a3a2c,0x552f22]
 const AWN=[0x7a2e24,0x8a6a32,0x2c4c52,0x5a3a2a,0x8c7a5a,0x6b2a2e,0x3e4a2a]
 const LINEN=[0x8a8478,0x6f6a64,0x9a8c76,0x5a5e66,0x7a5a50,0x8c8070,0x4e4a52,0x9a9286,0x6a3a34]
+// washing: greyed whites, faded blues and reds, work browns, black (r6-under pass 2)
+const CLOTH=[0x9a958a,0x8a857a,0xa8a294,0x4a5868,0x3c4a5a,0x5a6878,0x7a4a40,0x6a3a34,0x5a4636,0x6e5a44,0x56604a,0x44483c,0x2a2a2e,0x7a6e5e,0x8c6a5a,0x4e4a52]
+// market fabric: patched, sun-faded, mixed
+const FAB=[0x5a4a3c,0x4e4a40,0x6a5a46,0x4a3a34,0x3e4440,0x5c4438,0x6e6250,0x4a4238,0x58503e,0x3a3a3e,0x6a4a3a,0x44503f,0x3e4a50,0x7a6a52,0x5e3c32,0x50483a]
+const SCRAP=[0x3a3430,0x4a3c30,0x2e3234,0x553a2a,0x3e3a36,0x5a4a3a]
 const LIT=[0xd8a86a,0xe8b46a,0xd09a5a,0xf0c27a,0xe2b070,0xe0a060]
 const AMBER=0xffd492,EMBER=0xff7a30,MOLTEN=0xffa040,COBBLE=0x1f1d1d,WET=0x2a2c34
 
@@ -97,6 +102,36 @@ function build({box,quad,glow},L,solids){
     if(m[0]*n[0]+m[1]*n[1]+m[2]*n[2]>=0)quad(a,b,c,d,col,lit);else quad(b,a,d,c,col,lit)
   }
   const flat=(x0,z0,x1,z1,y,c,lit=false)=>oq([x0,y,z0],[x1,y,z0],[x1,y,z1],[x0,y,z1],[0,1,0],c,lit)
+  // An oriented box from quads (top and four sides): base centre (x,y,z), turned by yaw, leaning
+  // by `lean` metres per metre of height along its width. For the crooked things a grid can't hold.
+  function obox(x,y,z,w,h,d,yaw,col,lean=0,top=true){
+    const c=Math.cos(yaw),s=Math.sin(yaw)
+    const P=(u,v,t)=>[x+c*(u+lean*v)-s*t,y+v,z+s*(u+lean*v)+c*t]
+    const X=[-w/2,w/2],Z=[-d/2,d/2]
+    if(top)oq(P(X[0],h,Z[0]),P(X[1],h,Z[0]),P(X[1],h,Z[1]),P(X[0],h,Z[1]),[0,1,0],col)
+    oq(P(X[0],0,Z[1]),P(X[1],0,Z[1]),P(X[1],h,Z[1]),P(X[0],h,Z[1]),[-s,0,c],dim(col,.92))
+    oq(P(X[0],0,Z[0]),P(X[1],0,Z[0]),P(X[1],h,Z[0]),P(X[0],h,Z[0]),[s,0,-c],dim(col,.8))
+    oq(P(X[1],0,Z[0]),P(X[1],0,Z[1]),P(X[1],h,Z[1]),P(X[1],h,Z[0]),[c,0,s],dim(col,.86))
+    oq(P(X[0],0,Z[0]),P(X[0],0,Z[1]),P(X[0],h,Z[1]),P(X[0],h,Z[0]),[-c,0,-s],dim(col,.74))
+  }
+  // a rotated local frame on the floor: u along yaw, t across (toward +t is "front")
+  const rot=(x,z,yaw)=>{const c=Math.cos(yaw),s=Math.sin(yaw);return(u,y,t)=>[x+c*u-s*t,y,z+s*u+c*t]}
+  // firelight held in the haze over a hot place: only seen from afar (src/undercity-life.js kind 7)
+  const smog=(x,y,z,r,col,k)=>L.flame(x,y,z,r,col,k,7,[R(),0,0,0])
+  // someone asleep on the cobbles: a blanket or a sack under them, sometimes a bottle
+  function sleeper(x,z,yaw,y=G){
+    obox(x,y,z,1.9,.05,.9,yaw,pick([0x3a3028,0x2e2a26,0x44382c,0x30302e,0x4a3a30]))
+    L.person(x,y+.05,z,6,{yaw:yaw+(chance(.5)?0:3.14)})
+    if(chance(.35)){const q=rot(x,z,yaw)(rr(-.9,.9),y,rr(.5,.8));box(q[0],y+.12,q[2],.08,.24,.08,0x2a3a2a)}
+  }
+  // a plank bridge with rope rails, sagging between two points (stack to stack, roof to roof)
+  function bridge(a,b,sag=.35){
+    const dx=b[0]-a[0],dz=b[2]-a[2],l=Math.hypot(dx,dz),nx=-dz/l*.45,nz=dx/l*.45,N=Math.max(2,Math.round(l/1.4))
+    const P=(f,o=0,up=0)=>[a[0]+dx*f+nx*o,a[1]+(b[1]-a[1])*f-sag*Math.sin(Math.PI*f)+up,a[2]+dz*f+nz*o]
+    for(let i=0;i<N;i++){const f0=i/N,f1=(i+1)/N-.015,col=pick([PLANK,WOOD,0x3e2e20,0x4e3a28])
+      oq(P(f0,-1),P(f1,-1),P(f1,1),P(f0,1),[0,1,0],col)
+      for(const o of[-1,1])quad(P(f0,o,1),P(f1,o,1),P(f1,o,1.04),P(f0,o,1.04),0x1a1612)}
+  }
   // Wall frame on an axis-aligned face: origin (x,z) on the face plane, n=(nx,nz) outward, u along.
   function frame(x,z,nx,nz){
     const tx=-nz,tz=nx,p=(u,y,t=0)=>[x+tx*u+nx*t,y,z+tz*u+nz*t]
@@ -199,7 +234,10 @@ function build({box,quad,glow},L,solids){
       if(chance(.35))F.r(uc+rr(-1,1),y+h*.4,rr(.8,1.6),h*.55,dim(brick,.55),false,.03)
       // a shanty on the roof: someone built up when there was nowhere left to build out
       if(chance(shacks)){const sw=rr(2.4,Math.min(4.2,w+.6)),sd=rr(2.2,3.2)
-        shack(F,uc+rr(-.6,.6),e+rise*.55,-D*rr(.2,.75),sw,rr(2,2.6),sd,{stilts:rise*.6})}
+        const su=uc+rr(-.6,.6),st=-D*rr(.2,.75),sh=rr(2,2.6);shack(F,su,e+rise*.55,st,sw,sh,sd,{stilts:rise*.6})
+        // and on that, another: two and three storeys of sheet and plank above the slates
+        if(chance(.45)){const s2=rr(1.9,2.4);shack(F,su+rr(-.5,.5),e+rise*.55+sh+.1,st+rr(-.3,.6),sw*rr(.7,1),s2,sd*rr(.7,1),{})
+          if(chance(.35))shack(F,su+rr(-.4,.4),e+rise*.55+sh+s2+.2,st+rr(-.2,.4),sw*rr(.55,.8),rr(1.8,2.2),sd*rr(.6,.9),{})}}
     }
   }
   // windows and doors on one face of a house (t: the face plane, flip: the back face)
@@ -234,43 +272,58 @@ function build({box,quad,glow},L,solids){
   // ── shanties ──────────────────────────────────────────────────────────────────────────────────
   // A shed of whatever came to hand. In frame F, centred at u, floor y, front at t (facing out).
   function shack(F,u,y,t,w,h,d,o={}){
-    const tin=pick(TIN),tc=t-d/2
-    F.b(u,y+h/2,tc,w,h,d,tin)
+    const mat=R(),tc=t-d/2
+    // walls: corrugated sheet, planks, tarp over a frame, or a scrap patchwork
+    const base=mat<.38?pick(TIN):mat<.66?pick([PLANK,WOOD,0x3e2e20,0x4e3a28,0x5a4434]):mat<.82?pick(TARP):pick(SCRAP)
+    F.b(u,y+h/2,tc,w,h,d,base)
     if(w>2.4&&d>2.4&&h>2)F.s(u,y+h/2,tc,w,h,d)
-    // a patched wall: tarp or a sheet of a different metal
-    if(chance(.6))F.r(u+rr(-w/4,w/4),y+rr(.2,.8),w*rr(.3,.6),h*rr(.4,.7),chance(.5)?pick(TARP):pick(TIN),false,.03+.0)
-    // lean-to roof, overhanging and tipped
-    const tip=rr(.3,.7),rc=pick([...TIN,...TARP])
+    if(mat<.38){for(let k=-w/2+.25;k<w/2;k+=rr(.35,.6))F.r(u+k,y+.05,.06,h-.1,dim(base,.7),false,t+.02)}            // ribs of the sheet
+    else if(mat<.66){for(let yy=y+.35;yy<y+h;yy+=rr(.28,.4))F.r(u,yy,w-.05,.04,dim(base,.65),false,t+.02)}         // plank seams
+    // patches: tarp, a door from somewhere else, a sheet of another metal
+    for(let k=0;k<1+Math.floor(R()*3);k++)if(chance(.65))F.r(u+rr(-w/3,w/3),y+rr(.1,h*.5),w*rr(.2,.5),h*rr(.25,.55),pick([...TARP,...TIN,...SCRAP]),false,t+.025+k*.004)
+    // lean-to roof, overhanging and tipped, sometimes a second sheet laid crooked on top
+    const tip=rr(.3,.7),rc=pick([...TIN,...TARP,...SCRAP])
     F.q([u-w/2-.25,y+h+tip,t+.45],[u+w/2+.25,y+h+tip,t+.45],[u+w/2+.25,y+h-.1,t-d-.2],[u-w/2-.25,y+h-.1,t-d-.2],rc,[F.nx,2,F.nz])
-    // a lit window or a curtained door
-    if(chance(.62)){const ww=rr(.6,1.1);F.r(u+rr(-w/4,w/4),y+rr(1,1.3),ww,rr(.5,.8),pick(LIT),true,.03-t)}
-    else{F.r(u+rr(-w/4,w/4),y+.05,.85,1.75,pick(TARP),false,.03-t)}
+    if(chance(.4)){const a=rr(-w/2,0),b=a+rr(.8,1.6);F.q([u+a,y+h+tip+.05,t+.3],[u+b,y+h+tip+.08,t+.3],[u+b+.2,y+h+.1,t-d*.6],[u+a+.1,y+h+.05,t-d*.6],pick([...TIN,...TARP]),[F.nx,2,F.nz])}
+    // windows: small, many, mostly lit (a candle, a stove); a curtained door
+    const nw=w>3?2+Math.floor(R()*2):1+Math.floor(R()*2)
+    for(let k=0;k<nw;k++){const ww=rr(.3,.6),wu=u+(k+.5)/nw*w-w/2+rr(-.15,.15),lit=chance(.7)
+      F.r(wu,y+rr(.9,1.4),ww,rr(.3,.5),lit?pick(LIT):0x14151a,lit,t+.035)}
+    if(chance(.5))F.r(u+rr(-w/3,w/3),y+.05,.75,1.7,pick(TARP),false,t+.04)
     // a stovepipe, sometimes smoking
     if(chance(.45)){const pu=u+rr(-w/3,w/3),pt=tc+rr(-d/4,d/4);F.b(pu,y+h+.8,pt,.16,1.8,.16,0x1a1a1e)
       if(chance(.35))L.fume(...F.p(pu,y+h+1.8,pt),.6,0,rr(.7,1.1))}
     if(o.stilts){for(const s of[-1,1])F.b(u+s*(w/2-.2),y-o.stilts/2,tc,.14,o.stilts,.14,WOOD)}
+    // jutting out over the drop on raking struts back to the wall below
+    if(o.strut){for(const s of[-1,1]){const su=u+s*(w/2-.25),a=F.p(su,y-.05,t-.1),b=F.p(su,y-o.strut,t-d+.2)
+      oq(a,[a[0]+(F.nx?0:.08),a[1],a[2]+(F.nx?.08:0)],[b[0]+(F.nx?0:.08),b[1],b[2]+(F.nx?.08:0)],b,[-F.nz||0,0,F.nx||0],WOOD)}}
   }
-  // Tiers of sheds clinging to a wall (frame F, face at t=0), with plank walks and ladders.
+  // Tiers of sheds clinging to a wall (frame F, face at t=0), with plank walks and ladders. Upper
+  // tiers jut further out on struts; walks bridge the gaps; washing hangs off every rail.
   function climb(F,u0,u1,tiers,y=G,o={}){
-    const {depth=[2.4,3.4],stepY=2.9,thin=.18}=o
+    const {depth=[2.4,3.4],stepY=2.9,thin=.14}=o
     for(let k=0;k<tiers;k++){
-      const yy=y+k*stepY,narrow=k*(u1-u0)*thin
-      let u=u0+narrow*rr(.2,.8)+rr(0,2),end=u1-narrow*rr(.2,.8)
-      const D=rr(...depth)
+      const sy=stepY+rr(-.25,.3),yy=y+k*stepY,narrow=k*(u1-u0)*thin/2
+      let u=u0+narrow*rr(.2,.8)+rr(0,1.2),end=u1-narrow*rr(.2,.8)
+      const D=rr(...depth)+(k>1?rr(0,1.2):0)
       if(k>0)F.b((u+end)/2,yy-.08,D+.55,end-u,.12,1.1,PLANK)                // the walk in front of the tier
-      if(k>0)for(let pu=u+.5;pu<end;pu+=rr(2.5,4))F.b(pu,yy-stepY/2,D+1,.12,stepY,.12,WOOD)
+      if(k>0)for(let pu=u+.5;pu<end;pu+=rr(2.5,4))F.b(pu,yy-sy/2,D+1,.12,sy,.12,WOOD)
       if(k>0)F.b((u+end)/2,yy+.9,D+1.05,end-u,.06,.06,WOOD)
       let made=0
-      while(u<end-2){
-        const w=rr(2.2,4.4);if(u+w>end)break
-        if(chance(.82)){shack(F,u+w/2,yy,D,w,rr(2.1,stepY-.15),D-rr(0,.6),{});made++
-          if(chance(.18))L.person(...F.p(u+w/2,yy,D+.6),chance(.5)?5:0,{yaw:Math.atan2(F.nx,F.nz)})}
-        u+=w+rr(.05,.6)
+      while(u<end-1.6){
+        const w=rr(1.8,4);if(u+w>end)break
+        if(chance(.93)){const out=k>0&&chance(.35)?rr(.4,1.3):0
+          shack(F,u+w/2,yy+rr(-.1,.15),D+out,w,rr(2,sy-.1),D+out-rr(0,.5),{strut:out?rr(1.2,2.2):0});made++
+          if(chance(.16))L.person(...F.p(u+w/2,yy,D+.6),chance(.5)?5:chance(.5)?8:0,{yaw:Math.atan2(F.nx,F.nz)})
+          // now and then a box room built on the roof of the shed below the next tier
+          if(k===tiers-1&&chance(.5))shack(F,u+w/2+rr(-.3,.3),yy+sy,D*rr(.5,.9),w*rr(.6,.9),rr(1.8,2.3),D*rr(.4,.7),{})}
+        u+=w+rr(.02,.4)
       }
-      if(k>0&&made){const lu=rr(u0+narrow,end-1);ladder(F,lu,yy-stepY,yy,D+1.4)}
+      if(k>0&&made){for(let n=0;n<1+(end-u0>30?1:0);n++){const lu=rr(u0+narrow,end-1);ladder(F,lu,yy-sy,yy,D+1.4)}}
       if(made)F.s((u0+u1)/2,yy+1.3,D/2,(u1-u0)-narrow*2,2.6,D)
-      // washing from the walk rail out to the next post
-      if(k>0&&chance(.6)){const a=rr(u0+narrow,end-4),b=a+rr(2.5,4.5);washLine(F.p(a,yy+2.1,D+1.05),F.p(b,yy+2.2,D+1.05),.25)}
+      // washing from the walk rail out to the next post, and across the front
+      if(k>0&&chance(.85)){const a=rr(u0+narrow,end-5),b=a+rr(3,6);washLine(F.p(a,yy+2.1,D+1.05),F.p(b,yy+2.2,D+1.05),.3)}
+      if(k>1&&chance(.4)){const a=rr(u0+narrow,end-4),b=a+rr(2,4);washLine(F.p(a,yy+2.3,D+.2),F.p(b,yy+2.1,D+1.4),.25)}
     }
   }
   function ladder(F,u,y0,y1,t){
@@ -278,44 +331,101 @@ function build({box,quad,glow},L,solids){
     for(let y=y0+.3;y<y1;y+=.35)F.b(u,y,t,.44,.04,.05,WOOD)
   }
   // ── washing (moves in the wind; src/undercity-life.js) ────────────────────────────────────────
-  function washLine(a,b,sag=.4,cols=LINEN){
+  // Clothes pegged along a sagging line: shirts with sleeves, trousers by the waist, sheets,
+  // vests and rags. Each piece hangs from the line and swings in the wind from its free edge.
+  function washLine(a,b,sag=.4,cols=CLOTH){
     const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],Ln=Math.hypot(dx,dz),ux=dx/Ln,uz=dz/Ln
     const P=f=>[a[0]+dx*f,a[1]+dy*f-sag*Math.sin(Math.PI*f),a[2]+dz*f]
     const N=Math.max(3,Math.round(Ln/2))
     for(let i=0;i<N;i++){const p=P(i/N),q=P((i+1)/N);quad(p,q,[q[0],q[1]+.03,q[2]],[p[0],p[1]+.03,p[2]],0x0c0d12)}
-    for(let f=rr(.05,.14);f<.92;){
-      const w=rr(.5,1.1)/Ln,h=rr(.55,1.2),p=P(f),q=P(f+w),c=pick(cols),A=[1,1,R(),0],A0=[1,0,R(),0]
-      const mid=[(p[0]+q[0])/2,(p[1]+q[1])/2,(p[2]+q[2])/2],B=[...mid,0]
-      if(!chance(.15)){
-        const pl=[p[0],p[1]-h,p[2]],ql=[q[0],q[1]-h*rr(.85,1),q[2]]
-        L.mquad(p,q,ql,pl,c,A,B,[A0,A0,A,A0,A,A])
+    // a cloth panel: top-left p, top-right q (on the line), drop to hl/hr, inset of the bottom edge
+    const along=(v,k)=>[v[0]+ux*k,v[1],v[2]+uz*k]
+    const piece=(p,q,hl,hr,col,B,inL=0,inR=0,wt=1,top=0)=>{
+      const pl=along([p[0],p[1]-hl,p[2]],inL),ql=along([q[0],q[1]-hr,q[2]],-inR)
+      const A=[1,wt,R(),0],A0=[1,top,R(),0]
+      L.mquad(p,q,ql,pl,col,A,B,[A0,A0,A,A0,A,A])
+    }
+    for(let f=rr(.03,.1);f<.95;){
+      const kind=R(),c=pick(cols)
+      let w
+      if(kind<.34){                                    // shirt, pegged by the tail; sleeves hang beside it
+        w=rr(.5,.62);const fw=w/Ln;if(f+fw>.97)break
+        const p=P(f),q=P(f+fw),B=[(p[0]+q[0])/2,(p[1]+q[1])/2,(p[2]+q[2])/2,0],h=rr(.62,.78)
+        piece(p,q,h,h*rr(.94,1),c,B)
+        const s1=along([p[0],p[1]-h*.62,p[2]],0),s2=along([q[0],q[1]-h*.62,q[2]],0)
+        // sleeves from the shoulders (at the bottom, hung upside down) dropping and splaying
+        L.mquad([s1[0],s1[1]+.18,s1[2]],[s1[0],s1[1]-.02,s1[2]],along([s1[0],s1[1]-.42,s1[2]],-.16),along([s1[0],s1[1]-.36,s1[2]],-.3),dim(c,.9),[1,1,R(),0],B)
+        L.mquad([s2[0],s2[1]+.18,s2[2]],[s2[0],s2[1]-.02,s2[2]],along([s2[0],s2[1]-.42,s2[2]],.16),along([s2[0],s2[1]-.36,s2[2]],.3),dim(c,.9),[1,1,R(),0],B)
+      }else if(kind<.56){                              // trousers by the waistband, two legs
+        w=rr(.38,.46);const fw=w/Ln;if(f+fw>.97)break
+        const p=P(f),q=P(f+fw),m=P(f+fw/2),B=[m[0],m[1],m[2],0],h=rr(.85,1.05),tc=pick([0x2a2826,0x3a3430,0x44403a,0x2e3440,0x4a3e30,c])
+        piece(p,q,.18,.18,tc,B,0,0,.2)
+        const p2=[p[0],p[1]-.17,p[2]],m2=[m[0],m[1]-.17,m[2]],q2=[q[0],q[1]-.17,q[2]]
+        piece(p2,along(m2,-.02),h,h,dim(tc,.92),B,-.03,.02,1,.2);piece(along(m2,.02),q2,h*rr(.95,1),h,dim(tc,.86),B,.02,-.03,1,.2)
+      }else if(kind<.72){                              // a sheet or blanket, long and heavy
+        w=rr(1.1,1.9);const fw=w/Ln;if(f+fw>.97){f+=.05;continue}
+        const p=P(f),q=P(f+fw),B=[(p[0]+q[0])/2,(p[1]+q[1])/2,(p[2]+q[2])/2,0],h=rr(1.1,1.8)
+        piece(p,q,h,h*rr(.85,1.05),chance(.6)?pick([0x9a958a,0xa8a294,0x8a857a,0x7a6e5e]):c,B,0,0,.6)
+      }else{                                           // vests, shifts, rags, socks: small and many
+        w=rr(.22,.5);const fw=w/Ln;if(f+fw>.97)break
+        const p=P(f),q=P(f+fw),B=[(p[0]+q[0])/2,(p[1]+q[1])/2,(p[2]+q[2])/2,0],h=rr(.25,.7)
+        piece(p,q,h,h*rr(.8,1.1),c,B,rr(0,.05),rr(0,.05))
       }
-      f+=w+rr(.02,.12)
+      f+=w/Ln+rr(.01,.06)
     }
   }
   // ── market ────────────────────────────────────────────────────────────────────────────────────
-  function stall(x,z,nx,nz,o={}){
-    const F=frame(x,z,nx,nz),w=o.w??rr(2.4,3.4),d=rr(1.5,2),a=dim(pick(AWN),.85),a2=dim(a,.7)
-    for(const s of[-1,1]){F.b(s*w/2,G+1.15,0,.1,2.3,.1,WOOD);F.b(s*w/2,G+1.05,-d,.1,2.1,.1,WOOD)}
-    F.b(0,G+.85,-.3,w,.12,.7,PLANK);F.b(0,G+.42,-.3,w-.1,.8,.6,dim(PLANK,.7))
-    // striped canvas, tipped toward the aisle
-    const n=Math.max(3,Math.round(w/.55))
-    for(let i=0;i<n;i++){const ua=-w/2-.15+(w+.3)*i/n,ub=-w/2-.15+(w+.3)*(i+1)/n
-      oq(F.p(ua,G+2.35,.55),F.p(ub,G+2.35,.55),F.p(ub,G+2.65,-d-.2),F.p(ua,G+2.65,-d-.2),[F.nx,2,F.nz],i%2?a:a2)
-      F.q([ua,G+2.35,.55],[ub,G+2.35,.55],[ub,G+2.05,.62],[ua,G+2.05,.62],i%2?a:a2)}
-    // goods: produce, tins, cloth, scrap
-    const goods=pick([[0x8a3a22,0x9a6a2a,0x5a6a2a],[0x6a6a70,0x4a4a52,0x8a7a5a],[0x5a2a3a,0x2a4a5a,0x8a7a6a],[0x3a2a1e,0x4a3a2e,0x6a5a4a]])
-    for(let i=0;i<5;i++)F.b(rr(-w/2+.3,w/2-.3),G+1,rr(-.55,-.1),rr(.2,.45),rr(.12,.3),rr(.2,.35),pick(goods))
-    crates(...(([px,,pz])=>[px,pz])(F.p(rr(-w/2,w/2),0,-d-.4)),2)
-    // a lantern under the canvas
-    const lp=F.p(0,G+2.05,-.2);box(lp[0],lp[1],lp[2],.26,.36,.26,0xffd785);glow(lp[0],lp[1],lp[2],2.6,0xffa858,.55)
+  // A stall knocked together from what was to hand: crooked poles, a sagging patched cover tipped
+  // toward the aisle, goods heaped and hung, crates spilling out. (x,z) the front edge centre,
+  // yaw: the stall faces +t of rot(x,z,yaw).
+  function stall(x,z,yaw,o={}){
+    const P=rot(x,z,yaw),w=o.w??rr(1.6,4.2),d=rr(1.2,2.4),h=rr(1.9,2.9),hb=h+rr(.2,.7),lean=rr(-.07,.07)
+    const fx=Math.cos(yaw),fz=Math.sin(yaw),nx=-fz,nz=fx                 // u axis and the front normal
+    const post=(u,t,hh)=>{const q=P(u,G,t);obox(q[0],G,q[2],.1,hh,.1,yaw+rr(-.1,.1),pick([WOOD,0x2e2218,0x3e2e20]),lean+rr(-.04,.04))}
+    post(-w/2,0,h);post(w/2,0,h);post(-w/2,-d,hb);post(w/2,-d,hb)
+    // the counter: planks on trestles or a cart bed, a skirt of sacking to the ground
+    {const q=P(rr(-.1,.1),G,-.35);obox(q[0],G+rr(.72,.9),q[2],w*rr(.85,1),.1,.7,yaw+rr(-.05,.05),pick([PLANK,0x5a4030,0x3e3026]))
+     obox(q[0],G,q[2],w*.9,rr(.7,.85),.55,yaw,pick(FAB),0,false)}
+    // the cover: two or three patched panels, sagging in the middle, the front edge low
+    const panels=1+Math.floor(R()*3),yf=G+h-rr(.1,.35),yb=G+hb,sag=rr(.08,.35)
+    for(let i=0;i<panels;i++){const u0=-w/2-.2+(w+.4)*i/panels,u1=-w/2-.2+(w+.4)*(i+1)/panels,um=(u0+u1)/2,c=pick(FAB)
+      oq(P(u0,yf,.5),P(um,yf-sag,.5),P(um,yb-sag*.6,-d-.15),P(u0,yb,-d-.15),[nx,2,nz],c)
+      oq(P(um,yf-sag,.5),P(u1,yf,.5),P(u1,yb,-d-.15),P(um,yb-sag*.6,-d-.15),[nx,2,nz],dim(c,.92))
+      // a valance hanging off the front, ragged
+      oq(P(u0,yf,.52),P(u1,yf,.52),P(u1,yf-rr(.2,.45),.56),P(u0,yf-rr(.2,.45),.56),[nx,0,nz],dim(c,.8))
+      // a patch sewn on
+      if(chance(.5)){const pu=rr(u0,u1-.4),pt=rr(-d*.8,0),pw=rr(.3,.7),c2=pick(FAB);const yy=f=>yf+(yb-yf)*(-f/(d+.15))-sag*.5+.02
+        oq(P(pu,yy(pt),pt),P(pu+pw,yy(pt),pt),P(pu+pw,yy(pt-.4),pt-.4),P(pu,yy(pt-.4),pt-.4),[nx,2,nz],c2)}}
+    // a side sheet hung against the wind
+    if(chance(.4)){const sgn=chance(.5)?-1:1,c=pick(FAB);oq(P(sgn*w/2,yf,0),P(sgn*w/2,yb,-d),P(sgn*w/2,G+rr(.3,1),-d),P(sgn*w/2,G+rr(.6,1.4),0),[sgn*fx,0,sgn*fz],c)}
+    // goods heaped on the counter
+    const goods=pick([[0x8a3a22,0x9a6a2a,0x5a6a2a,0x6a4a22],[0x6a6a70,0x4a4a52,0x8a7a5a,0x5a5a5e],[0x5a2a3a,0x2a4a5a,0x8a7a6a,0x6a5a3a],[0x3a2a1e,0x4a3a2e,0x6a5a4a,0x2e2a26],[0x7a5a2a,0x9a7a3a,0x5a3a1a]])
+    for(let i=0;i<4+w*2;i++){const q=P(rr(-w/2+.2,w/2-.2),G,rr(-.6,-.1)),sz=rr(.15,.42);obox(q[0],G+.92,q[2],sz,rr(.1,.32),sz*rr(.7,1.2),yaw+rr(-.6,.6),pick(goods))}
+    // things hung from the front rail: pans and lamps on strings, cloth and rugs that move
+    const hangs=Math.floor(rr(1,w*1.6))
+    for(let i=0;i<hangs;i++){const u=rr(-w/2+.1,w/2-.1),q=P(u,yf-.05,.45)
+      if(chance(.55)){const hw=rr(.25,.6),c=pick([...CLOTH,...FAB]),a=P(u-hw/2,yf-.1,.45),b=P(u+hw/2,yf-.1,.45),hl=rr(.5,1.2)
+        L.mquad(a,b,[b[0],b[1]-hl,b[2]],[a[0],a[1]-hl,a[2]],c,[1,1,R(),0],[q[0],q[1],q[2],0],[[1,0,R(),0],[1,0,R(),0],[1,1,R(),0],[1,0,R(),0],[1,1,R(),0],[1,1,R(),0]])}
+      else{const l=rr(.2,.6);box(q[0],q[1]-l/2,q[2],.02,l,.02,0x1a1612);box(q[0],q[1]-l-.1,q[2],rr(.15,.3),rr(.12,.25),rr(.15,.3),pick([0x4a4a50,0x6a4a2a,0x3a3a3e,0x7a6a4a]))}}
+    // crates, baskets and sacks spilling into the aisle
+    const spill=Math.floor(rr(1,5))
+    for(let i=0;i<spill;i++){const q=P(rr(-w/2-.4,w/2+.4),G,rr(.3,1.4)*(chance(.7)?1:-1)-(chance(.3)?d:0)),sz=rr(.4,.75)
+      obox(q[0],G,q[2],sz,sz*rr(.6,1),sz*rr(.8,1.1),R()*3,pick([0x4a3524,0x5a4028,0x3a2c22,0x3d4a44,0x47331f,0x6a5a3a]))
+      if(chance(.3))obox(q[0]+rr(-.1,.1),G+sz*.8,q[2]+rr(-.1,.1),sz*.8,sz*.6,sz*.8,R()*3,pick([0x4a3524,0x5a4028,0x6a5a3a]))}
+    // a lantern under the cover
+    const lp=P(rr(-w/4,w/4),yf-.35,-.2);box(lp[0],lp[1],lp[2],.24,.34,.24,0xffd785);glow(lp[0],lp[1],lp[2],2.6,0xffa858,.55)
     L.flame(lp[0],lp[1],lp[2],1.3,0xffb060,.55,0,[R(),0,0,0]);L.flame(lp[0],lp[1],lp[2],.18,0xffc880,.9,5);L.lamp(lp[0],lp[1],lp[2],8,0xffb070,1.2)
-    pool(lp[0]+F.nx*.8,lp[2]+F.nz*.8,2.4,0xb07038)
-    L.person(...F.p(rr(-w/4,w/4),G,-d*.55),9,{yaw:Math.atan2(F.nx,F.nz)})
-    for(let i=0;i<(o.crowd??2);i++)if(chance(.75))L.person(...F.p(rr(-w/2,w/2),G,rr(.9,2.2)),chance(.25)?1:0,
-      {yaw:Math.atan2(-F.nx,-F.nz)+rr(-.6,.6),len:rr(4,9),dir:[F.nz,-F.nx]})
+    pool(lp[0]+nx*.8,lp[2]+nz*.8,2.4,0xb07038)
+    L.person(...P(rr(-w/4,w/4),G,-d*.55),chance(.3)?8:9,{yaw:Math.atan2(nx,nz)})
+    for(let i=0;i<(o.crowd??2);i++)if(chance(.8))L.person(...P(rr(-w/2,w/2),G,rr(.9,2.2)),chance(.3)?1:0,
+      {yaw:Math.atan2(-nx,-nz)+rr(-.6,.6),len:rr(4,9),dir:[fx,fz]})
   }
-
+  // a seller on the ground: a blanket of goods, a crate seat
+  function groundSeller(x,z,yaw){
+    const P=rot(x,z,yaw);obox(x,G,z,rr(1.2,2),.03,rr(.9,1.3),yaw,pick(FAB))
+    for(let i=0;i<5;i++){const q=P(rr(-.7,.7),G,rr(-.4,.4)),sz=rr(.1,.3);obox(q[0],G+.03,q[2],sz,sz*.6,sz,R()*3,pick([0x7a5a2a,0x6a6a70,0x5a2a3a,0x8a3a22,0x4a4a52]))}
+    const q=P(0,G,-.9);L.person(q[0],G,q[2],8,{yaw})
+  }
   // ════════════════════════════════════════════════════════════════════════════════════════════
   // THE COURTS — back-to-back terraces between tower A (z ≤ -445) and tower 14 (z ≥ -385).
   // Rows E–W, 11 m deep, with 7 m streets; cross courts break them.
@@ -324,7 +434,7 @@ function build({box,quad,glow},L,solids){
     for(const zf of rowsZ){
       for(const [x0,x1] of[[-328,-292],[-287,-246],[-241,-205],[-200,-170]]){
         const F=frame(0,zf,0,-1)                  // front faces north (-z); u runs along +x
-        row(F,x0,x1,11,{back:true,shacks:.32})
+        row(F,x0,x1,11,{back:true,shacks:.55})
       }
     }
     // streets: cobbles, lamps, puddles, washing across, people
@@ -332,10 +442,13 @@ function build({box,quad,glow},L,solids){
       quad([-330,G+.04,zs-3],[-166,G+.04,zs-3],[-166,G+.04,zs+3],[-330,G+.04,zs+3],COBBLE)
       for(let x=-322;x<-170;x+=rr(16,24)){gasLamp(x,zs+(chance(.5)?2.4:-2.4))
         if(chance(.5))puddle(x+rr(3,8),zs+rr(-1.5,1.5),rr(1.2,2.4),rr(.8,1.4),R()*3)}
-      if(zs>-440&&zs<-390)for(let x=-325;x<-172;x+=rr(5,9))if(chance(.55))
-        washLine([x,G+rr(6.2,7.2),zs-3.4],[x+rr(-1,1),G+rr(6.2,7.2),zs+3.4],.35)
+      if(zs>-440&&zs<-390)for(let x=-325;x<-172;x+=rr(2.5,5))if(chance(.85))
+        washLine([x,G+rr(4.6,7.2),zs-3.4],[x+rr(-2.5,2.5),G+rr(4.6,7.2),zs+3.4],.35)
+      // plank bridges from roof shed to roof shed over the street
+      if(zs>-440&&zs<-390)for(let x=-322;x<-174;x+=rr(14,26)){const y0=G+rr(6.8,8.4);bridge([x,y0,zs-3.4],[x+rr(-2,2),y0+rr(-.6,.6),zs+3.4],.3)}
       for(let k=0;k<9;k++){const x=rr(-320,-175),m=R()
         L.person(x,G,zs+rr(-2,2),m<.45?1:m<.6?6:m<.8?0:5,{len:rr(6,18),dir:[1,0],yaw:m<.45?1.5708:R()*6.28})}
+      for(let k=0;k<5;k++)sleeper(rr(-322,-174),zs+(chance(.5)?2.5:-2.5),chance(.5)?0:3.14)
     }
     // cross courts: braziers and handcarts where a row breaks
     for(const [x,z] of[[-289.5,-415],[-243.5,-433],[-202.5,-397],[-289.5,-397],[-243.5,-415]]){
@@ -344,36 +457,47 @@ function build({box,quad,glow},L,solids){
       washLine([x-2.4,G+6.5,z-6],[x+2.4,G+6.8,z-4],.3);washLine([x-2.4,G+6.4,z+3],[x+2.4,G+6.6,z+5],.3)
     }
     // shanties up tower A's south face and tower 14's north face
-    climb(frame(-280,-445.2,0,1),-48,48,6)        // face z -445, out +z: u runs toward -x... (frame u = -nz,nx)
-    climb(frame(-250,-384.8,0,-1),-30,30,5)
+    climb(frame(-280,-445.2,0,1),-48,48,7)        // face z -445, out +z: u runs toward -x... (frame u = -nz,nx)
+    climb(frame(-250,-384.8,0,-1),-30,30,6)
   }
   // ════════════════════════════════════════════════════════════════════════════════════════════
   // LONG STREET — between the north tower row and tower 15; a terrace each side.
   {
     const F1=frame(0,-436,0,1)                    // north row, front faces south (+z) at z -436
-    row(F1,108,158,8,{shacks:.45,shops:.3}) ;row(F1,56,102,8,{shacks:.45,shops:.35})   // u runs along -x
+    row(F1,108,158,8,{shacks:.65,shops:.3}) ;row(F1,56,102,8,{shacks:.65,shops:.35})   // u runs along -x
     const F2=frame(0,-424,0,-1)                   // south row, front faces north, backs on tower 15
-    row(F2,-158,-104,10,{shacks:.4,shops:.3})
+    row(F2,-158,-104,10,{shacks:.6,shops:.3})
     quad([-160,G+.04,-436],[-50,G+.04,-436],[-50,G+.04,-424],[-160,G+.04,-424],COBBLE)
     for(let x=-155;x<-55;x+=rr(14,20))gasLamp(x,chance(.5)?-434.6:-425.4)
-    for(let x=-154;x<-58;x+=rr(4,8))if(chance(.6))washLine([x,G+rr(6,7.5),-436.3],[x+rr(-1.5,1.5),G+rr(6,7.5),-423.7],.4)
+    for(let x=-154;x<-58;x+=rr(2.5,5))if(chance(.8))washLine([x,G+rr(5,7.5),-436.3],[x+rr(-3,3),G+rr(5,7.5),-423.7],.4)
+    for(let k=0;k<7;k++)sleeper(rr(-155,-60),chance(.5)?-434.8:-425.2,0)
+    for(let x=-150;x<-60;x+=rr(16,28))bridge([x,G+rr(7,8.5),-436.3],[x+rr(-2,2),G+rr(7.5,9),-423.7],.4)
     for(let k=0;k<16;k++){const m=R();L.person(rr(-155,-60),G,rr(-433,-427),m<.5?1:m<.62?6:m<.75?5:0,{len:rr(8,26),dir:[1,0],yaw:1.5708})}
     brazier(-131,-430,G,4)
     // behind the north row: the alley against towers B and B2, solid with sheds
-    climb(frame(-117,-463.8,0,1),-30,30,5,G,{depth:[2.4,3]})
-    climb(frame(-66.5,-453.8,0,1),-12,12,4,G,{depth:[2.2,2.8]})
+    climb(frame(-117,-463.8,0,1),-30,30,6,G,{depth:[2.4,3]})
+    climb(frame(-66.5,-453.8,0,1),-12,12,5,G,{depth:[2.2,2.8]})
     // tower 15 north face above the south row's roofs, and its east face onto the market
-    climb(frame(-132,-412,0,-1),-26,26,4,G+10.5,{depth:[2,2.6]})
+    climb(frame(-132,-412,0,-1),-26,26,5,G+10.5,{depth:[2,2.6]})
     climb(frame(-103.8,-392,1,0),-18,18,6,G,{depth:[2.6,3.4]})
   }
   // ════════════════════════════════════════════════════════════════════════════════════════════
   // RAG FAIR — the market square under the Undercroft deck (x -104..4, z -412..-332).
   {
     flat(-100,-410,-10,-336,G+.04,0x23201d)
-    // stall rows: aisles run E-W, stalls face the aisles
+    // stall rows: aisles run roughly E-W, but nothing here was laid out with a line
     for(const z of[-402,-389,-376,-363,-350]){
-      for(let x=-96;x<-18;){const w=rr(2.4,3.4);if(chance(.86))stall(x+w/2,z-2.6,0,1,{w,crowd:2});if(chance(.8))stall(x+w/2,z+2.6,0,-1,{w,crowd:1});x+=w+rr(.2,1.4)}
-      for(let x=-90;x<-20;x+=rr(10,16))if(chance(.6))washLine([x,G+3.4,z-3.2],[x+rr(4,7),G+3.6,z+3.2],.4)
+      for(let x=-97;x<-17;){const w=rr(1.6,4.2),jz=rr(-.9,.9)
+        if(chance(.88))stall(x+w/2,z-2.4+jz,Math.PI*0+rr(-.28,.28),{w,crowd:2})
+        else if(chance(.6))groundSeller(x+w/2,z-2.2+jz,rr(-.4,.4))
+        const w2=rr(1.6,4.2)
+        if(chance(.8))stall(x+w2/2+rr(-.6,.6),z+2.4+rr(-.9,.9),Math.PI+rr(-.28,.28),{w:w2,crowd:1})
+        else if(chance(.5))groundSeller(x+w2/2,z+2.2,Math.PI+rr(-.4,.4))
+        x+=Math.max(w,w2)*rr(.75,1)+rr(-.2,1.1)
+      }
+      for(let x=-96;x<-18;x+=rr(4,8))if(chance(.75))washLine([x,G+rr(3.2,4.2),z-3.4],[x+rr(-3,3),G+rr(3.2,4.2),z+3.4],.45)
+      // a few sleepers and slumped drunks at the ends of the rows
+      if(chance(.7))sleeper(rr(-99,-94),z+rr(-1,1),rr(0,3.14));if(chance(.5))sleeper(rr(-16,-12),z+rr(-1,1),rr(0,3.14))
     }
     for(const [x,z] of[[-72,-395.5],[-38,-382.5],[-56,-369.5],[-84,-356.5],[-30,-356.5]])brazier(x,z,G,3+Math.floor(R()*2))
     // festoons of lamps strung from the hotel shanties to the stall poles
@@ -387,7 +511,7 @@ function build({box,quad,glow},L,solids){
     // the hotel's north face: shanty tiers climbing its rusticated base
     climb(frame(-130,-332.2,0,-1),-20,14,7,G,{depth:[2.4,3.2],thin:.08})
     climb(frame(-34,-332.2,0,-1),-16,14,6,G,{depth:[2.4,3.2],thin:.1})
-    climb(frame(4.2,-392,-1,0),-15,15,5,G,{depth:[2.2,3]})        // Belfry tower west face
+    climb(frame(4.2,-392,-1,0),-15,15,6,G,{depth:[2.2,3]})        // Belfry tower west face
   }
   // ════════════════════════════════════════════════════════════════════════════════════════════
   // SHIFT HALT — the workers' tram terminus at the head of the avenue (x -22..4, z -444..-414).
@@ -613,17 +737,73 @@ function build({box,quad,glow},L,solids){
   // BACK LANE — the street behind the north tower row (z -552..-526): terraces and washing.
   {
     for(const [x0,x1] of[[-205,-135],[-125,-45],[-30,85],[125,165],[178,215]]){
-      const F=frame(0,-546,0,1);row(F,-x1,-x0,7,{shacks:.45,shops:.2})   // u runs along -x
+      const F=frame(0,-546,0,1);row(F,-x1,-x0,7,{shacks:.65,shops:.2})   // u runs along -x
     }
     quad([-210,G+.04,-546],[220,G+.04,-546],[220,G+.04,-528],[-210,G+.04,-528],COBBLE)
     for(let x=-200;x<212;x+=rr(18,26))gasLamp(x,chance(.5)?-544:-530)
-    for(let x=-198;x<210;x+=rr(5,10))if(chance(.5))washLine([x,G+rr(6.5,7.5),-546.4],[x+rr(-2,2),G+rr(9,12),-527],.5)
+    for(let x=-198;x<210;x+=rr(3,6))if(chance(.75))washLine([x,G+rr(5.5,7.5),-546.4],[x+rr(-3,3),G+rr(7,12),-527],.5)
+    for(let k=0;k<8;k++)sleeper(rr(-200,210),chance(.5)?-544:-530,chance(.5)?0:3.14)
     for(let k=0;k<18;k++){const m=R();L.person(rr(-200,210),G,rr(-543,-531),m<.55?1:m<.65?6:m<.8?5:0,{len:rr(10,30),dir:[1,0],yaw:1.57})}
     for(const x of[-160,-85,40,150])brazier(x,-536,G,3)
     for(const x of[-190,-60,100,200])cart(x,-532,1)
     // the backs of towers B..E: sheds stacked up their north faces
-    climb(frame(-117,-516.2,0,-1),-28,28,5);climb(frame(-8,-515.2,0,-1),-36,36,6);climb(frame(123,-522.2,0,-1),-40,40,5)
+    climb(frame(-117,-516.2,0,-1),-28,28,6);climb(frame(-8,-515.2,0,-1),-36,36,7);climb(frame(123,-522.2,0,-1),-40,40,6)
   }
+  // ════════════════════════════════════════════════════════════════════════════════════════════
+  // THE HEAP — a hill of shacks in the north yard between the Back Lane towers (x -38..92,
+  // z -645..-556): rubble terraced into six steps, every step crusted with sheds, stairs cut
+  // through, washing strung along the ledges, fires on the landings.
+  {
+    const X0=-32,X1=86,Z0=-638,Z1=-562,STEP=6.4,H=3.3,LV=6,xc=(X0+X1)/2,zc=(Z0+Z1)/2
+    flat(X0-4,Z0-4,X1+4,Z1+4,G+.03,0x1c1a18)
+    for(let k=0;k<LV;k++){
+      const yy=G+k*H,i=k*STEP,j=(k+1)*STEP
+      // the core under the next step: rubble and old brick, faced with a rough wall
+      if(k<LV-1){const w=X1-X0-2*j,d=Z1-Z0-2*j;box(xc,yy+H/2,zc,w,H,d,pick([0x2e2622,0x332a24,0x2a2420]));solid(xc,yy+H/2,zc,w,H,d)
+        for(let n=0;n<6;n++){const t=R();box(xc+rr(-w/2,w/2),yy+rr(.4,H-.4),t<.5?zc+(t<.25?-1:1)*d/2:zc+rr(-d/2,d/2),rr(.6,1.6),rr(.3,.9),rr(.6,1.6),pick(BRICK))}}
+      const sides=[[xc,Z1-i,0,1,(X1-X0)/2-i],[xc,Z0+i,0,-1,(X1-X0)/2-i],[X1-i,zc,1,0,(Z1-Z0)/2-i],[X0+i,zc,-1,0,(Z1-Z0)/2-i]]
+      // lamps on poles along each ledge: the heap seen from above is a scatter of warm points
+      for(let n=0;n<10-k;n++){const t=R(),s2=sides[(R()*4)|0],F2=frame(s2[0],s2[1],s2[2],s2[3]),q=F2.p(rr(-s2[4]*.8,s2[4]*.8),0,.8)
+        if(k>0||t<.5)gasLamp(q[0],q[2],rr(2.6,3.6),yy)}
+      for(const [fx,fz,nx,nz,half] of sides){
+        const F=frame(fx,fz,nx,nz),uMax=half-STEP*.85
+        if(uMax<3)continue
+        let u=-uMax,lastGap=-1e9
+        while(u<uMax-1.6){
+          const w=rr(1.8,3.8)
+          if(k<LV-1&&u-lastGap>14&&chance(.22)){            // a stair cut up to the next step
+            for(let n=0;n<8;n++)F.b(u+.7,yy+(n+.5)*H/8,-.3-n*STEP/8,1.4,H/8*(n+1),STEP/8,pick([STONE,0x3a3530,0x2e2a26]))
+            lastGap=u;u+=1.8;continue}
+          const d=rr(2.6,STEP-.6),h=rr(2.1,H-.05),jut=rr(-1.2,.6)
+          if(chance(.94)){shack(F,u+w/2,yy,jut,w,h,d+jut,{strut:jut>.2&&k>0?H*.8:0})
+            if(chance(.3))shack(F,u+w/2+rr(-.3,.3),yy+h+.05,-.6-rr(0,.6),w*rr(.6,.9),rr(1.8,2.3),d*rr(.5,.8),{})
+            if(chance(.12))L.person(...F.p(u+w/2,yy,.7),pick([0,5,8,8]),{yaw:Math.atan2(nx,nz)})}
+          u+=w+rr(.02,.35)
+        }
+        // the ledge in front: a footway of planks and beaten earth, washing, a fire now and then
+        if(k>0)F.b(0,yy-.05,.55,2*uMax,.1,1.1,0x2a2420)
+        for(let n=0;n<Math.max(1,uMax/7);n++){const a=rr(-uMax,uMax-5),b=a+rr(3,6);washLine(F.p(a,yy+2.5,.7),F.p(b,yy+2.6,.9),.3)}
+        if(chance(.5)){const q=F.p(rr(-uMax*.7,uMax*.7),0,1.6);brazier(q[0],q[2],yy,2)}
+        if(chance(.5)){const q=F.p(rr(-uMax,uMax),0,1.2);sleeper(q[0],q[2],nx?1.57:0,yy)}
+        for(let n=0;n<2;n++){const a=rr(-uMax,uMax);ladder(F,a,yy-H,yy,.9)}
+      }
+    }
+    // the summit: a lookout of scrap on poles, a lamp, a flag of sacking
+    {const ty=G+LV*H-H;box(xc,ty+4,zc,.3,8,.3,WOOD);box(xc,ty+8.2,zc,2.4,.15,2.4,PLANK);gasLamp(xc+1,zc,2.5,ty+8.3)}
+    // street fires at the foot, people coming and going
+    for(const [x,z] of[[X0-3,Z1+1],[X1+3,Z1+1],[xc,Z1+3],[X0-2,zc]])brazier(x,z,G,3)
+    for(let k=0;k<22;k++){const m=R();L.person(rr(X0,X1),G,Z1+rr(1,4),m<.55?1:m<.7?0:m<.85?6:5,{len:rr(8,30),dir:[1,0],yaw:1.57})}
+    smog(xc,G+14,zc,46,0xff7a30,.32)
+  }
+  // ── glow in the haze: what the guided route sees of the floor from 300 m up ──
+  smog(142,G+16,-404,52,0xff6a20,.55)          // the pour
+  smog(188,G+14,-413,38,0xff5a18,.45)          // the furnace tap
+  smog(296,G+70,-410,44,0xff7a28,.4);smog(226,G+56,-404,36,0xff7a28,.35)   // flares
+  smog(-55,G+12,-374,48,0xffa050,.38)          // Rag Fair's lanterns and braziers
+  smog(-250,G+10,-415,40,0xff8a40,.22);smog(-110,G+10,-430,40,0xffa050,.22)  // courts, Long Street
+  smog(92,G+8,-383,22,0xff7a30,.35);smog(180,G+8,-372,26,0xff5018,.3)    // smithy, slag
+  smog(-9,G+10,-429,24,0xffc070,.25)           // the halt
+  smog(0,G+10,-537,60,0xff9a50,.18)            // Back Lane
   // fumes rising over the pour
   function fumeRow(x,y,z){for(let k=0;k<3;k++)L.fume(x+rr(-3,3),y+rr(0,2),z+rr(-3,3),1.6,2,.8)}
   // a cylinder in the motion mesh (the ladle)

@@ -60,7 +60,7 @@ export function lifeCollector(){
     f.forEach((q,i)=>{if(!(skip>>i&1))mquad(...q,col,A,B)})
   }
   // fire kinds: 0 glow (flicker), 1 sparks (fountain), 2 stream (pour), 3 flame (tongue),
-  // 4 cage lamp (rides a lift), 5 steady beacon (min size), 6 ember drift
+  // 4 cage lamp (rides a lift), 5 steady beacon (min size), 6 ember drift, 7 smog glow (only from afar)
   function flame(x,y,z,r,col,k,kind=0,p=[0,0,0,0]){fire.push([x,y,z,r,...rgb(col),k,kind,...p])}
   // fumes kinds: 0 coal smoke, 1 steam, 2 furnace fume (thick, ember-lit at the mouth)
   function fume(x,y,z,scale,kind=0,rate=1){fumes.push([x,y,z,scale,kind,rate])}
@@ -71,41 +71,55 @@ function normal(a,b,c){
   let x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;const l=Math.hypot(x,y,z)||1
   return[x/l,y/l,z/l]
 }
-// The warm light nearest a point: [dx,dy,dz,k] toward it and [r,g,b].
+// The warm light nearest a point: [dx,dy,dz,k] toward it and [r,g,b]. Lamps are bucketed on a
+// 32 m grid once (reach is at most ~30 m), so thousands of cloth quads and figures stay cheap.
+const CELL=32,key=(i,j)=>(i+2048)*4096+(j+2048)
+function lampGrid(lamps){
+  if(lamps.grid)return lamps.grid
+  const g=new Map();for(const L of lamps){const k=key(Math.floor(L[0]/CELL),Math.floor(L[2]/CELL));let c=g.get(k);if(!c)g.set(k,c=[]);c.push(L)}
+  return lamps.grid=g
+}
 function nearestLamp(lamps,x,y,z){
   let best=null,bk=0
-  for(const L of lamps){const d=Math.hypot(L[0]-x,L[1]-y,L[2]-z);const k=L[5]*Math.max(0,1-d/L[3]);if(k>bk){bk=k;best=L}}
+  const g=lampGrid(lamps),cx=Math.floor(x/CELL),cz=Math.floor(z/CELL)
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const c=g.get(key(cx+i,cz+j));if(c)for(const L of c){
+    const dx=L[0]-x,dy=L[1]-y,dz=L[2]-z,r=L[3];if(dx*dx+dy*dy+dz*dz>=r*r)continue
+    const k=L[5]*(1-Math.sqrt(dx*dx+dy*dy+dz*dz)/r);if(k>bk){bk=k;best=L}}}
   if(!best)return[0,1,0,0,1,.6,.3]
   const dx=best[0]-x,dy=best[1]-y,dz=best[2]-z,l=Math.hypot(dx,dy,dz)||1
   return[dx/l,dy/l,dz/l,bk,...rgb(best[4])]
 }
 
 // ── the figure ─────────────────────────────────────────────────────────────────────────────────
-// parts: 0 coat, 1 head, 2 cap, 3 left leg, 4 right leg, 5 left arm, 6 right arm, 7 scarf/collar
+// parts: 0 coat, 1 head, 2 flat cap, 3 left leg, 4 right leg, 5 left arm, 6 right arm, 7 scarf,
+// 8 shawl (over head and shoulders), 9 skirt, 10 long coat tails, 11 bowler. Which garments show is
+// chosen per figure (iStyle) in the vertex shader; the rest collapse to nothing.
 function figureGeometry(){
   const P=[],N=[],K=[]
+  const push=(a,b,c,d,part)=>{const n=normal(a,b,c);for(const v of[a,b,c,a,c,d]){P.push(...v);N.push(...n);K.push(part)}}
   function box(part,x0,x1,y0,y1,z0,z1,skipBottom=true){
-    const f=[[[x0,y1,z0],[x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[0,1,0]],[[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1],[0,0,1]],
-      [[x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0],[0,0,-1]],[[x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1],[1,0,0]],
-      [[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0],[-1,0,0]],[[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1],[0,-1,0]]]
-    f.forEach(([a,b,c,d,n],i)=>{if(i===5&&skipBottom)return;for(const v of[a,b,c,a,c,d]){P.push(...v);N.push(...n);K.push(part)}})
+    const f=[[[x0,y1,z0],[x0,y1,z1],[x1,y1,z1],[x1,y1,z0]],[[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]],
+      [[x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0]],[[x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1]],
+      [[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0]],[[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]]]
+    f.forEach((q,i)=>{if(i===5&&skipBottom)return;push(...q,part)})
   }
-  // a tapering coat: shoulders 0.44 wide, hem 0.5, from 0.55 to 1.43
-  function coat(){
-    const ring=(y,w,d)=>[[-w,y,-d],[w,y,-d],[w,y,d],[-w,y,d]]
-    const R=[ring(.56,.25,.17),ring(.95,.2,.13),ring(1.3,.22,.13),ring(1.44,.17,.11)]
-    for(let j=0;j<R.length-1;j++)for(let i=0;i<4;i++){const k=(i+1)%4,a=R[j][i],b=R[j][k],c=R[j+1][k],d=R[j+1][i]
-      const n=normal(a,b,c);for(const v of[a,b,c,a,c,d]){P.push(...v);N.push(...n);K.push(0)}}
-    const t=R[R.length-1];for(const v of[t[0],t[3],t[2],t[0],t[2],t[1]]){P.push(...v);N.push(0,1,0);K.push(0)}
+  const tri=(a,b,c,part)=>{const n=normal(a,b,c);for(const v of[a,b,c]){P.push(...v);N.push(...n);K.push(part)}}
+  // a body of revolution-ish: hexagonal rings [y, half width, half depth, z offset], fanned shut on top
+  function rings(part,R,cap=true,n=6){
+    const V=R.map(([y,w,d,oz=0])=>Array.from({length:n},(_,i)=>{const a=(i+.5)/n*6.2832;return[w*Math.cos(a),y,d*Math.sin(a)+oz]}))
+    for(let j=0;j<V.length-1;j++)for(let i=0;i<n;i++){const k=(i+1)%n;push(V[j][k],V[j][i],V[j+1][i],V[j+1][k],part)}
+    if(cap){const t=V[V.length-1],c=[0,R[R.length-1][0]+(cap===true?0:cap),R[R.length-1][3]||0];for(let i=0;i<n;i++)tri(c,t[(i+1)%n],t[i],part)}
   }
-  coat()
-  box(7,-.15,.15,1.38,1.48,-.12,.12)
-  box(1,-.09,.09,1.47,1.68,-.1,.09)
-  box(2,-.13,.13,1.66,1.71,-.12,.17)            // flat cap, peak forward (+z)
-  box(2,-.1,.1,1.7,1.76,-.11,.1)
-  box(3,-.15,-.03,.02,.9,-.07,.07,false);box(4,.03,.15,.02,.9,-.07,.07,false)
-  box(3,-.16,-.02,0,.08,-.08,.13,false);box(4,.02,.16,0,.08,-.08,.13,false) // boots
-  box(5,-.32,-.22,.82,1.42,-.06,.06,false);box(6,.22,.32,.82,1.42,-.06,.06,false)
+  rings(0,[[.5,.25,.18],[1.0,.2,.14],[1.33,.25,.15],[1.44,.12,.1]])                       // coat: hem, waist, shoulders, collar
+  rings(7,[[1.36,.17,.14],[1.47,.11,.1]],false)                                           // scarf
+  rings(1,[[1.46,.07,.075,.01],[1.6,.1,.105,.01]],.1)                                     // head, domed
+  box(2,-.12,.12,1.66,1.73,-.11,.18)                                                      // flat cap, peak forward (+z)
+  rings(11,[[1.66,.17,.17],[1.68,.1,.1],[1.8,.09,.09]],.03)                               // bowler: brim and crown
+  rings(8,[[.98,.28,.2],[1.36,.26,.18],[1.66,.13,.13,-.01]],.17)                          // shawl, drawn up over the head
+  rings(9,[[.03,.3,.25],[.5,.25,.19],[.95,.19,.14]],false)                                // skirt
+  rings(10,[[.22,.29,.21],[.55,.25,.18]],false)                                           // long coat tails
+  box(3,-.14,-.03,0,.9,-.08,.1);box(4,.03,.14,0,.9,-.08,.1)                               // legs and boots
+  box(5,-.31,-.22,.78,1.38,-.06,.06);box(6,.22,.31,.78,1.38,-.06,.06)                     // arms to the hand
   const g=new T.InstancedBufferGeometry()
   g.setAttribute('position',new T.Float32BufferAttribute(P,3))
   g.setAttribute('normal',new T.Float32BufferAttribute(N,3))
@@ -121,7 +135,7 @@ const SKIN=[0x8a6a52,0x7a5a44,0x9a7a5e,0x6a4c3a,0x5a4030]
 export function peopleMesh(L,u){
   const n=L.people.length,g=figureGeometry()
   const root=new Float32Array(n*4),anim=new Float32Array(n*4),path=new Float32Array(n*4),
-    c0=new Float32Array(n*4),c1=new Float32Array(n*4),lit=new Float32Array(n*4),lc=new Float32Array(n*3)
+    c0=new Float32Array(n*4),c1=new Float32Array(n*4),lit=new Float32Array(n*4),lc=new Float32Array(n*3),sty=new Float32Array(n*2)
   let seed=4711;const R=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
   L.people.forEach((p,i)=>{
     root.set([p.x,p.y,p.z,p.yaw??R()*6.283],i*4)
@@ -133,11 +147,15 @@ export function peopleMesh(L,u){
     c0.set([...coat,p.scale??(.92+R()*.16)],i*4)
     c1.set([...legs,hat],i*4)
     // lamp side, taken at the figure's middle (riders take the cage lamp)
+    // dress: 0 coat and trousers, 1 shawl and skirt, 2 long coat; hat: 0 flat cap, 1 bowler, 2 bare
+    const work=p.mode===3||p.mode===4,r1=R(),r2=R()
+    const dress=p.dress??(work?0:r1<.36?1:r1<.56?2:0),hat2=dress===1?2:(work?(r2<.8?0:2):r2<.55?0:r2<.82?1:2)
+    sty.set([dress,hat2],i*2)
     const lt=nearestLamp(L.lamps,p.x,p.y+1,p.z)
     lit.set(p.mode===7?[0,1,0,.6]:lt.slice(0,4),i*4);lc.set(p.mode===7?rgb(0xffc070):lt.slice(4),i*3)
   })
   const at=(name,arr,k)=>g.setAttribute(name,new T.InstancedBufferAttribute(arr,k))
-  at('iRoot',root,4);at('iAnim',anim,4);at('iPath',path,4);at('iCoat',c0,4);at('iLegs',c1,4);at('iLamp',lit,4);at('iLampC',lc,3)
+  at('iRoot',root,4);at('iAnim',anim,4);at('iPath',path,4);at('iCoat',c0,4);at('iLegs',c1,4);at('iLamp',lit,4);at('iLampC',lc,3);at('iStyle',sty,2)
   g.instanceCount=n
   const mat=new T.ShaderMaterial({uniforms:u,
    vertexShader:liftGLSL+`
@@ -145,6 +163,7 @@ export function peopleMesh(L,u){
    attribute float part;
    attribute vec4 iRoot,iAnim,iPath,iCoat,iLegs,iLamp;
    attribute vec3 iLampC;
+   attribute vec2 iStyle;
    varying vec3 world,vN,col,lampD,lampC;
    varying float lampK,vPart;
    mat3 rx(float a){float c=cos(a),s=sin(a);return mat3(1.,0.,0.,0.,c,s,0.,-s,c);}
@@ -181,13 +200,22 @@ export function peopleMesh(L,u){
     }else{                                       // sit on a step: knees out, elbows on knees
      legL=legR=-1.4;lean=.25;armL=armR=-.9;nod=.25;bob=-.45;
     }
+    float dress=iStyle.x,hatK=iStyle.y;
+    if(dress>.5&&dress<1.5){legL*=.55;legR*=.55;}
+    float show=1.;
+    if(part>7.5&&part<9.5)show=step(.5,dress)*step(dress,1.5);
+    else if(part>9.5&&part<10.5)show=step(1.5,dress);
+    else if(part>1.5&&part<2.5)show=step(hatK,.5)*(1.-step(.5,dress)*step(dress,1.5));
+    else if(part>10.5)show=step(.5,hatK)*step(hatK,1.5)*(1.-step(.5,dress)*step(dress,1.5));
+    else if(part>6.5&&part<7.5)show=1.-step(.5,dress)*step(dress,1.5);
+    p*=show;
     // limbs about their joints (hip y .9, shoulder y 1.4), then the body leans at the hip
     if(part>2.5&&part<3.5){p.y-=.9;p=rx(legL)*p;n=rx(legL)*n;p.y+=.9;}
     else if(part>3.5&&part<4.5){p.y-=.9;p=rx(legR)*p;n=rx(legR)*n;p.y+=.9;}
     else{
      if(part>4.5&&part<5.5){p.y-=1.4;p.x+=.27;p=rx(armL)*p;n=rx(armL)*n;p.x-=.27;p.y+=1.4;}
      if(part>5.5&&part<6.5){p.y-=1.4;p.x-=.27;p=rx(armR)*p;n=rx(armR)*n;p.x+=.27;p.y+=1.4;}
-     if(part>.5&&part<2.5){p.y-=1.45;p=rx(nod)*p;n=rx(nod)*n;p.y+=1.45;}
+     if((part>.5&&part<2.5)||part>10.5){p.y-=1.45;p=rx(nod)*p;n=rx(nod)*n;p.y+=1.45;}
      p.y-=.9;p=rx(lean)*p;n=rx(lean)*n;p.y+=.9;
     }
     p.y+=bob;
@@ -200,7 +228,10 @@ export function peopleMesh(L,u){
     // colour by part
     vec3 skin=vec3(.36,.26,.2)*(.8+.4*h1(seed*7.));
     vec3 hat=iLegs.w<0.?skin*.6:mix(vec3(.07,.065,.06),vec3(.2,.17,.14),fract(iLegs.w*.37));
-    col=part<.5?iCoat.rgb:part<1.5?skin:part<2.5?hat:part<4.5?iLegs.rgb:part<6.5?iCoat.rgb*.92:mix(iCoat.rgb,vec3(.3,.08,.06),step(.6,h1(seed*3.)));
+    float hs=h1(seed*5.);
+    vec3 shawl=hs<.25?vec3(.22,.08,.07):hs<.45?vec3(.12,.14,.1):hs<.65?vec3(.2,.17,.12):hs<.8?vec3(.1,.1,.13):vec3(.26,.2,.16);
+    col=part<.5?iCoat.rgb:part<1.5?skin:part<2.5?hat:part<4.5?iLegs.rgb:part<6.5?iCoat.rgb*.92:part<7.5?mix(iCoat.rgb,vec3(.3,.08,.06),step(.6,h1(seed*3.))):
+      part<8.5?shawl:part<9.5?iLegs.rgb*1.4+vec3(.03,.02,.01):part<10.5?iCoat.rgb*.95:hat;
     vPart=part;lampD=iLamp.xyz;lampK=iLamp.w;lampC=iLampC;
     gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
    }`,
@@ -211,7 +242,7 @@ export function peopleMesh(L,u){
     vec3 N=normalize(vN);
     // drawn two-tone: ink body, a hard plane of lamp colour on the facets that face the lamp
     float k=dot(N,lampD),facing=smoothstep(.15,.45,k)+.25*smoothstep(-.1,.1,k);
-    vec3 c=col*(.55+.25*N.y)+col*lampC*facing*lampK*2.4+lampC*.05*lampK*max(N.y,0.);
+    vec3 c=col*(.55+.25*N.y)+col*lampC*facing*min(lampK,1.)*1.5+lampC*.04*lampK*max(N.y,0.);
     c=bus(c,world,N);
     gl_FragColor=vec4(c,1.);
    }`})
@@ -289,7 +320,7 @@ export function motionMesh(L,u){
     float k=abs(dot(N,vLamp.xyz));
     vec3 c=vTint*(.6+.25*abs(N.y))+vTint*vLampC*vLamp.w*(.6*k+.35);
     // washing glows when the lamp is behind it
-    if(vKind>.5&&vKind<1.5)c+=vLampC*vTint*vLamp.w*.5;
+    if(vKind>.5&&vKind<1.5){c=vTint*(.5+.2*abs(N.y))+vTint*vLampC*min(vLamp.w,1.)*(.45*k+.25);}
     gl_FragColor=vec4(bus(c,world,N),1.);
    }`})
   const m=new T.Mesh(g,mat);m.frustumCulled=false;m.name='undercity-motion'
@@ -328,6 +359,8 @@ export function fireMesh(L,u){
     }else if(k<4.5){                                // cage lamp riding a lift: P, phase, dwell in iK.yzw, rise in iC...
      vec2 l=liftAt(clock,iK.y,iK.z,iK.w);c.y+=l.x*iCol.a;a=1.2;
     }else if(k<5.5){                                // steady beacon
+    }else if(k>6.5){                                // smog glow: firelight caught in the floor's haze, seen from afar
+     a*=2.6*(.85+.15*sin(clock*1.7+seed*20.))*smoothstep(r*1.2,r*4.,length(cameraPosition-c));
     }else{                                          // embers drifting up from a fire
      float P=iK.z,t=mod(clock+seed*P,P),tt=t/P;
      c+=vec3(sin(seed*31.+t*1.3)*.6,t*1.6,cos(seed*17.+t)*.6);a*=sin(3.1416*tt)*(.6+.4*sin(clock*13.+seed*50.));heat=1.-tt*.6;
@@ -340,7 +373,8 @@ export function fireMesh(L,u){
     float rr=key>.5?max(r,px):r;
     // beacons, and the broad glow round a fire (light scattered in the smog), carry through the gloom
     broad=k<.5?smoothstep(2.,6.,r):0.;
-    beacon=max(max(key*smoothstep(1.,1.6,rr/r),(k>4.5&&k<5.5)?.6:0.),broad);
+    beacon=k>6.5?1.:max(max(key*smoothstep(1.,1.6,rr/r),(k>4.5&&k<5.5)?.6:0.),broad);
+    if(k>6.5)broad=1.;
     if(k<.5)a*=1.+smoothstep(2.,8.,r)*2.2;
     q=position.xy;
     mv.xy+=q*rr*stretch;mv.z+=rr*.3;
@@ -354,9 +388,10 @@ export function fireMesh(L,u){
     float shape=kind>1.5&&kind<3.5?max(0.,1.-length(q*vec2(1.,.8)))*(kind>2.5?smoothstep(1.,-.2,q.y):1.):f*f*f;
     if(kind>.5&&kind<1.5)shape=f*f;
     if(kind<.5)shape=mix(f*f*f,f*f*(.6+.4*f),broad);
+    if(kind>6.5)shape=f*(.35+.65*f);
     vec3 c=tint.rgb*mix(vec3(1.,.55,.3),vec3(1.2,1.05,.85),heat*f);
     // far, small lights cut through the floor gloom a little more than the air would allow
-    float air=1.-busAir(wc,distance(wc,cameraPosition)).a;air=mix(air,pow(air,.35),clamp(beacon,0.,1.));
+    float air=1.-busAir(wc,distance(wc,cameraPosition)).a;air=kind>6.5?pow(air,.12):mix(air,pow(air,.35),clamp(beacon,0.,1.));
     gl_FragColor=vec4(busLamp(c),tint.a*shape*air);
    }`})
   const m=new T.Mesh(g,mat);m.frustumCulled=false;m.name='undercity-fire'
