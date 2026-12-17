@@ -2,6 +2,7 @@ import * as T from 'three'
 import {noise} from './paint.js'
 import {windGLSL} from './wind.js'
 import {busGLSL} from './bus.js'
+import {wakeGLSL,carveGLSL,wakeUniforms} from './smoke.js' // r5-smoke: the glider's wake parts this plume too
 
 // Exhaust plume for the locomotive. Entirely shader driven: N camera-facing puffs whose
 // age is a pure function of uniforms.clock, so clock=0 still shows the whole trail.
@@ -11,6 +12,7 @@ const N=72, RATE=10          // puffs alive, puffs emitted per second → 7.2 s 
 const STACK=[-8,11.6,0]      // stovepipe mouth in express-local space (see viaduct.js train)
 
 export function steam(express,uniforms,speed){
+ wakeUniforms(uniforms) // r5-smoke
  const g=new T.InstancedBufferGeometry()
  g.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0, 1,-1,0, 1,1,0, -1,1,0],3))
  g.setIndex([0,1,2,0,2,3])
@@ -18,12 +20,13 @@ export function steam(express,uniforms,speed){
  g.setAttribute('slot',new T.InstancedBufferAttribute(slot,1))
  g.instanceCount=N
  const mat=new T.ShaderMaterial({uniforms,transparent:true,depthWrite:false,side:T.DoubleSide,
- vertexShader:windGLSL+`
+ vertexShader:windGLSL+wakeGLSL+`
  attribute float slot;
  uniform float clock;
  varying vec2 q;
  varying vec3 wp;
  varying vec4 info;   // age seconds, seed, radius, chuff
+ varying vec4 cut,axis; // r5-smoke
  float h(float x){return fract(sin(x*91.345+7.1)*43758.5453);}
  void main(){
   float u=clock*${RATE}.,k=floor(u),f=u-k;
@@ -53,16 +56,18 @@ export function steam(express,uniforms,speed){
   c+=transpose(mat3(modelMatrix))*vec3(drift.x,0.,drift.z);
   c.y+=(1.-smoothstep(.15,.55,length(W.xz)))*1.6*(1.-exp(-t/1.6));   // calm air lets it climb
   wp=(modelMatrix*vec4(c,1.)).xyz;
-  vec4 mv=modelViewMatrix*vec4(c,1.);
+  wp+=wakeShift(wp,clock,r,vec2(26.,2.),cut,axis); // r5-smoke: pushed, curled and dragged by the glider
+  vec4 mv=viewMatrix*vec4(wp,1.);
   mv.xy+=position.xy*r;
   q=position.xy;
   info=vec4(t,r1,r,chuff);
   gl_Position=projectionMatrix*mv;
  }`,
- fragmentShader:noise+busGLSL+`
+ fragmentShader:noise+busGLSL+carveGLSL+`
  varying vec3 wp;
  varying vec2 q;
  varying vec4 info;
+ varying vec4 cut,axis; // r5-smoke
  float f3(vec2 p){return .55*n(p)+.3*n(p*2.3+17.)+.15*n(p*5.1+41.);}
  void main(){
   float t=info.x,seed=info.y,r=info.z,life=${N/RATE};
@@ -77,6 +82,7 @@ export function steam(express,uniforms,speed){
   float s=1.-d*d;
   float s2=s+(hgt-.5)*1.3*(1.-s*.6);
   float dens=smoothstep(.06,.78,s2)*(1.-smoothstep(.46,1.,d));
+  dens*=1.-wakeCarve(wp,cut,axis,hgt); // r5-smoke
   if(dens<.004)discard;
   // lumpy normal: sphere + relief from screen-space slope of the noise
   float body=sqrt(max(0.,s));

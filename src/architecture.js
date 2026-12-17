@@ -29,6 +29,7 @@ import {banners} from './banners.js' // r4-cloth: cloth in the wind
 import {swing,overhear} from './swing.js' // R4-SWING: hung and pivoting things
 import {details} from './details.js' // r4-facades: building identity and micro-detail
 import {bakeSpill} from './spill.js'
+import {smoke} from './smoke.js' // r5-smoke: chimney smoke and roof steam that part around the glider
 
 // Use the same solids for the playable district and the automated flight check.
 // Capture shadows before distant scenery and the approach behind the terrace.
@@ -78,6 +79,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   greenery(scene,u) // r4-green: plants on balconies, terraces and roofs, swaying in the wind; no collision
   banners(scene,u,world) // r4-cloth: banners, flags, bunting, laundry, awnings (src/banners.js); after collision, so cloth never blocks flight
   swing(scene,u) // R4-SWING: one wind- and clock-driven mesh, added after collision so none of it is solid
+  smoke(scene,u,world) // r5-smoke: stacks, vents and plumes on surveyed roofs (3 draw calls); after collision, never solid
   // The marquee blimp (src/blimp.js) circles 250-340 m up on the scene clock; it wraps world.cast so its hull is solid.
   blimp(scene,u,world)
   // The lamp-lift cage moves on the scene clock; it rides inside its rails, outside collision.
