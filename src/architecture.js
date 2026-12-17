@@ -38,6 +38,7 @@ import {civic,civicRig,civicVeil,civicLife} from './civic.js' // r6-civic: Accor
 import {eye} from './eye.js' // r6-eye: the Belfry's watching eye, its searchlight and the Board of Hours billboards
 import {undercity} from './undercity.js' // r6-under: the floor of the city
 import {skyrail,skyTransit} from './monorail.js' // r7-sky: the Overhead (suspended monorail) and the sky limousines
+import {railway} from './railway.js' // r7-train: the District Loop
 
 // r6-light: the grids splatted before frame 0. The rest start dark and the worker fills them
 // before the player can reach them (they lie 100-336 m below the terrace).
@@ -59,6 +60,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   hotel.traverse(o=>{if(o.material?.defines?.BUILDING)o.material.defines.HOTEL=1})
   const track=add(viaduct,...rail.origin,rail.turn)
   track.updateMatrixWorld()
+  railway(scene,u,track) // r7-train: the District Loop closes the straight into a ring round the district; before the bake and collision, so it is lit and solid
   add(terrace)
   add(heights)
   add(causeways)

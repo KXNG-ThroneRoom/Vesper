@@ -27,6 +27,7 @@ import {wake} from './smoke.js' // r5-smoke: the glider's wake in the smoke
 import {busLink} from './bus.js' // r6-eye
 import {eyeWatch,eyeGentle} from './eye.js' // r6-eye; r7-polish: eyeGentle
 import {startLightBake} from './light-bake.js' // r6-light: progressive occluded lamp light
+import {articulate,poseTrain,trainState,trainNear} from './railway.js' // r7-train: the express on the District Loop
 
 const $=id=>document.getElementById(id),canvas=$('view')
 function error(text){$('problem').hidden=false;$('problem').textContent=text}
@@ -52,7 +53,8 @@ u.railFromWorld.value.copy(track.matrixWorld).invert()
 const bird=createGlider(u) // r6-glider: lamp light volumes, clock and wind for the glider
 bird.root.visible=false
 scene.add(bird.root)
-const express=assemble(train,u,"ENGINE");track.add(express)
+const express=assemble(train,u,"ENGINE");scene.add(express);articulate(express,u) // r7-train: the cars bend round the loop; their matrices are uniforms
+{const before=scene.onBeforeRender;scene.onBeforeRender=function(...a){poseTrain(u,u.clock.value);before?.apply(this,a)}} // r7-train: every render (live or posed) places the train from the clock
 steam(express,u,expressSpeed)
 weather(scene,u,renderer,[express,bird.root],[south]) // r6-rain: bakes the rain map; the train and glider move, so they are left out; the south city is shown for the bake
 const reflect=paving(scene,renderer,u)
@@ -487,13 +489,15 @@ function listen(ms){
  lastListen=ms
  right.set(1,0,0).applyQuaternion(camera.quaternion)
  right.y=0;right.normalize()
- engine.copy(express.position).applyMatrix4(track.matrixWorld)
+ const near=trainNear(camera.position) // r7-train: the train's true position: engine, nearest body point, speed
+ engine.set(trainState.x,trainState.y,trainState.z)
  const {x,y,z}=camera.position
  overhead.set(x,y+32,z)
  const roof=world.cast(camera.position,overhead,.2)
  const cover=roof?1-T.MathUtils.smoothstep(roof.t,.5,1):0
  original.listen({x,y,z,cover,rightX:right.x,rightZ:right.z,speed:flying&&!paused?pilot.speed:0,
-   trainX:engine.x,trainY:engine.y,trainZ:engine.z,clubX,clubY,clubZ,marketX,marketY,marketZ,rain:rainLevel()}) // r7-polish: rain
+   trainX:engine.x,trainY:engine.y,trainZ:engine.z,clubX,clubY,clubZ,marketX,marketY,marketZ,
+   trainNearX:near[0],trainNearY:near[1],trainNearZ:near[2],trainAlong:trainState.s,trainV:trainState.v,trainHidden:trainState.hidden,rain:rainLevel()}) // r7-train; r7-polish: rain
 }
 function pause(){
  playing=false;music.pause();original?.pause();play.textContent='Music'
@@ -652,7 +656,7 @@ function tick(ms){
    if(soft.t>=1)soft=null;dirty=true
  }
  heavens.position.copy(camera.position)
- express.position.x=u.nose.value=((t*expressSpeed+299)%routeLength)-260
+ poseTrain(u,t) // r7-train: the express runs the District Loop on its timetable (src/railway-train.js)
  listen(ms)
  steerHint(ms)
  u.sightline.value=T.MathUtils.smoothstep(-camera.rotation.x,1.05,1.41)*T.MathUtils.smoothstep(camera.zoom,1,2.35)
