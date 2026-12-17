@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {assetsAvailable,loadKTX2} from './assets.js'
 
 // Pigment: one sheet of gouache, generated once and repeated across the city.
 // Every stroke carries four things, one per channel, each levelled so its mean
@@ -132,18 +133,55 @@ function level(d,ch){
  return lut
 }
 
-export function makePigment(){
+// The raw sheet, N×N RGBA bytes. Shared by makePigment and the offline KTX2 bake
+// (scripts/baking/export-textures.mjs), so both start from identical pixels.
+export function pigmentPixels(){
  const rnd=seeded(0x5e57e7),ink=sheet('rgb(128,128,128)'),load=sheet('#000')
  for(const L of LAYERS)for(let i=0;i<L.count;i++)lay(ink,load,rnd,L)
  const out=new Uint8Array(N*N*4),b=load.getImageData(0,0,N,N).data
  out.set(ink.getImageData(0,0,N,N).data)
  for(let i=3;i<out.length;i+=4)out[i]=b[i-3]
  for(let ch=0;ch<4;ch++){const lut=level(out,ch);for(let i=ch;i<out.length;i+=4)out[i]=lut[out[i]]}
- const tex=new T.DataTexture(out,N,N,T.RGBAFormat,T.UnsignedByteType)
+ return out
+}
+
+// The sheet is brush data, not colour: keep it linear (NoColorSpace) whatever its source.
+function dress(tex){
  tex.wrapS=tex.wrapT=T.RepeatWrapping
  tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter
- tex.generateMipmaps=true;tex.anisotropy=4;tex.name='pigment';tex.needsUpdate=true
+ tex.anisotropy=4;tex.colorSpace=T.NoColorSpace;tex.name='pigment'
  return tex
+}
+
+export function makePigment(){
+ const tex=dress(new T.DataTexture(pigmentPixels(),N,N,T.RGBAFormat,T.UnsignedByteType))
+ tex.generateMipmaps=true;tex.needsUpdate=true
+ return tex
+}
+
+const mark=(key,state)=>{if(typeof document!=='undefined')document.documentElement.dataset[key]=state}
+
+// Frame 0 texture. Over HTTP a 1×1 neutral sheet (every channel at its mean of one half)
+// stands in so the CPU painting is skipped; loadPigment swaps in the pre-baked KTX2.
+// Over file:// (standalone Vesper.html) the sheet is painted here, synchronously, as before.
+export function startPigment(){
+ if(!assetsAvailable()){mark('pigment','procedural');return makePigment()}
+ const tex=new T.DataTexture(new Uint8Array([128,128,128,128]),1,1)
+ tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.colorSpace=T.NoColorSpace;tex.needsUpdate=true
+ mark('pigment','placeholder')
+ return tex
+}
+
+// Call after initAssets(renderer). Swaps uniform.value; on a failed load paints the sheet on the CPU.
+export function loadPigment(uniform){
+ if(!assetsAvailable())return Promise.resolve(uniform.value)
+ return loadKTX2('textures/pigment.ktx2').then(tex=>{
+  const old=uniform.value
+  uniform.value=tex?dress(tex):makePigment()
+  mark('pigment',tex?'ktx2':'procedural-fallback')
+  if(old!==uniform.value)old?.dispose?.()
+  return uniform.value
+ })
 }
 
 // Three taps of the one sheet at unrelated sizes: massing swaths (131 m) that

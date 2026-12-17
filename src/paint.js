@@ -1,5 +1,5 @@
 import {pigmentGLSL} from './pigment.js'
-import {cloudStudy,seaGLSL} from './clouds.js'
+import {cloudsUniform,seaGLSL} from './clouds.js'
 import {hotel} from './hotel.js'
 import {glass} from './glass.js'
 import {illumination} from './lighting.js'
@@ -56,7 +56,7 @@ export const noise=`
 `
 export function sky(uniforms){
  const g=new T.SphereGeometry(3600,32,16)
- const mat=new T.ShaderMaterial({uniforms:{...uniforms,clouds:{value:cloudStudy()}},side:T.BackSide,depthWrite:false,
+ const mat=new T.ShaderMaterial({uniforms:{...uniforms,clouds:cloudsUniform()},side:T.BackSide,depthWrite:false,
  vertexShader:`varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
  fragmentShader:noise+seaGLSL+busGLSL+`
  uniform sampler2D clouds;
