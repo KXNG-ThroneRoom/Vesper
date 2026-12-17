@@ -29,6 +29,7 @@ import {banners} from './banners.js' // r4-cloth: cloth in the wind
 import {swing,overhear} from './swing.js' // R4-SWING: hung and pivoting things
 import {details} from './details.js' // r4-facades: building identity and micro-detail
 import {bakeSpill} from './spill.js'
+import {roads,roadTraffic} from './roads.js' // r5-roads: elevated motor roads and their traffic
 
 // Use the same solids for the playable district and the automated flight check.
 // Capture shadows before distant scenery and the approach behind the terrace.
@@ -61,6 +62,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   rig(add(sky),u)
   add(overhear(depths)) // the Old Quarter and floor pockets (src/depths.js); R4-SWING: lamps, signs, chimes, cowls, vanes
   add(links) // r3-reach: connective architecture (src/links.js)
+  add(roads).name='roads-deck' // r5-roads: decks, parapets and portals; before collision, so they are solid
   if(u.clock){scene.updateMatrixWorld(true);bakeSpill(scene,u)}
   captureShadows()
   // Gather static collision surfaces before adding the moving train and weather.
@@ -74,6 +76,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   // collision is gathered, so it can never block a route; one batch, at most three draw calls.
   add(details(scene)).traverse(o=>{if(o.isInstancedMesh&&o.material?.defines?.BUILDING)Object.assign(o.material.defines,{AVENUE:1,FACADE:1})})
   traffic(scene,u) // life: moving cabs
+  roadTraffic(scene,u) // r5-roads: cars and lamps on the roads (2 draw calls, GPU-driven, not solid)
   drift(scene,u) // r4-air: newspaper, leaves, ash and pigeon flocks on the shared wind (2 draw calls)
   greenery(scene,u) // r4-green: plants on balconies, terraces and roofs, swaying in the wind; no collision
   banners(scene,u,world) // r4-cloth: banners, flags, bunting, laundry, awnings (src/banners.js); after collision, so cloth never blocks flight
