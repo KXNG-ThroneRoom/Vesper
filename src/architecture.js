@@ -37,6 +37,7 @@ import {roads,roadTraffic,LAMPS as ROAD_LAMPS} from './roads.js' // r5-roads: el
 import {civic,civicRig,civicVeil,civicLife} from './civic.js' // r6-civic: Accord Square, the civic tier and its skyways
 import {eye} from './eye.js' // r6-eye: the Belfry's watching eye, its searchlight and the Board of Hours billboards
 import {undercity} from './undercity.js' // r6-under: the floor of the city
+import {skyrail,skyTransit} from './monorail.js' // r7-sky: the Overhead (suspended monorail) and the sky limousines
 
 // r6-light: the grids splatted before frame 0. The rest start dark and the worker fills them
 // before the player can reach them (they lie 100-336 m below the terrace).
@@ -76,6 +77,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   add(links) // r3-reach: connective architecture (src/links.js)
   add(roads).name='roads-deck' // r5-roads: decks, parapets and portals; before collision, so they are solid
   civicRig(add(civic),u) // r6-civic: Accord Square and its links (stone + ivory); before the bake and collision, so solid and lit
+  add(skyrail).name='sky-rail' // r7-sky: monorail girder, supports, halts and limousine stages; before the bake and collision (solid, lit)
   // r5-gpu: road lamps are drawn by roadTraffic's own instanced light pass, so batch.js never
   // files them as centerRadius/radiance. Give the light bake a lamp-only descriptor (never drawn)
   // so frame 0, the file:// fallback and the offline export all see the same static road lamps.
@@ -119,6 +121,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   gondolas(scene,u) // r5-gondola: ropes, cabins, passengers and their lights; after collision, not solid
   civicLife(scene,u) // r6-civic: lift cages, observatory dome, flags, fountain, promenade and cabs; after collision, not solid
   eye(scene,u,world,{track}) // r6-eye: 2 draw calls, after collision, never solid
+  skyTransit(scene,u) // r7-sky: monorail cars, limousines and their lamps (2 draw calls, GPU-driven); after collision, not solid
   // The lamp-lift cage moves on the scene clock; it rides inside its rails, outside collision.
   const cage=add(liftCage,...liftAt)
   cage.children.forEach(m=>{m.frustumCulled=false;m.onBeforeRender=()=>{
