@@ -35,6 +35,7 @@ window.pose=(v)=>{
  film.render(scene,camera)
  return camera.position.toArray()
 }
+window.__noRain=()=>{let n=0;scene.traverse(o=>{if(o.material?.uniforms?.rainDrift&&o.material.blending===T.AdditiveBlending){o.visible=false;n++}});return n}
 window.trace=(steps=0)=>{
  for(let i=0;i<steps;i++){u.clock.value+=1/60;updateWind(u,u.clock.value);if(flying&&!paused)fly(1/60)}
  if(steps){heavens.position.copy(camera.position);express.position.x=u.nose.value=((u.clock.value*expressSpeed+299)%routeLength)-260;film.render(scene,camera)}
@@ -64,15 +65,29 @@ const errors=[]
 try{
  const p=await browser.newPage({viewport:{width:1280,height:720}})
  p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,200))})
+ // r6-light: SHOT_LIGHT_MODE=unoccluded bakes the lamps without shadow rays (before/after of the occlusion).
+ if(process.env.SHOT_LIGHT_MODE)await p.addInitScript(m=>{window.vesperLightMode=m},process.env.SHOT_LIGHT_MODE)
  await p.goto(pathToFileURL(resolve(page)).href)
  await p.waitForSelector('canvas[data-ready]',{timeout:60000})
  await p.addStyleTag({content:'nav,#help,#atlas,#course,#lift{display:none!important}'})
+ // r6-light: SHOT_NORAIN=1 hides the rain (streaks, curtains, splashes) so A/B diffs show only light.
+ if(process.env.SHOT_NORAIN)console.log('rain meshes hidden',await p.evaluate(()=>window.__noRain()))
+ // r6-light: SHOT_LIGHT=1 waits for the progressive light bake (src/light-bake.js) to finish first.
+ if(process.env.SHOT_LIGHT){
+  await p.waitForFunction(()=>window.vesperLight?.done,null,{timeout:180000})
+  console.log('light',JSON.stringify(await p.evaluate(()=>{const {stop,...s}=window.vesperLight;return s})))
+ }
  for(const v of views){
   let info
   if(v.fly){
    if(v.clock!=null)await p.evaluate(c=>{window.trace(0)},v.clock)
    info=await p.evaluate(f=>window.flyScript(f),v.fly)
-  }else info=await p.evaluate(v=>window.pose(v),v)
+  }else{
+   info=await p.evaluate(v=>window.pose(v),v)
+   // r6-light: the page's own frame already queued before the freeze can still draw once; pose again after it.
+   await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+   info=await p.evaluate(v=>window.pose(v),v)
+  }
   await p.screenshot({path:join(out,v.name+'.jpg'),quality:88})
   console.log(v.name,JSON.stringify(info))
  }
