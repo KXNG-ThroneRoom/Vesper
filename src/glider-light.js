@@ -79,7 +79,16 @@ export function createGliderLight(u) {
     out.set(0, 0, 0);
     const tex = (k) => u?.[k]?.value;
     const ao = readVolume(tex('cityLight'), vol.cityLight, p.x + n[0] * 3.2, p.y + n[1] * 3.2, p.z + n[2] * 3.2, 1, out);
-    if (p.y < -272) readVolume(tex('laneLight'), vol.laneLight, p.x + n[0] * 1.35, p.y + n[1] * 1.35, p.z + n[2] * 1.35, 1.28, out);
+    if (p.y < -272) {
+      const qx = p.x + n[0] * 1.35, qy = p.y + n[1] * 1.35, qz = p.z + n[2] * 1.35;
+      readVolume(tex('laneLight'), vol.laneLight, qx, qy, qz, 1.28, out);
+      // r6-light: the Undercity grid, cross-faded where laneLight ends (spill.js laneXZ)
+      if (vol.underLight) {
+        const L = vol.laneLight, ux = (qx - L.origin[0]) / (L.size[0] * L.step), uz = (qz - L.origin[2]) / (L.size[2] * L.step);
+        const e = Math.min(ux, 1 - ux, uz, 1 - uz), t = Math.min(Math.max(e / 0.05, 0), 1), lane = t * t * (3 - 2 * t);
+        if (lane < 1) readVolume(tex('underLight'), vol.underLight, qx, qy, qz, 1.28 * (1 - lane), out);
+      }
+    }
     if (p.y > -252 && p.y < -104 && vol.roadLight)
       readVolume(tex('roadLight'), vol.roadLight, p.x + n[0] * 2.1, p.y + n[1] * 2.1, p.z + n[2] * 2.1, 1.12, out);
     out.x /= 0.82 + out.x; out.y /= 0.82 + out.y; out.z /= 0.82 + out.z;

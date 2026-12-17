@@ -77,7 +77,7 @@ if(typeof globalThis!=='undefined')globalThis.vesperRainSet=setRain // inspectio
 const lampGLSL=`
  vec3 rainLamp(vec3 p){
   vec3 l=cityLightAt(p);
-  if(p.y< -272.)l+=laneLightAt(p)*1.28;
+  if(p.y< -272.)l+=(laneLightAt(p)+underLightAt(p)*(1.-laneXZ(p)))*1.28; // r6-light: + the Undercity
   if(p.y> -252.&&p.y< -104.)l+=roadLightAt(p)*1.12;
   return l;
  }

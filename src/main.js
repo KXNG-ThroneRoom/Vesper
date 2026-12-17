@@ -26,6 +26,7 @@ import {initAssets} from './assets.js'
 import {wake} from './smoke.js' // r5-smoke: the glider's wake in the smoke
 import {busLink} from './bus.js' // r6-eye
 import {eyeWatch,eyeGentle} from './eye.js' // r6-eye; r7-polish: eyeGentle
+import {startLightBake} from './light-bake.js' // r6-light: progressive occluded lamp light
 
 const $=id=>document.getElementById(id),canvas=$('view')
 function error(text){$('problem').hidden=false;$('problem').textContent=text}
@@ -46,7 +47,7 @@ const film=lens(renderer)
 canvas.addEventListener('webglcontextlost',e=>e.preventDefault())
 canvas.addEventListener('webglcontextrestored',()=>{try{bakeMoon(scene,renderer,u)}catch{}dirty=true})
 const heavens=sky(u);scene.add(heavens)
-const {world,south,track}=architecture(scene,u,()=>bakeMoon(scene,renderer,u))
+const {world,south,track,light}=architecture(scene,u,()=>bakeMoon(scene,renderer,u)) // r6-light: light = lamps + solids for the bake
 u.railFromWorld.value.copy(track.matrixWorld).invert()
 const bird=createGlider(u) // r6-glider: lamp light volumes, clock and wind for the glider
 bird.root.visible=false
@@ -663,3 +664,6 @@ function tick(ms){
  canvas.dataset.ready='yes';dirty=false
 }
 requestAnimationFrame(tick)
+// r6-light: once the first frame is up, re-bake the lamp light with shadow rays in a worker,
+// nearest the player first, fading each finished brick in (src/light-bake.js).
+requestAnimationFrame(()=>setTimeout(()=>startLightBake(u,renderer,light.lamps,light.occluders(),{focus:()=>camera.position,onChange:()=>{dirty=true}}),0))
