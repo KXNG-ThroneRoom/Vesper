@@ -45,11 +45,14 @@ try{
   return !pending('pigment')&&!pending('clouds')&&!pending('spill')&&!pending('rain')&&!pending('smokeDeck')&&!pending('deck')
  },null,{timeout:60000}).catch(()=>{})
  await p.waitForTimeout(1200)
+ // Stop the page's own animation loop so a queued frame cannot overwrite the posed camera.
+ await p.evaluate(()=>{window.requestAnimationFrame=()=>0})
+ await p.waitForTimeout(200)
  await p.addStyleTag({content:'nav,#help,#atlas,#course,#lift{display:none!important}'})
  for(const v of views){
   const info=await p.evaluate(v=>window.pose(v),v)
   await p.screenshot({path:join(out,v.name+'.jpg'),quality:88})
-  console.log(v.name,JSON.stringify(info),await p.evaluate(()=>document.documentElement.dataset.spill+'/'+document.documentElement.dataset.pigment+'/'+document.documentElement.dataset.clouds))
+  console.log(v.name,JSON.stringify(info),await p.evaluate(()=>document.documentElement.dataset.spill+'/'+document.documentElement.dataset.pigment+'/'+document.documentElement.dataset.clouds+'/'+document.documentElement.dataset.deck))
  }
 }finally{await browser.close();await srv.close();try{unlinkSync(pageName)}catch{}}
 if(errors.length){console.error('page errors:',errors);process.exit(1)}

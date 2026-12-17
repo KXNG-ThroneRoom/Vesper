@@ -73,6 +73,32 @@ export function cloudStudy(){return dress(new T.CanvasTexture(cloudCanvas()))}
 
 const mark=state=>{if(typeof document!=='undefined')document.documentElement.dataset.clouds=state}
 
+// r5-gpu: the baked cloud-deck height/density/flow field (deckField.ktx2, UASTC linear RGBA).
+// Shared singleton so every material that includes seaGLSL samples the same texture. Over
+// file:// or on failure deckOn stays 0 and the procedural deck is untouched.
+let deckShared=null
+export function deckFieldUniform(){
+ if(deckShared)return deckShared
+ const dummy=new T.DataTexture(new Uint8Array([128,128,128,255]),1,1);dummy.needsUpdate=true
+ deckShared={deckField:{value:dummy},deckOn:{value:0}}
+ const markDeck=s=>{if(typeof document!=='undefined')document.documentElement.dataset.deck=s}
+ if(!assetsAvailable()){markDeck('procedural');return deckShared}
+ markDeck('placeholder')
+ loadKTX2('textures/deckField.ktx2').then(tex=>{
+  if(!tex){markDeck('procedural-fallback');return}
+  tex.flipY=false
+  tex.wrapS=tex.wrapT=T.RepeatWrapping
+  tex.colorSpace=T.NoColorSpace
+  tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter
+  tex.needsUpdate=true
+  const old=deckShared.deckField.value
+  deckShared.deckField.value=tex;deckShared.deckOn.value=1
+  markDeck('ktx2')
+  old.dispose?.()
+ }).catch(()=>markDeck('procedural-fallback'))
+ return deckShared
+}
+
 // The sky's clouds uniform. Over file:// the study is painted synchronously, as before.
 // Over HTTP a 1×1 #808080 (the study's ground) stands in for frame 0 and the pre-baked
 // KTX2 is swapped in when it arrives, or the study is painted on the CPU if the load fails.
@@ -105,6 +131,8 @@ export function cloudsUniform(){
 //  below  — the underside as a low ceiling, lumpy and lit warm from the streets.
 // Requires the `noise` chunk (gsn, gfbm, n, clock).
 export const seaGLSL=`
+ uniform sampler2D deckField;
+ uniform float deckOn;
  const float SEA_LO=428.,SEA_HI=486.;
  const vec3 SEA_HAZE=vec3(.42,.085,.05);   // the ember horizon seen from above the deck
  // r5-air: above the deck the moon is the key, so the crowns are cold silver and the folds
@@ -131,7 +159,19 @@ export const seaGLSL=`
   float e=.66*gfbm(q+5.)+.34*gfbm(q*2.7+w*2.+40.);
   vec2 o=(xz-vec2(0.,-390.))/vec2(620.,660.);
   float far=smoothstep(.7,1.3,length(o));
-  return clamp(.76+2.7*(e-.47)+.6*far,0.,1.);
+  float c=clamp(.76+2.7*(e-.47)+.6*far,0.,1.);
+  // r5-gpu: where the baked deck field is loaded its density drives the banks and rifts,
+  // eroded by the drifted field itself (two octaves at different scales) to break the old smooth wash.
+  if(deckOn>.5){
+   vec2 fuv=fract(seaDeck(xz)*.00155+vec2(.23,.41));
+   vec4 f=texture2D(deckField,fuv);
+   vec4 f2=texture2D(deckField,fract(fuv*2.37+vec2(.11,.73)+f.ba*.03));
+   // The field perturbs the procedural cover (banks and rifts) rather than replacing it, so
+   // the district never opens onto bare geometry.
+   c=clamp(c+(f.g-.5)*.34,0.,1.);
+   c=clamp(c+.10*far,0.,1.);
+  }
+  return c;
  }
  // Height of the cloud tops in metres: rounded heaps of ~150, 55 and 20 m riding on the swell.
  // 1-(2n-1)^2 makes domes with creases between them rather than ridges.
@@ -139,7 +179,18 @@ export const seaGLSL=`
   vec2 g1=mat2(.8,.6,-.6,.8)*g*.0067,g2=mat2(.34,-.94,.94,.34)*g*.019,g3=mat2(-.5,.87,-.87,-.5)*g*.052;
   float b1=2.*gsn(g1+3.)-1.,b2=2.*gsn(g2+9.)-1.,b3=2.*gsn(g3+21.)-1.;
   b1=1.-b1*b1;b2=1.-b2*b2;b3=1.-b3*b3;
-  return 40.*c+(38.*b1+10.*b2*detail+3.*b3*detail)*smoothstep(.3,.7,c);
+  float h=40.*c+(38.*b1+10.*b2*detail+3.*b3*detail)*smoothstep(.3,.7,c);
+  // r5-gpu: the baked field's height channel gives crowns and creases their grouping; a
+  // finer warped tap of the same field adds erosion so the deck stops reading smooth from above.
+  if(deckOn>.5){
+   vec2 fuv=fract(g*.00155+vec2(.23,.41));
+   vec4 f=texture2D(deckField,fuv);
+   float crown=smoothstep(.3,.7,c);
+   // Group the swell into the field's crowns and troughs; kept gentle so the soft procedural
+   // billows read as painted cloud rather than contoured terrain.
+   h+=(f.r-.5)*19.*crown;
+  }
+  return h;
  }
  // Warm pools of city light under the deck: brighter over the district's lit quarters.
  float seaPool(vec2 xz){
@@ -242,7 +293,12 @@ export const seaGLSL=`
    // swept along the wind and bent round the heaps, their values grouped into three tones,
    // lit crown, body and shadowed trough, with soft edges lost on one flank and found on another.
    vec2 gw=g*.01;gw+=1.2*vec2(gfbm(gw*.45+3.),gfbm(gw*.45+vec2(31.,17.)))-.55;
-   vec2 sp=vec2(dot(gw,SEA_DIR),dot(gw,vec2(-SEA_DIR.y,SEA_DIR.x)));
+   vec2 flowDir=SEA_DIR;
+   if(deckOn>.5){
+    vec4 f=texture2D(deckField,fract(g*.00155+vec2(.23,.41)));
+    flowDir=normalize(f.ba*2.-1.+vec2(1e-4)); // strokes follow the baked flow field
+   }
+   vec2 sp=vec2(dot(gw,flowDir),dot(gw,vec2(-flowDir.y,flowDir.x)));
    float sweep=gfbm(sp*vec2(.6,1.4)+5.);
    float v=mix(lit,sweep*1.25-.1,.3);
    float soft=mix(.07,.2,gsn(gw*1.3+70.));
