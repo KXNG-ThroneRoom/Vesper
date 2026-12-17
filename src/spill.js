@@ -7,7 +7,10 @@ import {assetsAvailable} from './assets.js'
 // (scripts/baking/bake_vesper_lighting.ipynb): same size, origin and step.
 export const volumes=[
   {key:'cityLight',size:[128,144,120],origin:[-448,-336,-686],step:7},
-  {key:'laneLight',size:[192,32,224],origin:[-208,-336,-396],step:2}
+  {key:'laneLight',size:[192,32,224],origin:[-208,-336,-396],step:2},
+  // r5-gpu: the elevated road band (y -250..-106); road lamps sit above the abyss floor,
+  // so neither cityLight (7 m) nor laneLight (abyss only) resolves their pools on tower flanks.
+  {key:'roadLight',size:[160,48,192],origin:[-112,-250,-464],step:3}
 ]
 // Which lamps throw light into a grid, and how far and how bright. Shared with the exporter
 // (scripts/baking/export-district-lights.mjs) so the offline bake uses the same lamps.
@@ -124,6 +127,7 @@ export const spillGLSL=volumes.map(({key,size,origin,step})=>`
  vec3 spill(vec3 p,vec3 n){
    vec3 light=cityLightAt(p+n*3.2);
    if(p.y < -272.)light+=laneLightAt(p+n*1.35)*1.28;
+   if(p.y > -252. && p.y < -104.)light+=roadLightAt(p+n*2.1)*1.12;
    return light/(.82+light);
  }
  float cityAOAt(vec3 p){

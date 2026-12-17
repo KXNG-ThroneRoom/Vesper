@@ -1,3 +1,4 @@
+import * as T from 'three'
 import {crescent} from './east.js'
 import {hollow,liftCage,liftAt,liftRide} from './hollow.js'
 import {lyric} from './lyric.js'
@@ -28,10 +29,10 @@ import {greenery} from './greenery.js' // r4-green: balcony and terrace planting
 import {banners} from './banners.js' // r4-cloth: cloth in the wind
 import {swing,overhear} from './swing.js' // R4-SWING: hung and pivoting things
 import {details} from './details.js' // r4-facades: building identity and micro-detail
-import {bakeSpill} from './spill.js'
+import {bakeSpill,lampFilter,volumes} from './spill.js'
 import {stations as gondolaStations,gondolas} from './gondolas.js' // r5-gondola: luxury sky gondolas
 import {smoke} from './smoke.js' // r5-smoke: chimney smoke and roof steam that part around the glider
-import {roads,roadTraffic} from './roads.js' // r5-roads: elevated motor roads and their traffic
+import {roads,roadTraffic,LAMPS as ROAD_LAMPS} from './roads.js' // r5-roads: elevated motor roads and their traffic
 
 // Use the same solids for the playable district and the automated flight check.
 // Capture shadows before distant scenery and the approach behind the terrace.
@@ -66,6 +67,24 @@ export function architecture(scene,u,captureShadows=()=>{}){
   add(overhear(depths)) // the Old Quarter and floor pockets (src/depths.js); R4-SWING: lamps, signs, chimes, cowls, vanes
   add(links) // r3-reach: connective architecture (src/links.js)
   add(roads).name='roads-deck' // r5-roads: decks, parapets and portals; before collision, so they are solid
+  // r5-gpu: road lamps are drawn by roadTraffic's own instanced light pass, so batch.js never
+  // files them as centerRadius/radiance. Give the light bake a lamp-only descriptor (never drawn)
+  // so frame 0, the file:// fallback and the offline export all see the same static road lamps.
+  {
+   const centers=[],tints=[],minStep=Math.min(...volumes.map(v=>v.step)) // the bake refilters per grid
+   for(const [x,y,z,r,col,power] of ROAD_LAMPS){
+    if(!lampFilter(r,power,minStep))continue
+    centers.push(x,y,z,r)
+    tints.push(((col>>16)&255)/255,((col>>8)&255)/255,(col&255)/255,power)
+   }
+   if(centers.length){
+    const g=new T.BufferGeometry()
+    g.setAttribute('centerRadius',new T.InstancedBufferAttribute(new Float32Array(centers),4))
+    g.setAttribute('radiance',new T.InstancedBufferAttribute(new Float32Array(tints),4))
+    const lamps=new T.Mesh(g,new T.MeshBasicMaterial());lamps.name='road-lamps-bake';lamps.visible=false
+    scene.add(lamps)
+   }
+  }
   if(u.clock){scene.updateMatrixWorld(true);bakeSpill(scene,u)}
   captureShadows()
   // Gather static collision surfaces before adding the moving train and weather.
