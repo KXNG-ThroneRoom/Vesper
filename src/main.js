@@ -53,7 +53,7 @@ bird.root.visible=false
 scene.add(bird.root)
 const express=assemble(train,u,"ENGINE");track.add(express)
 steam(express,u,expressSpeed)
-weather(scene,u,renderer,[express,bird.root]) // r6-rain: bakes the rain map; the train and glider move, so they are left out
+weather(scene,u,renderer,[express,bird.root],[south]) // r6-rain: bakes the rain map; the train and glider move, so they are left out; the south city is shown for the bake
 const reflect=paving(scene,renderer,u)
 busLink(scene);eyeWatch(bird.root,()=>flying) // r6-eye: every bus() material reads the searchlight; the eye watches the glider
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')

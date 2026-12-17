@@ -92,11 +92,16 @@ for things like a dry glider under a bridge.
 
 ## Hooks
 
-- `src/main.js` line 54: `weather(scene,u,renderer,[express,bird.root]) // r6-rain: ...`
-  (was `weather(scene,u)`).
-
-No edits to `paint.js`, `lighting.js` or `lens.js`. I left wet ground to Hermes'
-`rainWetLook` to keep the merge clean.
+- `src/main.js` line 56: `weather(scene,u,renderer,[express,bird.root],[south]) // r6-rain: ...`
+  (was `weather(scene,u)`). The last list is groups hidden at boot but shown in flight; the
+  bake shows them for its one draw.
+- `src/lens.js`: an import, one `Object.assign(uniforms,rainU)`, `rainGLSL+` on the finish pass,
+  `camera.updateMatrixWorld()` at the top of `render()`, and the `puddles()` function, which is now
+  one block between `// ── r6-rain: wet ground` and `// ── end r6-rain`.
+- `src/paint.js`: no edits. `weather.js` patches the built paint materials once at boot
+  (`dryShelter`), keyed on one anchor line (`float wetLight=wash(world.xz*vec2(3.3,.76));`).
+  If Hermes changes that line, the patch silently does nothing and
+  `document.documentElement.dataset.rainDry` reads 0 (it reads 96 today).
 
 ## Tests
 
@@ -126,9 +131,8 @@ All run through `heavy.sh`, one at a time:
 
 ## Known problems
 
-- Drips are faint. They are thin threads (under a pixel wide at 10 m) and mostly
-  read in motion; in stills you have to look for them. Brighter drips looked like
-  glowing wires.
+- Drips are still subtle in stills (short beads along the wall, brightest near lamps).
+  Awnings under balconies get none, correctly, so low eaves rarely drip in the Old Quarter.
 - Drips are found from 0.9 m texels, so the start point can sit up to about half a
   metre off the true edge. They are pushed out a lip so they don't hide inside walls.
 - The map is static. Anything built or moved after boot (the train, the glider,
@@ -136,9 +140,9 @@ All run through `heavy.sh`, one at a time:
 - Things that overhang sideways without a roof above (deep arcades open to the wind
   side) are judged only by the 7 slanted taps; very long overhangs past 42 m count
   as open.
-- No wet-ground ripple normals in the surface shader yet (left to `rainWetLook`).
-- Frame-time numbers are from headless Chrome on the dev Mac. I did not profile a
-  phone GPU.
+- The rain map includes the south city (shown for the bake), which is hidden while walking.
+  Its roofs shelter rain and catch splashes even then; it is 70 m or more from the walk areas.
+- Frame-time numbers are from headless Chrome on the dev Mac. Phone is not a target.
 
 ## Art critique (honest)
 
@@ -151,3 +155,78 @@ big wins show in motion and on the ground, not in the air. Curtains at distance 
 still the weakest part: flat sheets that only work because the fog hides them.
 Drips are physically right but too shy to notice; a next pass could add a brief
 bright highlight to each bead where it crosses lamp light.
+
+## Pass 2 (after the round merge)
+
+Merged `feat/undercity` (lanes A, C, D, E) first. Then:
+
+1. **The rain map has the new city.** 65 meshes (was 52): the Undercity (terraces, shanties,
+   market, halt, lifts), the civic tier and podium, the Belfry eye's structure (its hook only sets
+   uniforms, so it is allowed in), and the south city (hidden at boot, shown for the bake). People
+   (`folk`, `people`) and the swing are left out. `after/r6-rain-map.png` shows the result.
+2. **Wet ground (lens.js `puddles()`).** A pixel is open when it is the top surface at its spot
+   (the rain map, to a few cm) and slanted rain reaches it (two slants averaged, for a soft rain-shadow
+   edge). Open ground gets analytic ring ripples (three staggered cell layers, no texture), puddle
+   patches with a near-mirror, and wet stone. Sheltered ground keeps 12% of the mirror. Roofs,
+   decks and courts within 60 m get the same treatment, not only the street floor.
+   The painted street sheen (paint.js `wetLight`) is cut to 28% under shelter by the boot-time
+   patch, so lamp streaks no longer shine under bridges.
+3. **Found a real lens bug.** `lens.render()` copied `camera.matrixWorld` before three updated it,
+   so the puddle pass worked from last frame's pose: about 1 m off per frame at 60 m/s, and a whole
+   view off in posed shots. One line fixes it (`camera.updateMatrixWorld()`).
+4. **Searchlight.** Streaks, curtains and splashes add `busSpotC.rgb*busSpotAt(p)` (src/bus.js).
+   Streaks get a forward-scatter lobe (drops flare when the beam points toward the eye). The beam
+   now reads as a shaft full of falling rain (`after/r6-rain-p2/beamSide.jpg`).
+5. **Flight motion.** The pass-1 shots never showed motion blur: the shot tools reset the camera
+   velocity between frames. `tools/rain-fly.mjs` glides a camera at a fixed speed and warms 16 frames
+   before each shot. With real velocity the streaks turned radial (correct) but faded to nearly nothing
+   at 60 m/s, because the energy rule divided the light by the smear length. Now: longer caps (3 / 4 /
+   4.5 m per tier), a gentler energy rule (exponent .3, floor .1) and up to 2.3x weight at speed. At
+   60 m/s the rain is a rush of radial lines from the heading; at 26 m/s it is slanted rain with a
+   radial pull (`after/r6-rain-fly/v60-2.jpg`, `v26-2.jpg`).
+6. **Curtains as moving sheets.** Bands of heavy rain in world space travel downwind across every
+   veil at once (a front crossing the district), torn by noise, plus vertical shafts.
+7. **Drips.** At least 1.5 px wide at any distance, cool and dim in the dark, bright only near lamps,
+   beads every 0.16 to 0.7 s (streams faster) that thin out over the fall, no continuous rope
+   except a short one on streams.
+
+### Pass 2 cost
+
+- Draw calls: still 3. GPU memory: unchanged (2 MB).
+- Boot: the bake draw is now 34.6 to 35.7 ms (was 15 to 17) because it draws the south city
+  (870k vertices). That is the south city's first GPU upload, moved from its first appearance in
+  flight to boot, not new work. Dropping `[south]` from the hook brings it back to about 17 ms.
+- Frame time, pass 1 (`src/{weather,lens,rain}.js` at the merge) vs pass 2, `tools/rain-bench.mjs`,
+  headless Chrome on the dev Mac, median ms, two runs each:
+
+| view | pass 1 | pass 2 |
+|---|---|---|
+| street | 11.5 / 11.5 | 12.0 / 11.7 |
+| quarter | 12.3 / 12.4 | 13.0 / 12.9 |
+| chase | 12.5 / 12.6 | 12.9 / 12.6 |
+| aerial | 15.4 / 15.8 | 16.0 / 15.5 |
+| washing | 10.2 / 10.4 | 10.7 / 10.4 |
+| beam | 11.9 / 11.4 | 11.9 / 11.4 |
+
+  About +0.3 ms on street views (the puddle pass now runs on more pixels), nothing measurable elsewhere.
+
+### Pass 2 tests
+
+`node build.mjs` ok; `test/flight.mjs` passed; `test/district.mjs` "District checks passed.";
+`test/walk.mjs` "walk browser checks passed" (no errors); `check-browser.mjs` no errors on desktop, mobile
+emulation or file://. `test/phone.mjs` skipped: phone is not a target (owner decision).
+
+### Pass 2 renders
+
+- Before: `after/r6-rain-p2before/` (beam views), `after/r6-rain-a3/` (pass 1 ground views).
+- After: `after/r6-rain-p2/` (groundA, underBridge, washing, eaves, bridgeEdge, beamSide, beamUp,
+  beamFloor) and `after/r6-rain-fly/` (v26-0..2, v60-0..2).
+
+### Pass 2 critique
+
+The ground is the big change: `washing` and `groundA` now read as a wet night street, with
+window light pooled in the puddles, and `underBridge` shows a dry run under the deck. The edge
+of that dry run is still too straight across the road. The beam full of lit rain is the best
+image here. The 60 m/s speed lines sell speed, though the radial lines near the heading are thin. Ripple rings
+barely show in stills (the mirror hides them); they show in motion. Drips are better but still
+the quietest part.
