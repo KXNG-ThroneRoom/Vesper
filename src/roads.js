@@ -542,7 +542,7 @@ void roadFrame(vec4 lane,out vec4 c,out vec3 f,out vec3 up,out vec3 rt){
 
 export function roadTraffic(scene,u){
  const loops=laneLoops(),table=laneTable(loops),cars=fleet(loops)
- const uni={...u,roadTable:{value:table}}
+ const uni=Object.create(u);uni.roadTable={value:table} // live view of u: the light grids are added to u after the roads are built (r6-light)
  if(!uni.clock)uni.clock={value:0}
  const group=new T.Group();group.name='roads-traffic'
  // ── cars: one instanced mesh

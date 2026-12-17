@@ -7088,7 +7088,7 @@ void roadFrame(vec4 lane,out vec4 c,out vec3 f,out vec3 up,out vec3 rt){
  f=length(d)>1e-4?normalize(d):vec3(1.,0.,0.);
  rt=normalize(cross(f,vec3(0.,1.,0.)));
  up=cross(rt,f);
-}`;function Tw(e,t){let n=PP(),o=DP(n),i=NP(n),s={...t,roadTable:{value:o}};s.clock||(s.clock={value:0});let a=new cn;a.name="roads-traffic";let c=RP(),r=new Float32Array(i.length*4),l=new Float32Array(i.length*3);i.forEach((M,_)=>{r.set([M.row,M.phase,M.rate,M.type],_*4),l.set([(M.body>>16&255)/255,(M.body>>8&255)/255,(M.body&255)/255],_*3)}),c.setAttribute("carLane",new le(r,4)),c.setAttribute("carBody",new le(l,3)),c.instanceCount=i.length;let d=rs(s,!1,"BUILDING"),f="vec4 pos=modelMatrix*vec4(assetP,1.);";d.vertexShader.includes(f)&&(d.vertexShader=d.vertexShader.replace("void main(){",bw+`
+}`;function Tw(e,t){let n=PP(),o=DP(n),i=NP(n),s=Object.create(t);s.roadTable={value:o},s.clock||(s.clock={value:0});let a=new cn;a.name="roads-traffic";let c=RP(),r=new Float32Array(i.length*4),l=new Float32Array(i.length*3);i.forEach((M,_)=>{r.set([M.row,M.phase,M.rate,M.type],_*4),l.set([(M.body>>16&255)/255,(M.body>>8&255)/255,(M.body&255)/255],_*3)}),c.setAttribute("carLane",new le(r,4)),c.setAttribute("carBody",new le(l,3)),c.instanceCount=i.length;let d=rs(s,!1,"BUILDING"),f="vec4 pos=modelMatrix*vec4(assetP,1.);";d.vertexShader.includes(f)&&(d.vertexShader=d.vertexShader.replace("void main(){",bw+`
  attribute vec4 carLane;attribute vec3 carBody;attribute float carRole,carKind;
  void main(){
    vec4 carC;vec3 carF,carU,carR;roadFrame(carLane,carC,carF,carU,carR);
