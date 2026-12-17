@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "generator": "bake_vangogh_sky.ipynb",
+  "model": "stabilityai/stable-diffusion-xl-base-1.0",
+  "seed": 1890,
+  "candidateIndex": 0,
+  "guidanceScale": 6.0,
+  "width": 3072,
+  "height": 768,
+  "seamLRMeanAbsError": 0.01714,
+  "prompt": "oil painting of a swirling night sky in the style of Vincent van Gogh Starry Night, short rhythmic oil dashes of thick impasto brushwork, curling vortex eddies and flowing bands of paint, deep indigo and petrol blue zenith, burnt crimson and vermilion storm clouds, subtle warm amber glow along the low horizon, visible canvas weave and bristle ridges, pure sky and clouds only, seamless 360 degree panorama, masterpiece",
+  "files": {
+    "skyVanGogh": "skyVanGogh.png (3072x768 RGB sRGB, 360 horizontal wrap)",
+    "skyImpasto": "skyImpasto.png (3072x768 RGBA linear: RGB tangent normal, A impasto height)",
+    "cloudStudy": "cloudStudy.png (3072x768 RGB linear: R stroke relief, G ridge, B bristle grain)"
+  }
+}

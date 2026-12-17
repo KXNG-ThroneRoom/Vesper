@@ -1,5 +1,6 @@
 import {pigmentGLSL} from './pigment.js'
 import {cloudsUniform,seaGLSL} from './clouds.js'
+import {assetsAvailable,loadKTX2} from './assets.js'
 import {hotel} from './hotel.js'
 import {glass} from './glass.js'
 import {illumination} from './lighting.js'
@@ -54,12 +55,41 @@ export const noise=`
   return vec2(cool,ember);
  }
 `
+// r5-gpu sky: the baked Van Gogh impasto dome. Over HTTP the two KTX2 textures (the equirect
+// oil painting and its brushstroke normal+height map) are swapped in after load; over file://
+// or on a failed load the procedural ceiling below stays untouched.
+function skyUniforms(){
+ const dummy=(rgba)=>new T.DataTexture(new Uint8Array(rgba),1,1),
+  u={skyVG:{value:dummy([26,18,40,255])},skyImp:{value:dummy([128,128,255,128])},skyOn:{value:0}}
+ u.skyVG.value.needsUpdate=true;u.skyImp.value.needsUpdate=true
+ const mark=s=>{if(typeof document!=='undefined')document.documentElement.dataset.sky=s}
+ if(!assetsAvailable()){mark('procedural');return u}
+ mark('placeholder')
+ Promise.all([loadKTX2('textures/skyVanGogh.ktx2'),loadKTX2('textures/skyImpasto.ktx2')]).then(([vg,imp])=>{
+  if(!vg||!imp){mark('procedural-fallback');return}
+  for(const tex of [vg,imp]){
+   tex.flipY=false
+   tex.wrapS=T.RepeatWrapping;tex.wrapT=T.ClampToEdgeWrapping
+   tex.colorSpace=T.NoColorSpace
+   tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter
+   tex.anisotropy=4;tex.needsUpdate=true
+  }
+  const old=[u.skyVG.value,u.skyImp.value]
+  u.skyVG.value=vg;u.skyImp.value=imp;u.skyOn.value=1
+  mark('ktx2')
+  old.forEach(t=>t.dispose?.())
+ }).catch(()=>mark('procedural-fallback'))
+ return u
+}
+
 export function sky(uniforms){
  const g=new T.SphereGeometry(3600,32,16)
- const mat=new T.ShaderMaterial({uniforms:{...uniforms,clouds:cloudsUniform()},side:T.BackSide,depthWrite:false,
+ const mat=new T.ShaderMaterial({uniforms:{...uniforms,clouds:cloudsUniform(),...skyUniforms()},side:T.BackSide,depthWrite:false,
  vertexShader:`varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
  fragmentShader:noise+seaGLSL+busGLSL+`
  uniform sampler2D clouds;
+ uniform sampler2D skyVG,skyImp;
+ uniform float skyOn;
  uniform vec3 moon;
  varying vec3 v;
  void main(){
@@ -126,6 +156,34 @@ export function sky(uniforms){
   float veil=smoothstep(-.04,.16,d.y)*mix(1.,.75,zen)*(1.-aloft);
   float stroke=(marks+.37*paste)*veil;
   c=c*(1.+stroke*.88)+vec3(.23,.069,.061)*stroke;
+  // r5-gpu sky: the baked Van Gogh impasto dome. The equirect oil painting replaces the
+  // procedural ceiling where the KTX2 pair is loaded, and its brushstroke normal map lights
+  // the paint: moonlit ridges above, ember from the horizon in every direction. Below the
+  // horizon, above the deck and over file:// the procedural sky above stays exactly as it was.
+  if(skyOn>.5){
+   float pv_az=atan(d.x,-d.z)*.15915494+.5+clock*.000022;
+   float pv_el=clamp(d.y,0.,1.);
+   vec2 pv_uv=vec2(pv_az,clamp((1.-sqrt(pv_el))*1.04,0.,1.));
+   vec3 pv_c=texture2D(skyVG,pv_uv).rgb;
+   // Grade the painting into Vesper's night palette (deep indigo shadows, burnt vermilion
+   // light, ember horizon) so the daylit oil tones read as a night sky in this city.
+   float pv_l=dot(pv_c,vec3(.25,.6,.15));
+   vec3 pv_graded=mix(vec3(.045,.05,.13),vec3(.62,.14,.07),smoothstep(.10,.58,pv_l));
+   pv_graded*=mix(.55,1.12,smoothstep(.12,.72,pv_l));
+   pv_c=pv_graded;
+   vec4 pv_n=texture2D(skyImp,pv_uv);
+   vec3 pv_t=normalize(cross(vec3(0.,1.,0.),d)+vec3(1e-4,0.,0.));
+   vec3 pv_b=cross(d,pv_t);
+   vec3 pv_nrm=normalize(pv_t*(pv_n.r*2.-1.)+pv_b*(pv_n.g*2.-1.)+d*(pv_n.b*2.-1.));
+   float pv_moon=max(0.,dot(pv_nrm,normalize(moon)));
+   vec3 pv_hor=normalize(vec3(d.x,-.14,d.z)+vec3(1e-4));
+   float pv_ember=max(0.,dot(pv_nrm,pv_hor));
+   float pv_ridge=pv_n.a;
+   pv_c*=1.+.4*pv_moon+(.10+.30*pv_ember)*pv_ridge;
+   pv_c+=vec3(.16,.048,.018)*pv_ember*pv_ridge*.5;
+   float pv_mask=smoothstep(-.07,.10,d.y)*(1.-aloft);
+   c=mix(c,pv_c,pv_mask);
+  }
   // Above the deck: a clear, dark upper night over an ember horizon, thin high
   // streaks of the same charcoal study, and the moon at last, softened by haze.
   float el=max(d.y,0.);
