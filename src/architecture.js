@@ -39,6 +39,7 @@ import {eye} from './eye.js' // r6-eye: the Belfry's watching eye, its searchlig
 import {undercity} from './undercity.js' // r6-under: the floor of the city
 import {skyrail,skyTransit} from './monorail.js' // r7-sky: the Overhead (suspended monorail) and the sky limousines
 import {railway} from './railway.js' // r7-train: the District Loop
+import {labour} from './labour.js' // r7-labour: paternosters, inclines, cranes, conveyors, floor traffic and the canal
 
 // r6-light: the grids splatted before frame 0. The rest start dark and the worker fills them
 // before the player can reach them (they lie 100-336 m below the terrace).
@@ -140,6 +141,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   tram.children.forEach(m=>{m.frustumCulled=false;m.onBeforeRender=()=>{
     m.position.z=tramRide(u.clock?.value??0);m.updateMatrixWorld(true)}})
   const under=undercity(scene,u,world) // r6-under: terraces, shanties, market, halt, lifts, ironworks, refinery; own collision proxies wrapped into world.cast
+  if(!globalThis.VESPER_NO_LABOUR)labour(scene,u,world) // r7-labour: 5 draw calls, after the Undercity and before the lamps are gathered; own collision proxies wrapped into world.cast
   carveTowers(scene,u) // r7-roads: cut the road tunnels out of the towers' paint (collision voids are already in world)
   // r6-light: every static lamp, now that all are in. Frame 0 gets the instant unoccluded splat;
   // main.js hands the same lamps and the solids to the progressive occluded bake (src/light-bake.js).
