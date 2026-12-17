@@ -9,6 +9,8 @@
 // posed at the current clock, so the glider bounces off it instead of passing into its skin.
 import * as T from 'three'
 import {busGLSL} from './bus.js' // r4-bus
+import {loadGLB} from './assets.js' // Lane 1: hero mesh
+import {heroParts,heroSwapped} from './glider.js'
 
 // Unattributed fragments. Each fits two rows of twelve lamps-wide letters.
 export const MESSAGES=[
@@ -56,14 +58,14 @@ const FONT={
 
 // Hull: +X is the nose, +Y up, +Z starboard. Superelliptic profile, fuller forward.
 export const HULL={nose:54,tail:58,radius:16}
-function radius(x){
+export function radius(x){
  const a=x>=0?HULL.nose:HULL.tail,p=x>=0?2.4:2.0,s=Math.min(1,Math.abs(x)/a)
  return HULL.radius*Math.pow(Math.max(0,1-Math.pow(s,p)),1/p)
 }
 // The sign: 12 characters of 6 columns (71), two lines of 7 rows with a 2-row gap (16).
 // A 1.15 m bulb pitch makes 8 m letters, ~10 px tall on a 1080p screen from the Terrace.
 export const COLS=71,ROWS=16,PITCH=1.15,SIGN_X=1,BULB=.62*1.15/.74
-const GONDOLA={x:6,y:-17.9,len:12.5,r:3}
+export const GONDOLA={x:6,y:-17.9,len:12.5,r:3}
 // The sign's extent in the ship frame (for tools/blimp-survey.mjs).
 export function signFrame(){return {x:SIGN_X,w:(COLS-1)*PITCH,h:(ROWS-1)*PITCH,letter:7*PITCH,r:radius}}
 
@@ -169,7 +171,7 @@ function hash(i){const s=Math.sin(i*127.1+311.7)*43758.5453;return s-Math.floor(
 // Parts: 0 envelope, 1 gondola skin, 2 dark metal (nacelles, struts, lamp drums), 3 fins,
 // 4 brass (fin caps, spinners), 5/6 port/starboard propeller blades (spun in the vertex shader),
 // 7 brass-dark ribs and cowl rings, 8 rope and cable.
-const NAC={x:GONDOLA.x-2.5,y:GONDOLA.y+.7,z:8.6,len:3.4,tail:3.8,r:1.15,hub:3.55,prop:2.3}
+export const NAC={x:GONDOLA.x-2.5,y:GONDOLA.y+.7,z:8.6,len:3.4,tail:3.8,r:1.15,hub:3.55,prop:2.3}
 function gprof(x){const s=Math.abs(x)/GONDOLA.len,p=x>0?2.4:1.5;return GONDOLA.r*Math.pow(Math.max(0,1-Math.pow(Math.min(1,s),p)),1/p)}
 function nprof(x){const s=x>0?x/NAC.len:-x/NAC.tail;return NAC.r*Math.pow(Math.max(0,1-Math.pow(Math.min(1,s),x>0?2.2:1.7)),1/(x>0?2.2:1.7))}
 function shell(){
@@ -290,7 +292,7 @@ function shell(){
  return geo
 }
 // Searchlight housings, relative to the gondola centre: fore, port aft, starboard aft.
-const LAMPS=[[8.5,0],[-6,-1.6],[-6,1.6]]
+export const LAMPS=[[8.5,0],[-6,-1.6],[-6,1.6]]
 
 const fogGLSL=`
 vec3 air(vec3 c,vec3 w){
@@ -540,6 +542,19 @@ export function blimp(scene,u,world){
  const uni={camLocal:{value:new T.Vector3()},beat:{value:0},signGlow:{value:0},border:{value:0},px:{value:300},time:{value:0}}
  const hull=new T.Mesh(shell(),hullMaterial(u,uni))
  ship.add(hull)
+ // Hero skin (assets/models/blimp.glb, scripts/meshes/blimp.mjs): same ship frame and radius()
+ // profile, with stepped Deco fins and keel. The procedural shell above is the file:// fallback and
+ // frame-0 skin; over HTTP the loaded skin takes its place under the same hull shader, its COLOR_0.r
+ // decoded into the shader's `part` attribute (0-8; 5/6 are the spun propeller blades). Bulbs,
+ // lamps, beams and the collision ellipsoids are unchanged.
+ loadGLB('models/blimp.glb').then(gltf=>{
+  const g=heroParts(gltf)?.get('hull'),c=g?.getAttribute('color')
+  if(!c)return
+  const part=new Float32Array(c.count)
+  for(let i=0;i<c.count;i++)part[i]=Math.round(c.getX(i)*15)
+  g.deleteAttribute('color');g.setAttribute('part',new T.BufferAttribute(part,1))
+  hull.geometry.dispose();hull.geometry=g;heroSwapped('blimp')
+ })
 
  // Sign bulbs on both flanks; the text reads left to right from either side.
  const cells=[],B=[]

@@ -3,6 +3,7 @@
 // facing -Z, Y up. Shaders write raw sRGB; no scene lights are used.
 import * as T from 'three';
 import {busGLSL} from './bus.js'; // r4-bus
+import {loadGLB} from './assets.js'; // Lane 1: hero meshes
 
 const HALF = 2.335; // cape half-span scale (m)
 const UMAX = 0.985; // spanwise parameter limit (keeps the tip non-degenerate)
@@ -256,6 +257,44 @@ const capeMaterial = (uniforms) =>
       }`,
   });
 
+/* ------------------------------------------------------------ hero meshes */
+
+// Lane 1 (2026-12-17). The hero .glb files (scripts/meshes/) are packed by gltfpack: each part is a
+// named node whose child mesh carries a dequantisation transform and Uint8/Int16 attributes. This
+// turns a loaded GLTF into Map(part name -> BufferGeometry) with float position, normal and the
+// data colour (`color`, rgba) in the part's own frame. Returns null for a null GLTF (file://).
+// Shared by glider.js, blimp.js, life.js and details.js; kept here because this module is light.
+export function heroParts(gltf) {
+  if (!gltf?.scene) return null;
+  const out = new Map();
+  gltf.scene.updateMatrixWorld(true);
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    let n = o;
+    while (n && n !== gltf.scene && (!n.name || /^mesh(_\d+)?$/.test(n.name))) n = n.parent;
+    const name = n && n !== gltf.scene ? n.name : o.name, src = o.geometry, g = new T.BufferGeometry();
+    for (const key of ['position', 'normal', 'color']) {
+      const a = src.getAttribute(key);
+      if (!a) continue;
+      const k = key === 'color' ? 4 : 3, arr = new Float32Array(a.count * k);
+      for (let i = 0; i < a.count; i++) {
+        arr[i * k] = a.getX(i); arr[i * k + 1] = a.getY(i); arr[i * k + 2] = a.getZ(i);
+        if (k === 4) arr[i * k + 3] = a.itemSize > 3 ? a.getW(i) : 1;
+      }
+      g.setAttribute(key, new T.BufferAttribute(arr, k));
+    }
+    if (src.index) g.setIndex(new T.BufferAttribute(Uint32Array.from(src.index.array), 1));
+    g.applyMatrix4(o.matrixWorld);
+    if (!g.getAttribute('normal')) g.computeVertexNormals();
+    g.computeBoundingSphere();
+    out.set(name, g);
+  });
+  return out.size ? out : null;
+}
+
+// Announce a hero swap (window event 'vesper-hero', detail = asset name), for checks and tools.
+export const heroSwapped = (name) => globalThis.dispatchEvent?.(new CustomEvent('vesper-hero', { detail: name }));
+
 /* ---------------------------------------------------------------- export */
 
 export function createGlider() {
@@ -276,21 +315,24 @@ export function createGlider() {
     return g;
   };
 
-  part(tube(TORSO, null, 16));
+  const torsoMesh = part(tube(TORSO, null, 16));
 
   const head = pivot(0, 0.02, -0.68);
-  part(tube(HEAD, null, 16), head);
+  const headMesh = part(tube(HEAD, null, 16), head);
+  const limbMeshes = [];
 
   // arms pivot on the centreline so they stay on the cape's leading edge
   const arms = [1, -1].map((s) => {
     const g = pivot(0, 0.04, 0);
-    part(tube(ARM, aim(new T.Vector3(0.972 * s, 0, 0.2345), new T.Vector3(0.15 * s, 0, -0.578)), 12), g);
+    const m = aim(new T.Vector3(0.972 * s, 0, 0.2345), new T.Vector3(0.15 * s, 0, -0.578));
+    limbMeshes.push(['arm', m, part(tube(ARM, m, 12), g)]);
     return g;
   });
 
   const legs = [1, -1].map((s) => {
     const g = pivot(0.075 * s, -0.01, 0.1);
-    part(tube(LEG, aim(new T.Vector3(0.045 * s, -0.06, 0.98)), 12), g);
+    const m = aim(new T.Vector3(0.045 * s, -0.06, 0.98));
+    limbMeshes.push(['leg', m, part(tube(LEG, m, 12), g)]);
     return g;
   });
 
@@ -303,6 +345,31 @@ export function createGlider() {
     uD: { value: new T.Vector2(0.14, 0.14) },
   };
   rig.add(new T.Mesh(capeGeometry(), capeMaterial(u)));
+
+  // Hero body (assets/models/glider.glb): the procedural tubes draw from frame 0 and stay as the
+  // file:// fallback; over HTTP the lofted Deco body replaces them in the same frames, with the
+  // file's COLOR_0 bound as the body shader's aInk (gold, seam, tone, angle). The cape rig is untouched.
+  loadGLB('models/glider.glb').then((gltf) => {
+    const P = heroParts(gltf);
+    if (!P) return;
+    const swap = (mesh, name, matrix) => {
+      const src = P.get(name);
+      if (!src || !src.getAttribute('color')) return;
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', src.attributes.position.clone());
+      g.setAttribute('normal', src.attributes.normal.clone());
+      g.setAttribute('aInk', src.attributes.color.clone());
+      g.setIndex(src.index);
+      if (matrix) g.applyMatrix4(matrix);
+      g.computeBoundingSphere();
+      mesh.geometry.dispose();
+      mesh.geometry = g;
+    };
+    swap(torsoMesh, 'torso');
+    swap(headMesh, 'head');
+    for (const [name, m, mesh] of limbMeshes) swap(mesh, name, m);
+    heroSwapped('glider');
+  });
 
   let last = -1, ph = 0, b = 0, p = 0, tk = 0;
 

@@ -21,6 +21,8 @@ import * as T from 'three'
 import {randomSequence} from './batch.js'
 import {district,circuit} from './district.js'
 import {WICK} from './spine.js'
+import {loadGLB} from './assets.js' // Lane 1: hero statuary
+import {heroParts,heroSwapped} from './glider.js'
 
 // Where the glider can actually see a wall from close enough to read it.
 const AREA={x0:-470,x1:470,y0:-322,y1:420,z0:-780,z1:80}
@@ -301,6 +303,9 @@ export function details(scene){
  const stats={walls:plan.length,roofs:roofs.length,towers:towers.length,ms:0,quads:0,boxes:0,glows:0}
  const draw=api0=>{
   const api={box:(...a)=>{stats.boxes++;api0.box(...a)},quad:(...a)=>{stats.quads++;api0.quad(...a)},glow:(...a)=>{stats.glows++;api0.glow(...a)}}
+  // Lane 1: statues record where they stand and which boxes/quads drew them (see heroStatues)
+  const statues=[];api.statue=(kind,m,metal,b0,q0)=>statues.push({kind,m,metal,b0,b1:stats.boxes,q0,q1:stats.quads})
+  api.count=()=>[stats.boxes,stats.quads]
   const signs={n:0,blade:0}
   // One sign and one clock to a building, fire escapes on two of its walls at most.
   const used=new Map()
@@ -311,6 +316,7 @@ export function details(scene){
   for(const r of roofs)roofProps(api,r,S)
   towers.forEach((tw,k)=>{const b=stats.boxes+stats.quads;towerDress(api,tw,S,tids[k],rose);if(debug.list)console.log('tower',[tw.x,tw.top,tw.z].map(Math.round),tids[k].sig,tids[k].crown,'pieces',stats.boxes+stats.quads-b)})
   stats.ms=Math.round(performance.now()-t0)
+  if(statues.length)heroStatues(scene,statues,stats)
   if(globalThis.R4PROF)console.log('details',stats)
  }
  draw.stats=stats
@@ -765,9 +771,10 @@ function dial(api,F,r,yc,id){
 }
 
 // An eagle thrust out from a setback corner: plinth, hunched body, beak, and wings half spread.
-function eagle({box,quad},x,y,z,sx,sz,metal){
+function eagle({box,quad,statue,count},x,y,z,sx,sz,metal){
  // Cast in the tower's own metal, burnished: it catches the sky where the stone does not.
  const d=[sx/Math.SQRT2,sz/Math.SQRT2],q=[-d[1],d[0]],st=scale(metal,.85,.01),dk=0x16141b,K=1.45
+ const [b0,q0]=count?count():[0,0]
  const at=(a,h,b=0)=>[x+d[0]*a*K+q[0]*b*K,y+h*K,z+d[1]*a*K+q[1]*b*K]
  box(x,y+.6,z,2.2,1.2,2.2,dk)
  // body: a tapered beam reaching out and up
@@ -781,10 +788,13 @@ function eagle({box,quad},x,y,z,sx,sz,metal){
   quad(at(.6,2.2,s*.5),at(2.8,2.6,s*.5),at(1.6,5.6,s*4.2),at(-.4,4.8,s*3.4),st)
   for(let f=0;f<3;f++)quad(at(-.4+f*.5,4.8-f*.9,s*(3.4-f*.9)),at(.1+f*.5,4.1-f*.9,s*(3.4-f*.9)),at(-1.1+f*.4,3.6-f*.9,s*(3.1-f*.9)),at(-1.1+f*.4,3.6-f*.9,s*(3.1-f*.9)),st)
  }
+ // eagle.glb frame: +X out along the diagonal, +Y up, +Z across it (K is baked into the file)
+ if(statue)statue('eagle',new T.Matrix4().set(d[0],0,q[0],x,0,1,0,y,d[1],0,q[1],z,0,0,0,1),metal,b0,q0)
 }
 // A Deco torchbearer: a tall stylised figure on a plinth, one arm raised with a lit torch.
-function torchbearer({box,quad,glow},x,y,z,sx,sz,metal){
+function torchbearer({box,quad,glow,statue,count},x,y,z,sx,sz,metal){
  const st=0x18161d
+ const [b0,q0]=count?count():[0,0]
  box(x,y+.7,z,2,1.4,2,st)
  box(x,y+1.6,z,1.6,.4,1.6,metal)
  box(x,y+3.6,z,.9,3.6,.7,st)       // robe
@@ -795,6 +805,47 @@ function torchbearer({box,quad,glow},x,y,z,sx,sz,metal){
  box(ax,y+9.1,az,.5,.5,.5,metal)
  box(ax,y+9.6,az,.36,.6,.36,0xffc070)
  glow(ax,y+9.7,az,4.2,0xffa040,.5)
+ // torchbearer.glb frame: +X and +Z are the world axes signed by the corner; the flame glow stays
+ if(statue)statue('torchbearer',new T.Matrix4().set(sx,0,0,x,0,1,0,y,0,0,sz,z,0,0,0,1),metal,b0,q0)
+}
+
+// Lane 1 (2026-12-17): hero statuary. The boxes and quads above draw every statue on frame 0 and
+// on file://. Over HTTP, once eagle.glb and torchbearer.glb load, the procedural pieces of each
+// statue are hidden (box instances scaled to nothing, quads collapsed) and the cast figures are
+// laid into one extra mesh in the same group, painted by the group's own stone material (tint and
+// paneId attributes, the shared bus, fog and pigment), coloured per role from each tower's metal.
+function heroStatues(scene,statues,stats){
+ Promise.all([loadGLB('models/eagle.glb'),loadGLB('models/torchbearer.glb')]).then(([e,t])=>{
+  const parts={eagle:heroParts(e)?.get('eagle'),torchbearer:heroParts(t)?.get('torchbearer')}
+  if(!parts.eagle&&!parts.torchbearer)return
+  // the details group: its box batch and quad batch have exactly this run's counts
+  const group=scene.children.find(g=>g.isGroup&&g.children.some(m=>m.isInstancedMesh&&m.count===stats.boxes)&&
+   g.children.some(m=>!m.isInstancedMesh&&m.geometry?.getAttribute('tint')?.count===stats.quads*6))
+  if(!group)return
+  const boxes=group.children.find(m=>m.isInstancedMesh),flat=group.children.find(m=>!m.isInstancedMesh&&m.geometry?.getAttribute('tint'))
+  const P=[],N=[],C=[],v=new T.Vector3(),n=new T.Vector3(),nm=new T.Matrix3(),zero=new T.Matrix4().makeScale(0,0,0)
+  const pos=flat.geometry.attributes.position
+  for(const s of statues){
+   const g=parts[s.kind];if(!g)continue
+   for(let i=s.b0;i<s.b1;i++)boxes.setMatrixAt(i,zero)
+   for(let i=s.q0*6;i<s.q1*6;i++)pos.setXYZ(i,pos.getX(s.q0*6),pos.getY(s.q0*6),pos.getZ(s.q0*6))
+   const roles=s.kind==='eagle'?[scale(s.metal,.85,.01),0x16141b,scale(s.metal,1.15,.03)]:[s.metal,0x18161d,0xffc070]
+   nm.getNormalMatrix(s.m)
+   const gp=g.attributes.position,gn=g.attributes.normal,gc=g.attributes.color,ix=g.index
+   for(let k=0;k<ix.count;k++){const i=ix.getX(k),r=roles[Math.round(gc.getX(ix.getX(k-k%3))*15)]??roles[0]
+    v.fromBufferAttribute(gp,i).applyMatrix4(s.m);n.fromBufferAttribute(gn,i).applyMatrix3(nm).normalize()
+    P.push(v.x,v.y,v.z);N.push(n.x,n.y,n.z);C.push((r>>16&255)/255,(r>>8&255)/255,(r&255)/255)}
+  }
+  boxes.instanceMatrix.needsUpdate=true;pos.needsUpdate=true
+  const geo=new T.BufferGeometry()
+  geo.setAttribute('position',new T.Float32BufferAttribute(P,3))
+  geo.setAttribute('normal',new T.Float32BufferAttribute(N,3))
+  geo.setAttribute('paneId',new T.Float32BufferAttribute(new Float32Array(P.length),3))
+  geo.setAttribute('tint',new T.Float32BufferAttribute(C,3))
+  geo.computeBoundingSphere()
+  const hero=new T.Mesh(geo,flat.material);hero.name='details-statuary'
+  group.add(hero);heroSwapped('statuary')
+ }).catch(err=>console.warn('details: hero statuary skipped',err))
 }
 
 // The city's one stained-glass rose: twelve petals in ruby, cobalt, amber and green, lead tracery.

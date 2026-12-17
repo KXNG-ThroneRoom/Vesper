@@ -19,6 +19,8 @@ import * as market from './arcade.js'
 import * as streets from './levels.js'
 import * as pit from './hollow.js'
 import * as high from './crown.js'
+import {loadGLB} from './assets.js' // Lane 1: hero meshes
+import {heroParts,heroSwapped} from './glider.js'
 
 const TAU=Math.PI*2
 const lcg=seed=>()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
@@ -33,8 +35,78 @@ function frame(x,y,z,yaw=0,s=1,lean=0,roll=0){
   return (lx,ly,lz)=>{lz+=lean*ly;lx+=roll*ly;lx*=s;ly*=s;lz*=s;return[x+lx*c+lz*n,y+ly,z-lx*n+lz*c]}
 }
 
+// ── Hero meshes (Lane 1, 2026-12-17) ──────────────────────────────────────────────────────────
+// assets/models/pedestrian.glb and cab.glb (scripts/meshes/) carry curved bodies whose COLOR_0.r is
+// a role id. When a draw is re-run with draw.tri and draw.hero, person() and car() lay those parts
+// into the same painted batch instead of their quads, coloured per role from the very same specs,
+// with the same rim light and lacquer rules, so the stone material (paint.js, `tint`, `paneId`, the
+// ink() patch) shades them exactly as before. The first build is always procedural (frame 0 and
+// file://); upgrade() re-runs it with the parts once the files load and swaps the geometry.
+const flatCache=new WeakMap()
+function flat(g){
+  let f=flatCache.get(g);if(f)return f
+  const p=g.attributes.position,n=g.attributes.normal,c=g.attributes.color,ix=g.index,count=ix?ix.count:p.count
+  const P=new Float32Array(count*3),N=new Float32Array(count*3),role=new Uint8Array(count/3)
+  for(let i=0;i<count;i++){const v=ix?ix.getX(i):i
+    P[i*3]=p.getX(v);P[i*3+1]=p.getY(v);P[i*3+2]=p.getZ(v);N[i*3]=n.getX(v);N[i*3+1]=n.getY(v);N[i*3+2]=n.getZ(v)
+    if(i%3===0)role[i/3]=c?Math.round(c.getX(v)*15):0}
+  f={P,N,role,tris:count/3};flatCache.set(g,f);return f
+}
+// The affine map of a life.js frame F (yaw, scale, lean, roll) as a Matrix4.
+function frameMatrix(F){
+  const o=F(0,0,0),x=F(1,0,0),y=F(0,1,0),z=F(0,0,1)
+  return new T.Matrix4().set(x[0]-o[0],y[0]-o[0],z[0]-o[0],o[0],x[1]-o[1],y[1]-o[1],z[1]-o[1],o[1],x[2]-o[2],y[2]-o[2],z[2]-o[2],o[2],0,0,0,1)
+}
+// Lay a hero part through tri(), placed by m; paint(role,nx,ny,nz) colours each facet (n: world normal).
+function emit(tri,g,m,paint){
+  const f=flat(g),e=m.elements,q=new T.Matrix3().getNormalMatrix(m).elements
+  const W=(A,i)=>[e[0]*A[i]+e[4]*A[i+1]+e[8]*A[i+2]+e[12],e[1]*A[i]+e[5]*A[i+1]+e[9]*A[i+2]+e[13],e[2]*A[i]+e[6]*A[i+1]+e[10]*A[i+2]+e[14]]
+  const Nn=(A,i)=>{const x=q[0]*A[i]+q[3]*A[i+1]+q[6]*A[i+2],y=q[1]*A[i]+q[4]*A[i+1]+q[7]*A[i+2],z=q[2]*A[i]+q[5]*A[i+1]+q[8]*A[i+2],l=Math.hypot(x,y,z)||1;return[x/l,y/l,z/l]}
+  for(let t=0;t<f.tris;t++){const o=t*9,a=Nn(f.N,o),b=Nn(f.N,o+3),c=Nn(f.N,o+6)
+    const x=a[0]+b[0]+c[0],y=a[1]+b[1]+c[1],z=a[2]+b[2]+c[2],l=Math.hypot(x,y,z)||1
+    tri(W(f.P,o),W(f.P,o+3),W(f.P,o+6),paint(f.role[t],x/l,y/l,z/l),a,b,c)}
+}
+// The rim of lamp colour a facet catches (the rule of lifeKit's Q, for a known normal).
+const rimmed=(col,L,nx,ny,nz)=>{if(!L)return col;const k=nx*L.d[0]+ny*L.d[1]+nz*L.d[2]
+  return blend(col,L.c,Math.max(Math.min(1,Math.max(0,(k-.62)/.2)),k>.3?.24:0)*L.k)}
+// Re-run a draw function into a painted geometry with assemble()'s exact layout (BUILDING kind).
+const rgb=c=>[(c>>16&255)/255,(c>>8&255)/255,(c&255)/255]
+function gather(run,hero){
+  const P=[],N=[],C=[],I=[]
+  function quad(a,b,c,d,color,window=false){
+    const tint=rgb(color),id=window===true?1+Math.abs(Math.sin(a[0]*4.79+a[1]*1.57+a[2]*.31)):+window||0
+    const face=(p,q,r)=>{const cx=r[0]-q[0],cy=r[1]-q[1],cz=r[2]-q[2],ax=p[0]-q[0],ay=p[1]-q[1],az=p[2]-q[2]
+      const x=cy*az-cz*ay,y=cz*ax-cx*az,z=cx*ay-cy*ax,l=Math.hypot(x,y,z)||1;return[x/l,y/l,z/l]}
+    const n1=face(a,b,c),n2=face(a,c,d),uv=[0,0,1,0,1,1,0,0,1,1,0,1]
+    ;[a,b,c,a,c,d].forEach((v,k)=>{P.push(v[0],v[1],v[2]);N.push(...(k<3?n1:n2));C.push(...tint);I.push(uv[k*2],uv[k*2+1],id)})
+  }
+  function tri(a,b,c,color,na,nb,nc){const tint=rgb(color)
+    for(const [v,n] of[[a,na],[b,nb],[c,nc]]){P.push(v[0],v[1],v[2]);N.push(n[0],n[1],n[2]);C.push(...tint);I.push(0,0,0)}}
+  run({quad,tri,glow(){},hero})
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.Float32BufferAttribute(P,3))
+  g.setAttribute('normal',new T.Float32BufferAttribute(N,3))
+  g.setAttribute('paneId',new T.Float32BufferAttribute(I,3))
+  g.setAttribute('tint',new T.Float32BufferAttribute(C,3))
+  g.computeBoundingSphere()
+  return g
+}
+let heroLoad=null
+const heroes=()=>heroLoad??=Promise.all([loadGLB('models/pedestrian.glb'),loadGLB('models/cab.glb')]).then(([p,c])=>{
+  const ped=heroParts(p),cab=heroParts(c);return ped||cab?{ped,cab}:null})
+// Swap a painted mesh's geometry for its hero rebuild once the files are in (never on file://).
+function upgrade(mesh,run){
+  if(!mesh)return
+  heroes().then(h=>{if(!h)return
+    try{const old=mesh.geometry;mesh.geometry=gather(run,h);old.dispose();heroSwapped('life')}
+    catch(e){console.warn('life: hero meshes skipped',e)}})
+}
+const painted=g=>g.children.find(m=>m.isMesh&&!m.isInstancedMesh&&m.geometry.getAttribute('tint'))
+let lifePending=false
+
 export function lifeKit(draw){
   let {quad,glow}=draw
+  const {tri}=draw,PED=tri&&draw.hero?.ped,CAB=tri&&draw.hero?.cab
   // A warm plane on the lamp side, shadow on the other: the two-tone of a drawn figure.
   let light=null
   function Q(a,b,c,d,col){
@@ -119,7 +191,11 @@ export function lifeKit(draw){
     const sh=f?.215:.255,dark=0x0b0c10
     // legs and shoes
     const stride=walk?(step>0?[.2,-.17]:[-.17,.2]):[.03,-.02]
-    ;[1,-1].forEach((g,i)=>{const fz=stride[i],lr=f&&cut!=='jacket'?.048:.07,lc=f&&cut!=='jacket'?0x241f1e:dark
+    const HM=PED&&frameMatrix(F),thin=f&&cut!=='jacket'
+    const legsG=PED?.get((thin?'legs_f_':'legs_m_')+(walk?(step>0?'a':'b'):'s'))
+    const bodyG=PED?.get(f?(cut==='dress'?'dress_f':cut==='coat'?'coat_f':''):(cut==='jacket'?'jacket_m':'coat_m'))
+    if(legsG)emit(tri,legsG,HM,r=>r?0x08090c:thin?0x241f1e:dark)
+    else[1,-1].forEach((g,i)=>{const fz=stride[i],lr=f&&cut!=='jacket'?.048:.07,lc=f&&cut!=='jacket'?0x241f1e:dark
       limb(F,[[g*.09,hem+.12,0,lr+.012],[g*.095,.42,fz*.5+(walk?.04:0),lr],[g*.1,.07,fz,lr*.8]],lc)
       slab(F,g*.1,.035,fz+.045,.085,.07,f?.2:.25,0x08090c)})
     // the coat: hem flare, pinched waist, sloped shoulders. Only cloth catches the lamp.
@@ -127,8 +203,9 @@ export function lifeKit(draw){
     const R=cut==='jacket'?[[.84,.235,.165],[1.0,.2,.135],[1.07,.205,.14],[1.3,.235,.152],[1.43,sh,.14],[1.49,.2,.12],[1.535,.1,.09]]
       :f?[[hem,cut==='dress'?.34:.3,cut==='dress'?.27:.22,0,walk?-.03:0],[.64,.255,.19],[.98,.165,.12],[1.04,.17,.125],[1.27,.2,.14],[1.39,sh,.13],[1.45,.165,.11],[1.5,.085,.08]]
       :[[hem,.26,walk?.2:.175,0,walk?-.035:0],[.74,.225,.155],[1.0,.19,.13],[1.07,.2,.137],[1.3,.238,.152],[1.43,sh,.14],[1.49,.2,.12],[1.535,.1,.09]]
-    tube(F,R,coat,n)
-    if(band!=null){const w=R[2];tube(F,[[w[0]-.02,w[1]+.012,w[2]+.012],[w[0]+.05,w[1]+.016,w[2]+.014]],band,n,false)}
+    if(bodyG)emit(tri,bodyG,HM,(r,x,y,z)=>rimmed(r===1?band??dim(coat,.72):r===2?dim(coat,.82):coat,lit,x,y,z))
+    else tube(F,R,coat,n)
+    if(band!=null&&!(bodyG&&(cut==='coat'))){const w=R[2];tube(F,[[w[0]-.02,w[1]+.012,w[2]+.012],[w[0]+.05,w[1]+.016,w[2]+.014]],band,n,false)}
     const ny=f?1.5:1.535
     if(collar)tube(F,[[ny-.03,.115,.105],[ny+.085,.14,.125,0,-.02]],coat,n,false)
     // arms
@@ -157,10 +234,15 @@ export function lifeKit(draw){
     if(carry==='basket'){slab(F,other*(sh+.05),.64,.04,.2,.17,.3,0x4a3520);slab(F,other*(sh+.05),.74,.04,.17,.05,.26,0x8d8672)}
     // head
     light=lit&&{...lit,k:lit.k*.8}
-    tube(F,[[ny-.02,.05,.055,0,.005],[ny+.05,.086,.096,0,.012],[ny+.14,.092,.106,0,.015],[ny+.215,.08,.09,0,.012],[ny+.255,.035,.04,0,.01]],skin,6)
+    const headG=PED?.get('head'),up=HM&&HM.clone().multiply(new T.Matrix4().makeTranslation(0,ny,0))
+    if(headG)emit(tri,headG,up,(r,x,y,z)=>rimmed(skin,light,x,y,z))
+    else tube(F,[[ny-.02,.05,.055,0,.005],[ny+.05,.086,.096,0,.012],[ny+.14,.092,.106,0,.015],[ny+.215,.08,.09,0,.012],[ny+.255,.035,.04,0,.01]],skin,6)
     light=null
-    const hy=ny+.19
-    if(hat==='fedora'){
+    const hy=ny+.19,hatG=(hat==='fedora'||hat==='cloche'||hat==='cap')&&PED?.get('hat_'+hat)
+    if(hatG){const felt=hat==='fedora'?0x0c0d11:hat==='cloche'?o.hatCol??dim(coat,.7):o.hatCol??0x15161b
+      const trim=hat==='fedora'?band??0x17181d:hat==='cloche'?dim(felt,.7):0x0c0d11
+      emit(tri,hatG,up,r=>r?trim:felt)
+    }else if(hat==='fedora'){
       const m=10,brim=Array.from({length:m},(_,i)=>{const a=(i+.5)/m*TAU,c=Math.cos(a),sn=Math.sin(a)
         return[F(.105*c,hy+.01,.012+.115*sn),F(.2*c,hy-.012-.035*Math.max(0,sn)+.02*Math.abs(c),.02+.225*sn)]})
       for(let i=0;i<m;i++){const k=(i+1)%m;Q(brim[i][0],brim[i][1],brim[k][1],brim[k][0],0x0c0d11)}
@@ -193,12 +275,27 @@ export function lifeKit(draw){
       roofCol=body,sign=0xffc468}=o
     // (Folk r3) Lacquer, not stone: planes that face the sky carry a cool sheen, undersides sink to
     // ink. Baked per facet, so it holds while the car turns. Lamps and bright trim are left alone.
+    const lacquer=(col,ny)=>{if(Math.max(ch(col,16),ch(col,8),ch(col,0))>=150)return col
+      const up=Math.abs(ny);return up>.8?blend(col,0x6f7f9c,.13):up>.45?blend(col,0x6f7f9c,.05):up<.12?dim(col,.72):col}
+    const carG=CAB?.get('car')
+    if(carG){
+      // Lane 1: the lofted streamline body (cab.glb), roles painted from this car's spec.
+      const m=frameMatrix(F),taxiG=taxi&&CAB.get('taxi')
+      const C=[body,dim(body,.8),fender,glass,trim,roofCol,0x060709,taxi?0x8a8068:0x6f6d66,lamps?0xfff1c9:0x6a6457,
+        lamps?0xff2a1a:0x4a0c0a,0x08090c,0xc9bf9e,0x0b0c10,sign,0x0b0c10]
+      const paintR=(r,x,y)=>lacquer(C[r]??body,y)
+      emit(tri,carG,m,paintR);if(taxiG)emit(tri,taxiG,m,paintR)
+      if(lamps){for(const z of[1,-1]){glow(...F(2.14,.82,z*.56),1.15,0xffe2a8,1);glow(...F(-2.3,.73,z*.56),.75,0xff3020,.9)}
+        if(taxi)glow(...F(-.25,1.68,0),.7,0xffb860,.7)}
+      if(pool)quad(F(2.35,.035,-.62),F(2.35,.035,.62),F(11,.035,2.5),F(11,.035,-2.5),0xffd9a0,-1.95)
+      return
+    }
     const paintQ=quad
     quad=(a,b,c,d,col,w)=>{
-      if(w===undefined&&Math.max(ch(col,16),ch(col,8),ch(col,0))<150){
+      if(w===undefined){
         const ux=d[0]-a[0],uy=d[1]-a[1],uz=d[2]-a[2],vx=b[0]-a[0],vy=b[1]-a[1],vz=b[2]-a[2]
-        const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,up=Math.abs(ny)/(Math.hypot(nx,ny,nz)||1)
-        col=up>.8?blend(col,0x6f7f9c,.13):up>.45?blend(col,0x6f7f9c,.05):up<.12?dim(col,.72):col
+        const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx
+        col=lacquer(col,ny/(Math.hypot(nx,ny,nz)||1))
       }
       paintQ(a,b,c,d,col,w)}
     try{carBody()}finally{quad=paintQ}
@@ -289,6 +386,7 @@ export function lifeKit(draw){
 // anchor line ever changes, the patch simply does nothing and the figures render as plain stone.
 const ANCHOR='c=lightScene(c,tone,world,N,dist,assetP);'
 export function ink(group){
+  if(lifePending){lifePending=false;upgrade(painted(group),d=>life(d))} // Lane 1: static life gets hero bodies
   group.traverse(o=>{const m=o.material
     if(!m||!m.fragmentShader||!o.geometry?.getAttribute?.('tint')||!m.fragmentShader.includes(ANCHOR))return
     m.fragmentShader=m.fragmentShader.replace(ANCHOR,ANCHOR+`
@@ -503,6 +601,7 @@ export function life(draw){
 
   // ── The terrace: two people already at the balustrade when you arrive ──
   couple(-5.6,-1.63,-2.6,Math.PI+.12,{pose:'rail',umb:INK,hers:0x4a1620,his:0x101216,turn:.16})
+  if(!draw.tri)lifePending=true // the procedural build: ink() will schedule its hero rebuild
 }
 
 // ── Moving traffic ──────────────────────────────────────────────────────────────────────────────
@@ -538,6 +637,7 @@ export function traffic(scene,u){
     const mine=[]
     const g=assemble(({quad})=>build(lifeKit({quad,glow:(x,y,z,r,c,i=1)=>mine.push([x,y,z,r,c,i])})),u)
     g.children.forEach(m=>m.geometry.computeBoundingSphere());ink(g)
+    upgrade(painted(g),d=>build(lifeKit(d)))
     g.name='life-traffic';scene.add(g);return {g,mine}
   }
   const id=frame(0,0,0)
@@ -636,6 +736,7 @@ export function traffic(scene,u){
       const im=new T.InstancedMesh(m0.geometry,mat,CAP)
       im.setColorAt(0,new T.Color(1,1,1));im.count=0;im.visible=false;im.frustumCulled=false;im.name='life-traffic'
       scene.add(im);mesh[key+st]=im
+      upgrade(im,d=>make(st)(lifeKit(d)))
     }
     // A way through the square: [x,y,z] points; s is filled in below.
     const way=pts=>{const P=pts.map(([x,y,z])=>({x,y,z,s:0}));for(let i=1;i<P.length;i++)P[i].s=P[i-1].s+Math.hypot(P[i].x-P[i-1].x,P[i].z-P[i-1].z);return P}
