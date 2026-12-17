@@ -148,7 +148,7 @@ export const seaGLSL=`
  // From the abyss floor, the haze in a direction of elevation y: teal toward the walls,
  // a dull ember straight up where the sky glows through. Shared by stone and sky so
  // that, seen from the bottom, the two meet in one value.
- vec3 pitHaze(float y){return mix(vec3(.29,.43,.48),vec3(.29,.13,.115),smoothstep(.35,.97,y));}
+ vec3 pitHaze(float y){return mix(vec3(.36,.25,.17),vec3(.29,.15,.115),smoothstep(.35,.97,y));} // r5-air: = busPit
 
  // Inside the deck: march ten geometric steps (3 m to ~170 m) through a world-fixed field of
  // wisps, then let the rest of the ray take a uniform bank. Returns colour and coverage.
@@ -166,9 +166,9 @@ export const seaGLSL=`
    float h=clamp((p.y-SEA_LO)/(SEA_HI-SEA_LO),0.,1.);
    vec2 q=(p.xz-SEA_DIR*6.*clock)*.021+vec2(.031,-.017)*p.y;
    float w=.6*gsn(q)+.4*gsn(q*2.9+vec2(.06*p.y,13.));
-   // r5-air: the wisps are combed along the wind in broken strokes, not an airbrushed fog.
+   // r5-air: the wisps lean along the wind in a few broad sweeps, not fine combed hair.
    vec2 qs=vec2(dot(q,SEA_DIR),dot(q,vec2(-SEA_DIR.y,SEA_DIR.x)));
-   w+=.12*(n(qs*vec2(4.,26.))-.5);
+   w+=.14*(gsn(qs*vec2(.7,1.8)+5.)-.5);
    float prof=smoothstep(0.,.22,h)*(1.-smoothstep(.72,1.,h));
    float d=smoothstep(.42,.6,w)*prof*(.45+.55*c);
    float sigma=.0015+.04*d;
@@ -238,17 +238,16 @@ export const seaGLSL=`
    float moonK=clamp(dot(N,SEA_MOON)*.75+.25,0.,1.);
    float crown=smoothstep(.1,.95,mix(puff,big,.6));
    float lit=moonK*moonK*moonK*(.3+.7*crown)+.1*crown;
-   // r5-air: painted, not airbrushed. Long thin loaded strokes combed along the wind, their path
-   // bent by a slow warp so they swirl round the heaps, two layers crossing a little, each
-   // lighter or darker than the form under it so the values break into strokes at their edges.
-   // They fade before they are fine enough to shimmer.
-   vec2 gw=g+46.*vec2(gsn(g*.006+3.),gsn(g*.006+vec2(17.,9.)))-23.;
+   // r5-air: painted like the dome overhead: a few broad strokes (~70 m across, ~170 m long)
+   // swept along the wind and bent round the heaps, their values grouped into three tones,
+   // lit crown, body and shadowed trough, with soft edges lost on one flank and found on another.
+   vec2 gw=g*.01;gw+=1.2*vec2(gfbm(gw*.45+3.),gfbm(gw*.45+vec2(31.,17.)))-.55;
    vec2 sp=vec2(dot(gw,SEA_DIR),dot(gw,vec2(-SEA_DIR.y,SEA_DIR.x)));
-   vec2 s1=sp*vec2(.045,.36),s2=mat2(.97,.24,-.24,.97)*sp*vec2(.06,.5)+19.;
-   float dab=.65*gsn(s1+7.)+.35*gsn(s2)-.5;
-   vec2 fw=fwidth(s2);
-   dab*=1.-smoothstep(.25,.7,max(fw.x,fw.y));
-   lit=clamp(lit+.28*dab*(.35+.65*crown),0.,1.);
+   float sweep=gfbm(sp*vec2(.6,1.4)+5.);
+   float v=mix(lit,sweep*1.25-.1,.3);
+   float soft=mix(.07,.2,gsn(gw*1.3+70.));
+   float t1=smoothstep(.3-soft,.3+soft,v),t2=smoothstep(.58-soft*.7,.58+soft*.7,v);
+   lit=mix(lit,.1+.4*t1+.45*t2,.4);
    col=mix(SEA_DUSK,SEA_MAUVE,smoothstep(0.,.35,lit));
    col=mix(col,SEA_ROSE,smoothstep(.35,.95,lit));
    // Creases between heaps hold a cool shadow; it lifts with distance as the forms merge.
@@ -261,7 +260,7 @@ export const seaGLSL=`
    col+=SEA_GLOW*pool*(.05+.3*thin*thin)*(1.-.6*puff)*smoothstep(.15,.4,c);
    // A soft bristle of drift across the crowns, kept faint so it never smears the forms.
    vec2 sw=vec2(.9*g.x-.43*g.y,.43*g.x+.9*g.y)*.02;
-   col*=1.+.06*(n(sw*vec2(3.,12.))-.5)*detail*puff+.12*dab;
+   col*=1.+.05*(gsn(sw*vec2(.5,1.4))-.5)*detail*puff; // r5-air: broad, no fine hair
    // In the rifts: the city's amber haze, deepest at the centre, a hot lip where light spills.
    float lip=smoothstep(.22,.36,c)*(1.-smoothstep(.36,.52,c));
    // The rift's haze is patchy, like lit quarters seen through smoke, not a flat wash.

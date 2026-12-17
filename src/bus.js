@@ -74,11 +74,24 @@ export const busGLSL=`
  }
  // The haze seen from the floor in a direction of elevation y: petrol-amber gloom toward the walls,
  // a dull ember straight up where the sky glows through (the sky dome's pit veil uses it too).
- vec3 busPit(float y){return mix(vec3(.29,.43,.48),vec3(.29,.13,.115),smoothstep(.35,.97,y));}
- // r5-air: from the floor, the slot of sky between the walls is a thin bright crack of the red
- // night glowing through the haze. Added by the sky dome only (paint.js sky(), weighted by its
- // pit factor), so the walls keep the dull pit veil and the crack is cut by their silhouettes.
- vec3 busCrack(vec3 d){return vec3(.62,.19,.08)*smoothstep(.72,.97,d.y);}
+ // r5-air fix: warm umber toward the walls (was teal), dull ember overhead.
+ vec3 busPit(float y){return mix(vec3(.36,.25,.17),vec3(.29,.15,.115),smoothstep(.35,.97,y));}
+ // r5-air: the floor air. Warm umber gloom close by, amber where the lamp pools add up further
+ // off, fading up the walls into the pit haze (dyn: elevation of the view ray). Replaces the
+ // Round 3 teal street fog; paint.js and greenery.js use the same function.
+ vec3 busStreet(float d,float dyn){
+  vec3 sf=mix(vec3(.26,.175,.115),vec3(.5,.35,.22),smoothstep(25.,180.,d));
+  return mix(sf,busPit(dyn),smoothstep(60.,260.,d));
+ }
+ // r5-air: from the floor the slot of sky is a thin slit of distant light seen through 300 m of
+ // haze. The dome keeps its own painted strokes (sky), desaturated by the haze and lifted toward
+ // the zenith core, and falls off into the dull pit veil toward the walls. Used by sky() only.
+ vec3 busSlit(vec3 d,vec3 sky){
+  float core=smoothstep(.7,.999,d.y);core*=core;
+  vec3 seen=mix(vec3(busY(sky)),sky,.25)*2.;      // the dome through the haze: greyed, lifted
+  vec3 glow=mix(busPit(d.y),seen+vec3(.24,.14,.1),core*.9);
+  return glow+vec3(.3,.17,.1)*core*core*core;      // a soft bright core, no hard rim
+ }
  // 2. Shared air (r5-air, 2026-12-17). rgb: the colour of the air between the eye and p;
  //    a: how much of it lies there. d is the eye distance (paint.js passes a per-block value
  //    for far towers, so whole blocks step back as one painted plane).
@@ -94,8 +107,9 @@ export const busGLSL=`
  //    Beyond the district the air thickens into a veil (busOut), so the outskirts fall back as
  //    flat silhouette planes and the edge of the flight bounds reads as the end of the district.
  const float BUS_BY[10]=float[10](-325.,-250.,-160.,-60.,30.,120.,250.,430.,490.,820.);
- const float BUS_BR[10]=float[10](.0062,.0042,.0025,.0013,.0008,.00072,.0006,.0011,.0003,.00007);
- const vec3 BUS_BC[10]=vec3[10](BUS_GLOOM,vec3(.07,.052,.04),vec3(.06,.085,.1),vec3(.1,.12,.14),
+ const float BUS_BR[10]=float[10](.0072,.006,.0036,.0016,.0008,.00072,.0006,.0011,.0003,.00007);
+ // r5-air fix: the low bands lifted (warm umber-amber floor gloom, legible on a dim screen).
+ const vec3 BUS_BC[10]=vec3[10](vec3(.3,.2,.12),vec3(.31,.21,.13),vec3(.15,.135,.125),vec3(.12,.125,.135),
    vec3(.2,.13,.155),vec3(.34,.1,.08),vec3(.56,.1,.056),vec3(.44,.12,.075),vec3(.26,.09,.09),vec3(.12,.06,.085));
  // The district: x and z of the flight bounds (src/pilot.js BOUNDS).
  const vec4 BUS_DISTRICT=vec4(-450.,450.,-850.,70.);
@@ -165,14 +179,11 @@ export const busGLSL=`
    fog=mix(vc,fog,layer/max(layer+T*v,1e-4));
    layer+=T*v;
   }
-  // On the floor: the Round 3 street air (restored 2026-12-16): cool luminous teal through the
-  // near and middle distance, fading up the walls to the pit haze of the sky slot.
+  // On the floor: the street air (busStreet), fading up the walls to the pit haze of the sky slot.
   // r5-air: only once the eye is down among the lamps (was from -210), so a dive keeps the amber gloom.
   float street=smoothstep(262.,306.,-E.y);
   if(street>0.){
-   vec3 sf=mix(vec3(.13,.24,.32),vec3(.31,.46,.51),smoothstep(25.,180.,d));
-   float dyn=(p.y-E.y)/max(d,1e-3);
-   sf=mix(sf,busPit(dyn),smoothstep(60.,260.,d));
+   vec3 sf=busStreet(d,(p.y-E.y)/max(d,1e-3)); // r5-air fix: warm floor gloom, not teal
    fog=mix(fog,sf,street);
    layer=mix(layer,1.-exp(-.013*max(d-11.,0.)),street);
   }

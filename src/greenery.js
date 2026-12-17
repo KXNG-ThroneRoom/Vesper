@@ -542,8 +542,7 @@ export function foliage(u){
    fog=mix(fog,fog*vec3(.3,.2,.24)+vec3(.025,.008,.012),aboveRoofs*smoothstep(-40.,160.,depth));
    float street=smoothstep(210.,304.,-cameraPosition.y);
    if(street>0.){
-    vec3 streetFog=mix(vec3(.13,.24,.32),vec3(.31,.46,.51),smoothstep(25.,180.,dist));
-    streetFog=mix(streetFog,pitHaze((world.y-cameraPosition.y)/max(dist,1e-3)),smoothstep(60.,260.,dist));
+    vec3 streetFog=busStreet(dist,(world.y-cameraPosition.y)/max(dist,1e-3)); // r5-air: the shared warm floor air
     fog=mix(fog,streetFog,street);
     layer=mix(layer,1.-exp(-.013*max(dist-11.,0.)),street);
    }
