@@ -1,0 +1,20 @@
+{
+ "plumeFlip": {
+  "file": "plumeFlip.png",
+  "frames": 16,
+  "grid": 4,
+  "size": 256,
+  "channels": "rgba: r=density, gb=billow normal xy, a=coverage"
+ },
+ "curl3d": {
+  "file": "curl3d.bin.gz",
+  "size": [
+   64,
+   64,
+   64
+  ],
+  "channels": 4,
+  "encoding": "u8 xyz velocity + speed, x fastest then y then z, gzip",
+  "sha256": "3e13a839e10de546aa18085b410d0df8b3a278d6e6d8bf1123bb4c6e1576be4c"
+ }
+}

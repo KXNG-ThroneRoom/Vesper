@@ -19,6 +19,7 @@ import {noise} from './paint.js'
 import {windGLSL} from './wind.js'
 import {busGLSL} from './bus.js'
 import {assemble} from './batch.js'
+import {assetsAvailable,loadKTX2} from './assets.js'
 import {circuit,arrival,district,rail} from './district.js'
 import {WICK} from './spine.js'
 
@@ -343,6 +344,48 @@ const P=32           // puffs per emitter slot
 const SLOTS=48       // emitter slots (signature plumes take two)
 // per kind: life s, start radius, sqrt growth, linear growth, jet speed, jet decay s, buoyant climb, wind take
 const KIND=[[10,.45,1.1,.42,3.2,1.1,1.,7.5],[4.8,.3,1.,.42,7.5,.55,1.6,7.],[18,1.8,2.6,.85,6.5,2.,2.4,6.5],[4.4,.28,.95,.45,10.,.45,1.6,7.]]
+// r5-gpu smoke assets: 16-frame billow flipbook (plumeFlip.ktx2, ETC1S linear) and the 64^3
+// curl turbulence grid (curl3d.bin.gz). Over HTTP both swap in after boot; over file:// or on
+// failure plumeOn stays 0 and the procedural puff shader is untouched.
+let __smokeAssets=null
+async function smokeGunzip(buffer){
+ const head=new Uint8Array(buffer,0,2)
+ if(head[0]!==0x1f||head[1]!==0x8b)return new Uint8Array(buffer)
+ const stream=new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'))
+ return new Uint8Array(await new Response(stream).arrayBuffer())
+}
+function smokeAssetUniforms(){
+ if(__smokeAssets)return __smokeAssets
+ const dummy2=new T.DataTexture(new Uint8Array([0,128,128,0]),1,1);dummy2.needsUpdate=true
+ const dummy3=new T.Data3DTexture(new Uint8Array([128,128,128,0]),1,1,1);dummy3.needsUpdate=true
+ __smokeAssets={plumeFlip:{value:dummy2},curl3d:{value:dummy3},plumeOn:{value:0}}
+ const mark=s=>{if(typeof document!=='undefined')document.documentElement.dataset.smokeDeck=s}
+ if(!assetsAvailable()){mark('procedural');return __smokeAssets}
+ mark('placeholder')
+ Promise.all([
+  loadKTX2('smoke/plumeFlip.ktx2'),
+  fetch('./assets/smoke/curl3d.bin.gz',{cache:'no-cache'}).then(async res=>{
+   if(!res.ok)throw new Error('curl3d HTTP '+res.status)
+   const raw=await smokeGunzip(await res.arrayBuffer())
+   if(raw.length!==64*64*64*4)throw new Error('curl3d '+raw.length+' bytes')
+   const tex=new T.Data3DTexture(raw,64,64,64)
+   tex.magFilter=tex.minFilter=T.LinearFilter
+   tex.needsUpdate=true
+   return tex
+  })
+ ]).then(([flip,curl])=>{
+  if(!flip||!curl)throw new Error('missing asset')
+  flip.colorSpace=T.NoColorSpace
+  flip.wrapS=flip.wrapT=T.RepeatWrapping
+  flip.minFilter=T.LinearMipmapLinearFilter;flip.magFilter=T.LinearFilter
+  flip.needsUpdate=true
+  __smokeAssets.plumeFlip.value.dispose?.();__smokeAssets.curl3d.value.dispose?.()
+  __smokeAssets.plumeFlip.value=flip;__smokeAssets.curl3d.value=curl;__smokeAssets.plumeOn.value=1
+  mark('ktx2')
+ }).catch(e=>{console.warn('Vesper: smoke deck not used ('+e.message+')');mark('procedural-fallback')})
+ return __smokeAssets
+}
+
 export function smoke(scene,u,world){
  wakeUniforms(u)
  const sites=survey(scene,world)
@@ -368,7 +411,7 @@ export function smoke(scene,u,world){
  g.setAttribute('slot',new T.InstancedBufferAttribute(slot,2))
  g.instanceCount=S*P
  const K=i=>`vec4(${KIND.map(k=>k[i].toFixed(3)).join(',')})`
- const mat=new T.ShaderMaterial({uniforms:{...u,emA:{value:emA},emB:{value:emB}},transparent:true,depthWrite:false,
+ const mat=new T.ShaderMaterial({uniforms:{...u,emA:{value:emA},emB:{value:emB},...smokeAssetUniforms()},transparent:true,depthWrite:false,
  vertexShader:windGLSL+wakeGLSL+`
  attribute vec2 slot;
  uniform float clock;
@@ -442,6 +485,9 @@ export function smoke(scene,u,world){
   gl_Position=fade<.002?vec4(0.,0.,2.,1.):projectionMatrix*mv;   // behind or on the eye: not drawn
  }`,
  fragmentShader:noise+busGLSL+carveGLSL+`
+ uniform sampler2D plumeFlip;
+ uniform highp sampler3D curl3d;
+ uniform float plumeOn;
  varying vec3 wp;
  varying vec2 q;
  varying vec4 info;
@@ -462,7 +508,20 @@ export function smoke(scene,u,world){
   float s=1.-d*d;
   float er=mix(.08,.5,a);
   float body=s+(hgt-.5)*mix(1.2,2.,a);
-  float dens=smoothstep(er,er+mix(.65,.45,a),body)*(1.-smoothstep(.55,1.,d));   // soft all round: no outlines
+  float dens=smoothstep(er,er+mix(.65,.45,a),body)*(1.-smoothstep(.55,1.,d));
+  // r5-gpu: sample the baked billow flipbook by puff age, its lookup warped by the 64^3 curl
+  // field in world space so neighbouring puffs twist differently. Falls back to the
+  // procedural density above over file:// or if the assets are missing.
+  if(plumeOn>.5){
+   vec3 cl=texture(curl3d,wp*.013+vec3(0.,clock*.035,0.)).xyz*2.-1.;
+   float fr=floor(clamp(a,0.,1.)*15.0);
+   vec2 fcell=vec2(mod(fr,4.),floor(fr/4.));
+   vec2 fuv=q*.44+.5+cl.xy*(.10+.14*a);
+   vec4 fl=texture2D(plumeFlip,(fcell+fract(fuv))/4.);
+   hgt=fl.a;
+   body=fl.r*2.2;
+   dens=smoothstep(.02,.34,fl.r)*s*(1.-smoothstep(.8,1.,d));
+  }
   dens*=1.-wakeCarve(wp,cut,axis,hgt);
   if(dens<.004)discard;
   // Light: the red sky on the upper rim, the lamps on the underside, a self-shadowed core.
