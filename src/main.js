@@ -23,6 +23,7 @@ import {stops} from './stops.js'
 import {createAtlas,mergePlaces,guidance,short} from './atlas.js'
 import {createWalk,AREAS,area as walkArea,nearby,clearForGlider} from './walk.js'
 import {initAssets} from './assets.js'
+import {wake} from './smoke.js' // r5-smoke: the glider's wake in the smoke
 
 const $=id=>document.getElementById(id),canvas=$('view')
 function error(text){$('problem').hidden=false;$('problem').textContent=text}
@@ -321,6 +322,7 @@ function fly(dt){
    bird.animate(airTime,pilot.speed,pilot.bank,pilot.pitch)
    // r5-flight: show the push-off keys while he clings; restore the flight line after.
    if(pilot.clinging!==onWall){onWall=pilot.clinging;help.textContent=onWall?wallHelp():flightHelp();help.classList.remove('hide');reveal()}
+   wake(u,bird.root.position,u.clock.value) // r5-smoke
  }else camera.updateProjectionMatrix()
 }
 // Fixed overlooks are eye and target points in the same streets the glider visits.
