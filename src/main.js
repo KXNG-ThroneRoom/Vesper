@@ -22,6 +22,7 @@ import {updateWind} from './wind.js'
 import {stops} from './stops.js'
 import {createAtlas,mergePlaces,guidance,short} from './atlas.js'
 import {createWalk,AREAS,area as walkArea,nearby,clearForGlider} from './walk.js'
+import {initAssets} from './assets.js'
 
 const $=id=>document.getElementById(id),canvas=$('view')
 function error(text){$('problem').hidden=false;$('problem').textContent=text}
@@ -31,6 +32,7 @@ const u={beat:()=>{try{return original?.beat?.()??null}catch{return null}},railF
 let renderer
 try{renderer=new T.WebGLRenderer({canvas,powerPreference:'high-performance'})}
 catch(e){error('This view needs WebGL 2. Try opening Vesper.html in Chrome or Safari with hardware acceleration enabled.');throw e}
+initAssets(renderer)
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(59,1,.24,4600)
 camera.rotation.order='YXZ'
 const film=lens(renderer)

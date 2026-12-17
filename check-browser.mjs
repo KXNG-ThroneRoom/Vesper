@@ -1,16 +1,27 @@
 import {chromium} from 'playwright-core'
 import {pathToFileURL} from 'node:url'
 import assert from 'node:assert/strict'
+import {startServer} from './serve.mjs'
+const srv=await startServer(process.cwd(),0)
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader','--mute-audio']})
 try{
+const allowedOrigin=srv.url
+// Verify static /assets/basis/ serving over local HTTP
+for(const asset of ['/assets/basis/basis_transcoder.js','/assets/basis/basis_transcoder.wasm']){
+ const res=await fetch(allowedOrigin+asset)
+ assert.equal(res.status,200,`Expected 200 for ${asset}, got ${res.status}`)
+}
 const errors=[]
 for(const mobile of [false,true]){
 const page=await browser.newPage({viewport:mobile?{width:390,height:760}:{width:960,height:600},hasTouch:mobile,reducedMotion:mobile?'reduce':'no-preference'})
 page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,300))})
 page.on('pageerror',e=>errors.push(e.message))
-// In-page blob: (the audio synthesis worker) and data: URLs are local, not network.
-page.on('request',r=>{if(!/^(file|blob|data):/.test(r.url()))errors.push('external request '+r.url().slice(0,48))})
-await page.goto(pathToFileURL('Vesper.html').href)
+// In-page blob: (the audio synthesis worker), data:, file:, and local same-origin HTTP requests are allowed.
+page.on('request',r=>{
+ const u=r.url()
+ if(!/^(file|blob|data):/.test(u)&&!u.startsWith(allowedOrigin+'/'))errors.push('external request '+u.slice(0,48))
+})
+await page.goto(allowedOrigin+'/index.html')
 await page.waitForSelector('canvas[data-ready]',{timeout:15000})
 const key=k=>page.keyboard.press(k),check=async label=>assert.equal(await page.locator('#glide').textContent(),label)
 await check('Glide')
@@ -85,5 +96,18 @@ assert.equal(await page.locator('#play').textContent(),'Music')
 console.log(mobile?'mobile emulation':'desktop',errors)
 await page.close()
 }
+// Smoke-check standalone single-file fallback (file:// Vesper.html) with zero external requests
+{
+const page=await browser.newPage({viewport:{width:960,height:600}})
+const fileErrors=[]
+page.on('console',m=>{if(m.type()==='error')fileErrors.push(m.text().slice(0,300))})
+page.on('pageerror',e=>fileErrors.push(e.message))
+page.on('request',r=>{if(!/^(file|blob|data):/.test(r.url()))fileErrors.push('external request '+r.url().slice(0,48))})
+await page.goto(pathToFileURL('Vesper.html').href)
+await page.waitForSelector('canvas[data-ready]',{timeout:15000})
+console.log('file:// fallback',fileErrors)
+await page.close()
+assert.equal(fileErrors.length,0)
+}
 assert.equal(errors.length,0)
-}finally{await browser.close()}
+}finally{await browser.close();await srv.close()}
