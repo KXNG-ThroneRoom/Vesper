@@ -306,11 +306,11 @@ function rain(scene,uniforms,renderer,exclude){
       if(dd>best){best=dd;dir=dk;}
     }
     float h1=h0-best;
-    if(best<1.6||h0-rainTop(xz+dir*2.2)<1.4||h22(cell*1.7+5.).y>.62){hide();return;}
+    if(best<1.6||best>36.||h0-rainTop(xz+dir*2.2)<1.4||h22(cell*1.7+5.).y>.8){hide();return;}
     if(rainReach(vec3(xz.x,h0,xz.y),lean,.35)<.5){hide();return;}
     // The edge: bisect once between the high texel and the low one.
-    vec2 e=xz+dir*(rainTop(xz+dir*.5)>h0-.5?.72:.25);
-    float F=min(best,140.);
+    vec2 e=xz+dir*(rainTop(xz+dir*.5)>h0-.5?1.1:.65); // edge plus a lip, so the thread clears the wall
+    float F=best;
     vec3 A=vec3(e.x,h0-.04,e.y);
     vec2 eb=e+lean*F*.5;vec3 B=vec3(eb.x,h0-F,eb.y);
     float dist=distance(.5*(A+B),cameraPosition);
@@ -323,7 +323,7 @@ function rain(scene,uniforms,renderer,exclude){
       vec3 right=normalize(vec3(-V.z,0.,V.x)+1e-5);
       float w=.008+.0016*distance(mix(A,B,position.y),cameraPosition);
       p=mix(A,B,position.y)+right*position.x*w;
-      vTint=(vec3(.42,.58,.78)*.5+mix(lampA,lampB,position.y)*3.2)*(.012/w)*(1.-smoothstep(S*.4,S*.6,dist));
+      vTint=(vec3(.42,.58,.78)*.9+mix(lampA,lampB,position.y)*4.)*(.02/w)*(1.-smoothstep(S*.4,S*.6,dist));
     }else{
       float R=.16+.08*seed;
       float grow=max(1.,2.2*px*distance(B,cameraPosition)/R);
@@ -370,11 +370,11 @@ function rain(scene,uniforms,renderer,exclude){
       float s=vq.y*F;                       // metres fallen at this fragment
       float t=sqrt(2.*s/9.8);               // seconds to get here
       float vel=9.8*t+.4;
-      float len=.05+vel*.022;               // bead + its motion smear, in metres
+      float len=.08+vel*.035;               // bead + its motion smear, in metres
       float ph=fract((clock-t)/period+vInfo.z);
       float bead=1.-smoothstep(0.,len/(vel*period),ph);
-      a=bead*(1.-smoothstep(.15,.5,abs(vq.x)))*1.4;
-      a+=.07*(1.-smoothstep(.2,.5,abs(vq.x)))*step(period,.13); // a stream reads as a thin rope too
+      a=bead*(1.-smoothstep(.15,.5,abs(vq.x)))*2.4;
+      a+=(period<.13?.16:.035)*(1.-smoothstep(.2,.5,abs(vq.x)))*(1.-.6*vq.y); // a faint wet rope; a stream reads as a thin rope
     }
     if(a<=.002)discard;
     vec3 c=busLamp(vTint)*(1.-busAir(wpos,distance(wpos,cameraPosition)).a);
