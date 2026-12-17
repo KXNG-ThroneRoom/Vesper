@@ -230,3 +230,51 @@ of that dry run is still too straight across the road. The beam full of lit rain
 image here. The 60 m/s speed lines sell speed, though the radial lines near the heading are thin. Ripple rings
 barely show in stills (the mirror hides them); they show in motion. Drips are better but still
 the quietest part.
+
+## r7 polish (owner: "too aggressive, way too much screen real estate"; "an option to turn it off")
+
+### Less rain on screen
+Measured with `tools/rain-cover.mjs`: the same frame drawn with and without the air rain (streaks and
+curtains); coverage = share of pixels the rain lifts by more than 3/255, mean = average lift (0-255).
+Splashes, drips and wet ground are in both frames, so only the falling rain is counted.
+
+| view | coverage before | after | mean lift before | after |
+|---|---|---|---|---|
+| terrace (opening) | 29.1 % | 15.9 % | 3.41 | 1.81 |
+| street (Old Quarter floor) | 1.08 % | 0.39 % | 0.23 | 0.08 |
+| street 2 (washing lane) | 1.15 % | 0.60 % | 0.24 | 0.10 |
+| chase, 26 m/s | 45.2 % | 18.1 % | 5.31 | 1.77 |
+| flight, 60 m/s | 44.9 % | 17.9 % | 5.28 | 1.70 |
+
+About half while standing, about 40 % of the old coverage in flight (the speed lines were the wall).
+What changed (all in `src/weather.js`, each marked `r7-polish`):
+- Streaks: 14,000 drops (was 18,500); width `.003+.0015z` (was `.0038+.0019z`); the nearest drops fade in
+  from 1 to 3.5 m (was .5 to 2 m) and the near tier is at 72 %; shorter smears (2.4 / 3.2 / 3.8 m caps).
+- Speed lines: the in-flight gain is ×1.55 at 50 m/s (was ×2.3), so 60 m/s is a light rush, not a wall.
+- Curtains: start 80–180 m out (was 60–150), gust weight `.16+.6·g` (was `.16+.84·g`), and the
+  moving bands and shafts are flatter (`(.026+.075s)(.4+.8 front)(.7+.45 shaft)`).
+- Searchlight on the streaks: the forward flare is `1.8+5·fwd⁶` (was `2.2+14·fwd⁶`), and drops within
+  a few metres of the eye barely catch the beam, so flying through the cone is a pale wash.
+- Splashes: 700 near and 1,000 far (was 900 and 1,300). Puddles, ripples and drips are unchanged.
+
+### The Rain switch
+- Bar button **Rain** next to Music (`aria-pressed`, struck through and dimmed when off), key **K**,
+  help line and canvas label updated. Remembered in `localStorage['vesper.rain']` (try/catch).
+- `setRain(on, instant)` in `src/weather.js`. Off: `rainU.rainAir` (new uniform, `src/rain.js`) eases to 0
+  in 0.7 s (streaks, curtains, splashes, the eye's lit rain, the glider's spray); `rainLean.z` (the ground)
+  eases to 0 in 3 s (puddles, rings, drips, and the painted street sheen down to 40 %). Then the three
+  rain meshes are hidden: no draws, no vertex work. On: back in 0.9 s (air) and 3 s (ground).
+- `<html data-rain>` reads `on`, `drying` or `off` (tests use it).
+- Sound: `main.js` passes `rain: rainLevel()` to `score.listen()`; `score.js` scales the rain loop and its
+  reverb send by it (two marked lines).
+- Glider: `src/glider-light.js` multiplies its rain weight by `rainAir` and dries the cloth in about a
+  second when it is 0 (one marked line plus its import).
+- Main loop: keeps drawing while the switch fades (`rainFading()`), so reduced-motion views settle too.
+- Still running while off: the lens pass's wet-ground branch (`src/lens.js`, not this lane's file) keeps
+  its cost; with `rainLean.z` 0 it draws only a faint damp sheen.
+
+### Tests and renders
+- `test/browser.mjs` gained a Rain-switch check: K turns it off (until `data-rain=off`), the choice
+  survives a reload, the button turns it on, K twice leaves it on, and that survives a reload.
+- `after/r7-polish-rain-before-*.jpg` and `after/r7-polish-rain-after-*.jpg` (terrace, street, street2,
+  chase, v60), `after/r7-polish-rain-off-*.jpg` (the same views with the switch off).

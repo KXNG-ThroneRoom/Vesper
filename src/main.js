@@ -7,7 +7,7 @@ import {autoFly} from './auto-fly.js'
 import {createGlider} from './glider.js'
 import {steam} from './steam.js'
 import {bakeMoon} from './lighting.js'
-import {weather} from './weather.js'
+import {weather,setRain,rainIsOn,rainFading,rainLevel} from './weather.js' // r7-polish: the Rain switch
 import * as T from 'three'
 import {assemble} from './batch.js'
 import {sky,brush} from './paint.js'
@@ -25,7 +25,7 @@ import {createWalk,AREAS,area as walkArea,nearby,clearForGlider} from './walk.js
 import {initAssets} from './assets.js'
 import {wake} from './smoke.js' // r5-smoke: the glider's wake in the smoke
 import {busLink} from './bus.js' // r6-eye
-import {eyeWatch} from './eye.js' // r6-eye
+import {eyeWatch,eyeGentle} from './eye.js' // r6-eye; r7-polish: eyeGentle
 
 const $=id=>document.getElementById(id),canvas=$('view')
 function error(text){$('problem').hidden=false;$('problem').textContent=text}
@@ -55,7 +55,8 @@ const express=assemble(train,u,"ENGINE");track.add(express)
 steam(express,u,expressSpeed)
 weather(scene,u,renderer,[express,bird.root],[south]) // r6-rain: bakes the rain map; the train and glider move, so they are left out; the south city is shown for the bake
 const reflect=paving(scene,renderer,u)
-busLink(scene);eyeWatch(bird.root,()=>flying) // r6-eye: every bus() material reads the searchlight; the eye watches the glider
+busLink(scene);eyeWatch(bird.root,()=>flying) // r6-eye: every bus() material reads the searchlight; the eye keeps its beam off the glider
+eyeGentle(bird.root) // r7-polish: the searchlight is only a soft wash on the glider
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 let dirty=true
 // Drawing-buffer size and MSAA come from the adaptive quality ladder (src/quality.js).
@@ -491,7 +492,7 @@ function listen(ms){
  const roof=world.cast(camera.position,overhead,.2)
  const cover=roof?1-T.MathUtils.smoothstep(roof.t,.5,1):0
  original.listen({x,y,z,cover,rightX:right.x,rightZ:right.z,speed:flying&&!paused?pilot.speed:0,
-   trainX:engine.x,trainY:engine.y,trainZ:engine.z,clubX,clubY,clubZ,marketX,marketY,marketZ})
+   trainX:engine.x,trainY:engine.y,trainZ:engine.z,clubX,clubY,clubZ,marketX,marketY,marketZ,rain:rainLevel()}) // r7-polish: rain
 }
 function pause(){
  playing=false;music.pause();original?.pause();play.textContent='Music'
@@ -519,6 +520,20 @@ async function start(){
  }catch(e){if(e?.name!=='AbortError'){pause();error(refTrack()?'Audio unavailable. Select Vesper · Original to hear the built-in score.':'Music unavailable. Check browser audio permissions.')}}
 }
 play.onclick=()=>playing?pause():start()
+// r7-polish: the Rain switch (bar button and K). Off empties the air, dries the ground, fades the rain
+// sound and skips the rain draws. The choice is remembered.
+const rainButton=$('rain')
+function rainSet(on,instant=false){
+ setRain(on,instant);dirty=true
+ rainButton.setAttribute('aria-pressed',String(on))
+ rainButton.title=(on?'Turn the rain off':'Turn the rain on')+' (K)'
+}
+{let saved=null;try{saved=localStorage.getItem('vesper.rain')}catch{};if(saved==='off')rainSet(false,true)}
+rainButton.onclick=()=>{
+ const on=!rainIsOn();rainSet(on)
+ try{localStorage.setItem('vesper.rain',on?'on':'off')}catch{}
+ help.textContent=on?'Rain on  ·  K to stop it':'Rain off  ·  K to bring it back';help.classList.remove('hide');reveal()
+}
 if(tracks)tracks.onchange=()=>{tracks.blur();pause();start()}
 // QA r3 (compat 5/5): after a call, Siri or a return from the background, iOS can leave the
 // audio context "interrupted"; resume() only works inside a user gesture. Every tap or key
@@ -557,6 +572,7 @@ addEventListener('keydown',e=>{
  if(e.key==='Escape'&&(flying||walking)){reset();return}
  const key=e.key.toLowerCase()
  if(key==='f'&&!e.repeat){walkToggle();return}
+ if(key==='k'){if(!e.repeat)rainButton.click();return} // r7-polish: Rain on/off
  if(walking&&['a','d','w','s','shift','arrowup','arrowdown','arrowleft','arrowright'].includes(key)){
    e.preventDefault();keys.add(key);dirty=true;return
  }
@@ -599,6 +615,7 @@ function tick(ms){
  requestAnimationFrame(tick)
  if(document.hidden)return
  warmStep(ms)
+ if(rainFading())dirty=true // r7-polish: keep drawing while the rain fades in or out
  if(!dirty&&((reduced.matches&&(!flying||paused))||ms-last<15))return
  const gap=ms-last
  // A frame held up by compilation, upload or GC is a hitch, not elapsed flight time:

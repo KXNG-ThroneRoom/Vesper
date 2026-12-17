@@ -17,6 +17,7 @@
 import * as T from 'three'
 import {volumes} from './spill.js'
 import {windGust, windHeight} from './wind.js'
+import {rainU} from './rain.js' // r7-polish: the Rain switch
 
 export const LAMPS = 4;
 
@@ -212,7 +213,7 @@ export function createGliderLight(u) {
     }
     cover += (coverWant - cover) * (1 - Math.exp(-dt * 4));
     const open = (1 - 0.88 * cover) * (0.55 + 0.45 * Math.min(1, ao * 1.15));
-    const want = rainWeight(p.x, p.y, p.z, clock) * open;
+    const want = rainWeight(p.x, p.y, p.z, clock) * open * rainU.rainAir.value; if (rainU.rainAir.value < 0.01) wet *= Math.exp(-dt * 0.8); // r7-polish: Rain off: no spray, the cloth dries in seconds
     rain += (want - rain) * (1 - Math.exp(-dt * 6));
     // Wetness: soaks in fast under rain, dries slowly (a little faster at speed, in the airflow).
     const soak = rain * 0.9, dry = 0.035 + 0.0015 * Math.max(0, speed - 10) * (1 - rain);

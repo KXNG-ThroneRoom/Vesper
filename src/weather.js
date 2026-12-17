@@ -44,6 +44,35 @@ export function weather(scene,uniforms,renderer=null,exclude=[],reveal=[]){
 // along their slanted fall, splashes sit on real ledges and cobbles, eaves drip, and nothing falls
 // under a bridge, an arcade or an awning. Counts scale with the quality ladder.
 const LADDER=[1,.86,.74,.63,.54]
+// r7-polish: the Rain switch (the bar's Rain button and K, src/main.js). Off: the air empties in
+// under a second, the ground dries over three, then the three rain draws are skipped entirely.
+// rainU.rainAir carries the air's weight (streaks, curtains, splashes, the glider's spray and the
+// eye's lit rain); rainLean.z carries the ground's (puddles, ripples, drips, the street sheen).
+const sw={on:true,air:1,ground:1,at:null,meshes:[]}
+const ease=x=>x*x*(3-2*x)
+// <html data-rain>: on, drying (fading out) or off (no rain draws).
+const mark=()=>{if(typeof document!=='undefined')document.documentElement.dataset.rain=sw.on?'on':sw.meshes[0]?.visible===false?'off':'drying'}
+export function setRain(on,instant=false){
+ sw.on=!!on;sw.at=null
+ if(instant){sw.air=sw.ground=on?1:0;rainU.rainAir.value=sw.air;rainU.rainLean.value.z=sw.ground}
+ for(const m of sw.meshes)m.visible=sw.on||sw.ground>0
+ mark()
+}
+export const rainIsOn=()=>sw.on
+// Still fading in or out (the page keeps drawing frames until it settles).
+export const rainFading=()=>sw.air!==(sw.on?1:0)||sw.ground!==(sw.on?1:0)
+// Eased weight of the falling rain, 0..1 (the score fades the rain sound with it).
+export const rainLevel=()=>ease(sw.air)
+function stepSwitch(){
+ const now=typeof performance!=='undefined'?performance.now():0
+ const dt=sw.at===null?0:Math.min(.25,(now-sw.at)/1000);sw.at=now
+ const to=sw.on?1:0,mv=(v,s)=>v<to?Math.min(to,v+dt/s):Math.max(to,v-dt/s)
+ sw.air=mv(sw.air,sw.on?.9:.7);sw.ground=mv(sw.ground,3)
+ rainU.rainAir.value=ease(sw.air)
+ if(!sw.on&&sw.ground<=0){for(const m of sw.meshes)m.visible=false;mark()}
+ return ease(sw.ground)
+}
+if(typeof globalThis!=='undefined')globalThis.vesperRainSet=setRain // inspection tools
 // Raw lamp light at p from the baked volumes (src/spill.js), before spill()'s soft knee.
 const lampGLSL=`
  vec3 rainLamp(vec3 p){
@@ -73,7 +102,7 @@ function rain(scene,uniforms,renderer,exclude,reveal){
  // sideways travel is the integral of that lean (rainDrift), so a veering wind never scrambles it.
  // Each streak is the drop's path during a short exposure relative to the moving camera: at rest
  // a short slanted stroke, at 50 m/s a long smear away from the direction of flight.
- const NS=18500
+ const NS=14000 // r7-polish: was 18,500
  const g=new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1,1))
  const drops=new Float32Array(NS*4)
  for(let i=0;i<NS;i++){
@@ -101,7 +130,7 @@ function rain(scene,uniforms,renderer,exclude,reveal){
     vec3 vr=vec3(lean.x*speed,-speed,lean.y*speed)-eye;
     float tau=.012+.018*r;
     vec3 d=-vr*tau;
-    float L0=speed*tau,L=length(d),lmax=tier<.5?3.:tier<1.5?4.:4.5;
+    float L0=speed*tau,L=length(d),lmax=tier<.5?2.4:tier<1.5?3.2:3.8; // r7-polish: shorter smears (was 3 / 4 / 4.5)
     if(L>lmax){d*=lmax/L;L=lmax;}
     vec3 tail=p+d;
     // Where the rain stops: march from the upper end, clip the lower end on the surface below it.
@@ -112,11 +141,12 @@ function rain(scene,uniforms,renderer,exclude,reveal){
     // Calm air thins the rain; a gust front thickens it (density first, then weight).
     float dens=.52+.48*smoothstep(.25,.8,gst);
     float keep=step(fract(r*7.31+drop.x*13.7+drop.z*5.3),dens);
-    float weight=open*keep*edge*smoothstep(.5,2.,reach)*(.11+.25*r)*(.78+.44*smoothstep(.3,.85,gst));
-    weight*=tier<.5?1.:tier<1.5?.92:.85;
+    // r7-polish: the nearest drops (the ones that fill the frame) fade in from 1 to 3.5 m, and the near tier is dimmer.
+    float weight=open*keep*edge*smoothstep(1.,3.5,reach)*(.105+.23*r)*(.78+.44*smoothstep(.3,.85,gst));
+    weight*=tier<.5?.72:tier<1.5?.88:.85;
     weight*=1.-smoothstep(470.,505.,p.y); // it rains from the cloud sea down
-    weight*=pow(clamp(L0/max(L,1e-3),.1,1.),.3)*rainLean.z; // a longer smear spreads the light (partly: the eye reads speed lines as brighter than they are)
-    weight*=1.+1.3*smoothstep(10.,50.,length(eye)); // in flight the rain is a rush of lines, not a veil
+    weight*=pow(clamp(L0/max(L,1e-3),.1,1.),.3)*rainAir; // a longer smear spreads the light (partly: the eye reads speed lines as brighter than they are)
+    weight*=1.+.55*smoothstep(10.,50.,length(eye)); // in flight a light rush of lines, never a wall (r7-polish: was 1+1.3)
     vec3 tip=(viewMatrix*vec4(p,1.)).xyz,tl=(viewMatrix*vec4(tail,1.)).xyz;
     if(weight<=1e-4||tip.z>-.3){gl_Position=vec4(2.,2.,2.,1.);return;}
     if(tl.z>-.3)tl=mix(tip,tl,(tip.z+.3)/(tip.z-tl.z));
@@ -131,7 +161,7 @@ function rain(scene,uniforms,renderer,exclude,reveal){
     vec3 v=mix(tip,tl,uv.y);
     vec2 dir=tl.xy*tip.z-tip.xy*tl.z;
     vec2 perp=normalize(vec2(-dir.y,dir.x)+.00001);
-    float width=.0038+.0019*max(1.,-v.z);
+    float width=.003+.0015*max(1.,-v.z); // r7-polish: thinner (was .0038+.0019z)
     v.xy+=perp*position.x*width;
     gl_Position=projectionMatrix*vec4(v,1.);
     streak=uv;
@@ -146,7 +176,9 @@ function rain(scene,uniforms,renderer,exclude,reveal){
     // The Belfry eye's searchlight (src/bus.js): drops inside the cone flare, far more when the
     // beam comes toward the eye (water scatters forward).
     float sp=busSpotAt(wpos);
-    if(sp>0.){float fwd=max(dot(busSpotD.xyz,normalize(cameraPosition-wpos)),0.);c+=busSpotC.rgb*sp*vw*(2.2+14.*pow(fwd,6.));}
+    if(sp>0.){float fwd=max(dot(busSpotD.xyz,normalize(cameraPosition-wpos)),0.);c+=busSpotC.rgb*sp*vw*(1.8+5.*pow(fwd,6.))*mix(.12,1.,smoothstep(3.,30.,distance(wpos,cameraPosition)));}
+    // r7-polish: a softer flare toward the eye (was 2.2+14), and drops right around the eye barely catch
+    // it, so flying through the cone is a brief pale wash, not a burst of white streaks.
     c*=1.-busAir(wpos,distance(wpos,cameraPosition)).a;
     gl_FragColor=vec4(c,falloff);
   }`})
@@ -154,7 +186,7 @@ function rain(scene,uniforms,renderer,exclude,reveal){
  streaks.frustumCulled=false
  streaks.renderOrder=8
  streaks.onBeforeRender=(r,s,camera)=>{
-  updateRain(camera,uniforms.clock.value,1)
+  updateRain(camera,uniforms.clock.value,stepSwitch()) // r7-polish: the switch's ground weight
   g.instanceCount=Math.round(NS*level())
  }
  scene.add(streaks)
@@ -192,11 +224,11 @@ function rain(scene,uniforms,renderer,exclude,reveal){
     wpos=p;
     q=uv;
     float d=length(to);
-    float vis=smoothstep(60.,150.,d)*(1.-smoothstep(380.,600.,d));
+    float vis=smoothstep(80.,180.,d)*(1.-smoothstep(380.,600.,d)); // r7-polish: further off (was 60-150 m)
     vis*=1.-smoothstep(430.,480.,cameraPosition.y);
     // Only the part of the curtain that is raining: gust fronts make it heavy, calm air only drizzle.
-    float heavy=.16+.84*smoothstep(.38,.86,g);
-    info=vec4(vis*heavy*rainLean.z,along*tall,veil.w,g);
+    float heavy=.16+.6*smoothstep(.38,.86,g); // r7-polish: calmer gusts (was .16+.84)
+    info=vec4(vis*heavy*rainAir,along*tall,veil.w,g);
     glow=rainLamp(p);
     wdir=vec3(normalize(W.xz+1e-4),length(W.xz));
     gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
@@ -221,7 +253,7 @@ function rain(scene,uniforms,renderer,exclude,reveal){
     float ph=dot(wpos.xz,wdir.xy)*.0095-clock*(.16+.012*wdir.z)+.35*n(wpos.xz*.006+vec2(0.,clock*.03));
     float front=smoothstep(.15,.9,.5+.5*sin(ph*6.2832));
     float shaft=smoothstep(.3,.75,n(vec2(dot(wpos.xz,vec2(-wdir.y,wdir.x))*.05,wpos.y*.004+clock*.35)));
-    float k=info.x*fade*haze*(.03+.09*s)*land*(.3+1.3*front)*(.6+.7*shaft);
+    float k=info.x*fade*haze*(.026+.075*s)*land*(.4+.8*front)*(.7+.45*shaft); // r7-polish: calmer bands (was (.03+.09s)(.3+1.3f)(.6+.7sh))
     vec3 c=busLamp((vec3(.5,.74,1.)+glow*3.2)*k);
     float sp=busSpotAt(wpos);
     if(sp>0.)c+=busSpotC.rgb*sp*k*2.5;
@@ -241,7 +273,7 @@ function rain(scene,uniforms,renderer,exclude,reveal){
  // Drips: candidate points on a fixed world lattice look for a step down in the map (an eave,
  // cornice, deck edge or gutter); where the high side takes rain, a beaded thread falls from the
  // edge to the surface below, accelerating, leaning with the wind, and splats there.
- const N0=900,N1=1300,ND=1024 // near splashes, far splashes, drip candidates (32x32 lattice)
+ const N0=700,N1=1000,ND=1024 // r7-polish: splashes were 900 / 1,300 // near splashes, far splashes, drip candidates (32x32 lattice)
  const kinds=[]
  for(let i=0;i<N0;i++)kinds.push(0)
  for(let i=0;i<N1;i++)kinds.push(1)
@@ -289,7 +321,7 @@ function rain(scene,uniforms,renderer,exclude,reveal){
       float dist=distance(at,cameraPosition);
       float gst=windGust(at,clock);
       float dens=.5+.5*smoothstep(.25,.8,gst);
-      if(y<-1e3||rough>.4||dist>S*.75||h22(hs*91.+3.).x>dens*rainLean.z||at.y>470.){hide();return;}
+      if(y<-1e3||rough>.4||dist>S*.75||h22(hs*91.+3.).x>dens*rainAir||at.y>470.){hide();return;}
       if(rainReach(at,lean,.35)<.5){hide();return;}
       float R=(near>.5?.05+.05*hs.x:.09+.08*hs.x);
       float grow=max(1.,2.2*px*dist/R);   // never smaller than ~2 px; fade to match
@@ -323,7 +355,7 @@ function rain(scene,uniforms,renderer,exclude,reveal){
       if(dd>best){best=dd;dir=dk;}
     }
     float h1=h0-best;
-    if(best<1.6||best>36.||h0-rainTop(xz+dir*2.2)<1.4||h22(cell*1.7+5.).y>.85){hide();return;}
+    if(best<1.6||best>36.||h0-rainTop(xz+dir*2.2)<1.4||h22(cell*1.7+5.).y>.85*rainLean.z){hide();return;} // r7-polish: eaves stop as the ground dries
     if(rainReach(vec3(xz.x,h0,xz.y),lean,.35)<.5){hide();return;}
     // The edge: bisect once between the high texel and the low one.
     vec2 e=xz+dir*(rainTop(xz+dir*.5)>h0-.5?1.1:.65); // edge plus a lip, so the thread clears the wall
@@ -408,6 +440,8 @@ function rain(scene,uniforms,renderer,exclude,reveal){
  impacts.renderOrder=8
  impacts.onBeforeRender=()=>{ig.instanceCount=Math.round(NI*level())}
  scene.add(impacts)
+ sw.meshes=[streaks,curtains,impacts] // r7-polish: hidden (no draws) once the switch is off and dry
+ setRain(sw.on,true)
 }
 
 // The painted street (src/paint.js) lays a wet sheen and lamp reflections on every floor surface.
@@ -423,7 +457,8 @@ function dryShelter(scene){
   if(!fs.includes('#define BUS_PAINT')||!fs.includes(DRY_ANCHOR))continue
   m.fragmentShader=fs.replace('#define BUS_PAINT 1\n','#define BUS_PAINT 1\n'+rainGLSL)
    .replace(DRY_ANCHOR,DRY_ANCHOR+`
-    if(world.y<-324.){float rt=rainTop(world.xz);wetLight*=mix(.28,1.,step(abs(world.y-rt),.35)*rainReach3(vec3(world.x,rt+.02,world.z),rainLean.xy));}`)
+    if(world.y<-324.){float rt=rainTop(world.xz);wetLight*=mix(.28,1.,step(abs(world.y-rt),.35)*rainReach3(vec3(world.x,rt+.02,world.z),rainLean.xy));}
+    wetLight*=mix(.4,1.,rainLean.z); // r7-polish: Rain off: the street dries to a damp sheen`)
   for(const k in rainU)if(!(k in m.uniforms))m.uniforms[k]=rainU[k]
   m.userData.rainDry=true;m.needsUpdate=true;n++
  }})
