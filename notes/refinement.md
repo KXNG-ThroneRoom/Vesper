@@ -4,6 +4,15 @@ Round 7 is the last round of new content. After it, work is refinement only. Eve
 
 ## 1. Flight traversal (top priority)
 Flying is the main way to move, so it must be seamless.
+
+Measure it with `node tools/airspace.mjs after/airspace 4` (about 25 s). It writes `summary.txt`, `report.json` and plan-view slices every 40 m of height.
+- Slice colours: black solid, red choke (gap under 10 m), orange tight (under 20 m), blue comfortable, purple dead air (60 m or more from anything and enclosed), navy open sky, yellow the guided circuit.
+- Each refinement change must shrink the chokes and dead air near the circuit without adding new tight air.
+- Baseline (feat/undercity before round 7, 4 m cells):
+  - Free air: 0.6% choke ridges, 2.3% tight ridges, 54% comfortable, 8% dead air, 35% open sky.
+  - Choke and tight hotspots cluster west of centre (x −60…−145, z −220…−310, y −180…+20), 40–110 m from the circuit.
+  - The largest dead-air columns are north of the market (x −140…−20, z ≈ −580, y −240…+73) and east (x 300…380, z −300…−340, y −160…+100).
+- 4 m cells cannot resolve gaps finer than about 7 m. Re-run at 2 m on a cropped box before fixing a specific passage.
 - Narrow passages between buildings: gaps too tight to fly comfortably. Survey them all (gap width versus glider clearance) and fix them by widening lanes or opening a clear way. This needs the building-move pipeline.
 - Spacing pass: civic notes list five buildings with awkward spacing. The tightest is the 31 m gap between the Exchange and the tower east of it (`notes/r6-civic.md`).
 - Auto-fly paths that skim walls, and the abrupt recovery turn (TECH-NOTES "Auto fly").
