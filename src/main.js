@@ -491,7 +491,8 @@ function listen(ms){
  const roof=world.cast(camera.position,overhead,.2)
  const cover=roof?1-T.MathUtils.smoothstep(roof.t,.5,1):0
  original.listen({x,y,z,cover,rightX:right.x,rightZ:right.z,speed:flying&&!paused?pilot.speed:0,
-   trainX:engine.x,trainY:engine.y,trainZ:engine.z,clubX,clubY,clubZ,marketX,marketY,marketZ})
+   trainX:engine.x,trainY:engine.y,trainZ:engine.z,clubX,clubY,clubZ,marketX,marketY,marketZ,
+   roadClock:u.clock.value}) // r7-roads: the traffic timetable runs on the scene clock
 }
 function pause(){
  playing=false;music.pause();original?.pause();play.textContent='Music'

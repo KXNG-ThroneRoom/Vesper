@@ -1,6 +1,7 @@
 import {rail} from './district.js'
 import {prepareSamples} from './samples.js'
 import {WICK, MARKET_PATH} from './spine.js'
+import {tunnelAt, carsAt} from './roads-net.js' // r7-roads: road tunnels and traffic
 // score.js — "2 A.M., Rain on the Balcony"
 // Original late-night jazz ballad in C minor for felt piano, upright bass and brushes.
 // Fully synthesized with the Web Audio API. No assets, no libraries.
@@ -242,6 +243,53 @@ function connectScore(ctx, samples) {
   const airGain = ctx.createGain(); airGain.gain.value = 0;
   airGust.connect(airBp); airBp.connect(airGain); airGain.connect(envBus);
 
+  // ================================================ r7-roads: tunnels and traffic (2026-12-17)
+  // In a bore every sound comes back off tiled walls a few metres away: a burst of early
+  // reflections, a short dense tail (about 1.1 s) heavy in the low mids, and the outside rain
+  // and wind fall away behind the portals. Traffic is three nearby cars (tyre roar and engine
+  // rumble, pitched by their speed toward or away from you) and a bed for the rest.
+  const tunIR = (() => {
+    const sr = ctx.sampleRate, n = Math.floor(sr * 1.3), b = ctx.createBuffer(2, n, sr);
+    const taps = [[[0.009, 0.55], [0.017, -0.4], [0.026, 0.33], [0.041, 0.26], [0.058, -0.2], [0.079, 0.15]],
+      [[0.011, 0.5], [0.021, 0.42], [0.031, -0.3], [0.046, 0.24], [0.064, 0.19], [0.088, -0.13]]];
+    for (let k = 0; k < 2; k++) {
+      const d = b.getChannelData(k);
+      for (const [t, g] of taps[k]) d[Math.floor(t * sr)] += g;
+      let a = 0, c = 0;
+      for (let i = Math.floor(0.012 * sr); i < n; i++) {
+        const t = i / sr, w = rnd() * 2 - 1;
+        a += 0.22 * (w - a); c += 0.05 * (w - c); // warm the tail: tiled walls, a vault, wet asphalt
+        d[i] += (0.55 * a + 0.9 * c) * Math.exp(-t / 0.165) * Math.min(1, (t - 0.012) / 0.02) * 0.42;
+      }
+    }
+    // Unit energy per channel, so the send level is the wet level (measured with audio.mjs).
+    for (let k = 0; k < 2; k++) { const d = b.getChannelData(k); let e = 0; for (const v of d) e += v * v; const g = 1 / Math.sqrt(e || 1); for (let i = 0; i < d.length; i++) d[i] *= g; }
+    return b;
+  })();
+  const tunSend = ctx.createGain(); tunSend.gain.value = 0;
+  const tunMusic = ctx.createGain(); tunMusic.gain.value = 0;
+  const tunVerb = ctx.createConvolver(); tunVerb.normalize = false; tunVerb.buffer = tunIR;
+  const tunBody = biquad('peaking', 190, 0.8); tunBody.gain.value = 3.5;
+  const tunFloor = biquad('highpass', 70, 0.6); // no boom below the engines' rumble
+  const tunTop = biquad('lowpass', 3800, 0.6);
+  const tunRet = ctx.createGain(); tunRet.gain.value = 0.9;
+  envBus.connect(tunSend); recGain.connect(tunMusic); tunMusic.connect(tunSend);
+  tunSend.connect(tunFloor); tunFloor.connect(tunVerb); tunVerb.connect(tunBody); tunBody.connect(tunTop); tunTop.connect(tunRet); tunRet.connect(master);
+  // Traffic: tyre roar (band-passed noise, pitched by approach) over an engine rumble.
+  const carVoice = (rate, f) => {
+    const n = loopSrc(airBuf); n.playbackRate.value = rate;
+    const bp = biquad('bandpass', f, 0.7), rum = biquad('lowpass', 140, 0.9), mix = ctx.createGain();
+    const rg = ctx.createGain(); rg.gain.value = 2.2;
+    n.connect(bp); bp.connect(mix); n.connect(rum); rum.connect(rg); rg.connect(mix);
+    const S = spatial(mix, 7, 1, 7000); S.src = n; S.f = f; S.bp = knob(bp.frequency, 8);
+    return S;
+  };
+  const carS = [carVoice(0.94, 640), carVoice(1.03, 760), carVoice(1.11, 560)];
+  const carBedSrc = loopSrc(airBuf); carBedSrc.playbackRate.value = 0.71;
+  const carBedLp = biquad('lowpass', 260, 0.7);
+  const carBed = ctx.createGain(); carBed.gain.value = 0;
+  carBedSrc.connect(carBedLp); carBedLp.connect(carBed); carBed.connect(envBus);
+
   // ================================================= the vertical arc (2026-12-15)
   // Floor (y -325): close, warm, muffled, human. The record sinks behind walls and the
   // same station leaks from radios in the lodgings; drips, steam, a stall murmur.
@@ -444,7 +492,7 @@ function connectScore(ctx, samples) {
 
   const trainStart = ctx.currentTime;
   for (const s of [trainSrc, steamSrc, marketSrc, chasmSrc, airSrc, dripSrc, yardChatSrc, troughSrc,
-    creakSrc, fireSrc, roofChatSrc, tickSrc, singSrc, galeSrc, forgeSrc, millSrc]) s?.start(trainStart);
+    creakSrc, fireSrc, roofChatSrc, tickSrc, singSrc, galeSrc, forgeSrc, millSrc, carBedSrc, ...carS.map(c => c.src)]) s?.start(trainStart);
 
   const K = {
     rec: knob(recGain.gain, 0.003), recTone: knob(tone.frequency, 25), crackle: knob(crackleGain.gain, 0.003), rev: knob(revRet.gain, 0.003),
@@ -459,6 +507,7 @@ function connectScore(ctx, samples) {
     floorRadio: knob(floorRadio.gain, 0.001), drip: knob(dripAmb.gain, 0.001), floorChat: knob(floorChat.gain, 0.001),
     gale: knob(galeGain.gain, 0.001), siren: knob(sirenGain.gain, 0.001), sirenLp: knob(sirenLp.frequency, 10), note: knob(noteGain.gain, 0.0004), bell: knob(bellGain.gain, 0.003),
     trim: knob(trim.gain, 0.003), strikeFar: knob(strikeFar.gain, 0.0005),
+    tun: knob(tunSend.gain, 0.002), tunMusic: knob(tunMusic.gain, 0.002), carBed: knob(carBed.gain, 0.0005), // r7-roads
   };
 
   // ------------------------------------------------------------------ listen
@@ -511,13 +560,15 @@ function connectScore(ctx, samples) {
     const rx = num(o.rightX, 1), rz = num(o.rightZ, 0), rl = Math.hypot(rx, rz) || 1;
     L.rx = rx / rl; L.rz = rz / rl;
     const s = clamp(num(o.speed, 0), 0, 55) / 55;
+    let tq; try { tq = tunnelAt(L.x, L.y, L.z); } catch { tq = { k: 0 }; }
+    const tun = tq.k || 0, open = 1 - 0.85 * tun; // r7-roads: inside a road tunnel the open air falls away
 
     // The roof intercepts the bright wash of rain first. Let the street
     // sound swell back in slowly as the glider emerges into open air.
     const cover = clamp(num(o.cover, 0), 0, 1);
     const tau = cover > .2 ? .16 : .74;
     const yy = num(o.y, 0);
-    steer(K.rain, (.33 - .21 * cover) * (1 - 0.4 * smooth(-215, -305, yy)) * (1 - 0.8 * smooth(250, 560, yy)), tau);
+    steer(K.rain, (.33 - .21 * cover) * (1 - 0.4 * smooth(-215, -305, yy)) * (1 - 0.8 * smooth(250, 560, yy)) * open, tau);
 
     // Train
     const tx = num(o.trainX, NaN), ty = num(o.trainY, NaN), tz = num(o.trainZ, NaN);
@@ -578,7 +629,7 @@ function connectScore(ctx, samples) {
     place(marketS, num(o.marketX, -48), num(o.marketY, -118), num(o.marketZ, -181), 0.24, 35);
 
     // The floor and the sky as places in their own right.
-    steer(K.envTone, 16000 - 10500 * floor, 2);
+    steer(K.envTone, Math.min(16000 - 10500 * floor, 16000 - 12000 * tun), tun > 0.01 ? 0.4 : 2);
     steer(K.envWarm, 4 * floor, 2);
     steer(K.cityOut, 0.8 * (1 - 0.45 * floor), 2);
     steer(K.floorRadio, 0.05 * floor, 2);
@@ -626,14 +677,41 @@ function connectScore(ctx, samples) {
 
     // Height: the chasm opens below, wind and exposed rain above, air with speed.
     const depth = smooth(-30, -280, L.y), alt = smooth(-60, 190, L.y);
-    steer(K.chasm, 0.05 + 0.13 * depth - 0.05 * floor + 0.03 * sky, 0.8);
+    steer(K.chasm, (0.05 + 0.13 * depth - 0.05 * floor + 0.03 * sky) * (1 - 0.7 * tun), 0.8);
     steer(K.chasmLp, 450 + 1100 * depth - 750 * floor - 150 * sky, 0.8);
-    steer(K.rainLp, (3800 + 8000 * (1 - depth)) * (1 - .82 * cover) * (1 - 0.55 * sky), tau);
+    steer(K.rainLp, (3800 + 8000 * (1 - depth)) * (1 - .82 * cover) * (1 - 0.55 * sky) * (1 - 0.6 * tun), tau);
     steer(K.rainVerb, 0.03 + 0.12 * depth - 0.06 * floor, 0.8);
-    steer(K.wind, (0.075 + 0.11 * alt + 0.08 * sky + 0.04 * s) * (1 - .48 * cover) * (1 - 0.6 * floor), tau);
+    steer(K.wind, (0.075 + 0.11 * alt + 0.08 * sky + 0.04 * s) * (1 - .48 * cover) * (1 - 0.6 * floor) * (1 - 0.8 * tun), tau);
     steer(K.windF, 230 + 160 * alt, 0.8);
     steer(K.air, 0.16 * Math.pow(s, 1.6) * (0.75 + 0.25 * alt), 0.25);
     steer(K.airF, 380 + 2400 * Math.pow(s, 1.3), 0.3);
+    roads(o, tun);
+  }
+
+  // r7-roads: in a tunnel the walls answer and the outside falls away; the nearest cars pass.
+  // Every change is steered (0.25-0.6 s), so portals cross-fade rather than switch.
+  function roads(o, k) {
+    steer(K.tun, 0.32 * k, 0.35);
+    steer(K.tunMusic, 0.18 * k, 0.5);
+    const clock = num(o.roadClock, tNow);
+    let cars;
+    try { cars = carsAt(clock, [L.x, L.y, L.z], 140); } catch { cars = []; }
+    let bed = 0;
+    for (const c of cars) {
+      c.r = Math.hypot(c.x - L.x, c.y - L.y, c.z - L.z);
+      bed += (c.type === 2 ? 2.2 : 1) * c.speed / 15 / (1 + c.r / 18);
+    }
+    cars.sort((a, b) => a.r - b.r);
+    // In a bore traffic is loud and close; in the open it is a passing hiss below the music.
+    const lift = 1 + 1.3 * k;
+    steer(K.carBed, Math.min(0.08, 0.012 * bed) * lift, 0.5);
+    for (let i = 0; i < carS.length; i++) {
+      const S = carS[i], c = cars[i];
+      if (!c) { steer(S.g, 0, 0.4); steer(S.wet, 0, 0.4); continue; }
+      const vr = ((c.x - L.x) * c.vx + (c.y - L.y) * c.vy + (c.z - L.z) * c.vz) / Math.max(1, c.r); // + leaving
+      steer(S.bp, clamp(S.f * (0.75 + c.speed / 40) * (1 - vr / 120), 250, 2200), 0.12);
+      place(S, c.x, c.y + 0.6, c.z, (c.type === 2 ? 0.13 : 0.08) * clamp(c.speed / 14, 0.3, 1.2) * lift, 1.5);
+    }
   }
 
   // ------------------------------------------------------------ instruments

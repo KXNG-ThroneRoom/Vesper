@@ -548,6 +548,49 @@ export function paint(uniforms,boxes,kind){
   #else
    c=lightScene(c,tone,world,N,dist,assetP);
   #endif
+  // r7-roads: the motor roads' own surfaces (pane codes from src/roads.js, all between .2 and .45):
+  // .22/.25 asphalt lane (tunnel/open), .27 asphalt edge, .30 tunnel tile, .33/.39 concrete
+  // (open/tunnel), .36 drain grate. Painted here instead of the stone, then lit; tunnels add the
+  // sodium light of their lamp rows.
+  #if defined(BUILDING)&&defined(ROADS)&&defined(PANES)
+  if(pane.z>.2&&pane.z<.45){
+   float g1=n(world.xz*vec2(7.3,7.9)+world.y),g2=n(world.xz*.9+3.),g3=wash(world.xz*.18+world.y*.1);
+   vec2 wq=vec2(world.x+world.z,world.y);
+   float pz=pane.z,inTunnel=step(pz,.235)+step(.295,pz)*step(pz,.315)+step(.38,pz);
+   vec3 a;
+   if(pz<.29){
+    // Asphalt: grey-black aggregate, darker polished wheel tracks, an oil line between them,
+    // square repairs; the edge strip is dirtier and uneven.
+    a=hue*(.74+.55*g1)*(.78+.5*g3);
+    float y=pane.y;
+    float tr=exp(-pow((y-.25)/.075,2.))+exp(-pow((y-.75)/.075,2.));
+    float oil=(1.-smoothstep(.03,.12,abs(y-.5)))*(.5+.8*g2);
+    a*=1.-.3*tr-.22*oil;
+    vec2 cell=floor(world.xz/vec2(5.3,3.1));
+    float h=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);
+    a*=mix(1.,.8+.35*g2,step(.88,h));
+    if(pz>.26)a*=.8+.4*g2;
+   }else if(pz<.315){
+    // Glazed tunnel tile: cream bricks in dark grout (lost with distance), grime rising from the road.
+    vec2 t=vec2(wq.x/.6,wq.y/.3);
+    vec2 f=abs(fract(t)-.5);
+    float grout=smoothstep(.43,.49,max(f.x,f.y))*(1.-smoothstep(12.,45.,dist));
+    a=hue*(.9+.2*n(floor(t)*7.3))*(.85+.3*g3);
+    a=mix(a,vec3(.05,.045,.04),grout*.7);
+    a*=mix(.45,1.,smoothstep(0.,.5,pane.y))*(.8+.35*n(vec2(wq.x*.7,wq.y*.05)+5.));
+   }else{
+    // Concrete (and iron grates): board marks, rain streaks, soot.
+    a=hue*(.72+.45*g1)*(.8+.45*g3)*(.82+.36*n(vec2(wq.x*2.3,wq.y*.12)+17.));
+    if(pz>.345&&pz<.375)a*=.35+.65*step(.5,fract(pane.x*7.));
+   }
+   c=lightScene(a,tone,world,N,dist,assetP);
+   // Sodium light in the bores: strongest on the tiled walls under the lamp coves, a warm pool on
+   // the road, dim in the vault; a slow beat every lamp bay (6 m).
+   float beat=.75+.25*cos(6.2832*(world.x+world.z)/6.);
+   float lit=pz<.29?1.1:pz<.315?.3+.55*pane.y:.4;
+   c+=a*vec3(1.,.56,.22)*lit*beat*inTunnel*1.5;
+  }
+  #endif
   #ifdef PANES
    if(pane.z>.5)c=windowLight(hue,pane,world,N);
    if(washK>.5){
