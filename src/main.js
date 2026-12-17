@@ -7,7 +7,7 @@ import {autoFly} from './auto-fly.js'
 import {createGlider} from './glider.js'
 import {steam} from './steam.js'
 import {bakeMoon} from './lighting.js'
-import {weather,setRain,rainIsOn,rainFading,rainLevel} from './weather.js' // r7-polish: the Rain switch
+import {weather,setWeather,weatherMode,weatherStep,rainLevel} from './weather.js' // r7-polish: the Rain switch; snow mode
 import * as T from 'three'
 import {assemble} from './batch.js'
 import {sky,brush} from './paint.js'
@@ -522,19 +522,26 @@ async function start(){
 }
 play.onclick=()=>playing?pause():start()
 // r7-polish: the Rain switch (bar button and K). Off empties the air, dries the ground, fades the rain
-// sound and skips the rain draws. The choice is remembered.
-const rainButton=$('rain')
-function rainSet(on,instant=false){
- setRain(on,instant);dirty=true
- rainButton.setAttribute('aria-pressed',String(on))
- rainButton.title=(on?'Turn the rain off':'Turn the rain on')+' (K)'
+// sound and skips the rain draws. Snow (bar button and N) is the same switch's other form: the rain
+// turns to slow flakes, falls silent and settles on open ground. Rain and Snow are exclusive; pressing
+// the lit one turns the weather off. The choice is remembered ('on' is rain, for older saves).
+const rainButton=$('rain'),snowButton=$('snow')
+function weatherSet(mode,instant=false){
+ setWeather(mode,instant);dirty=true
+ rainButton.setAttribute('aria-pressed',String(mode==='rain'))
+ snowButton.setAttribute('aria-pressed',String(mode==='snow'))
+ rainButton.title=(mode==='rain'?'Turn the rain off':'Turn the rain on')+' (K)'
+ snowButton.title=(mode==='snow'?'Turn the snow off':'Make it snow')+' (N)'
 }
-{let saved=null;try{saved=localStorage.getItem('vesper.rain')}catch{};if(saved!=='on')rainSet(false,true)} // the owner prefers a dry city: rain starts off unless chosen
-rainButton.onclick=()=>{
- const on=!rainIsOn();rainSet(on)
- try{localStorage.setItem('vesper.rain',on?'on':'off')}catch{}
- help.textContent=on?'Rain on  ·  K to stop it':'Rain off  ·  K to bring it back';help.classList.remove('hide');reveal()
+{let saved=null;try{saved=localStorage.getItem('vesper.rain')}catch{};weatherSet(saved==='on'?'rain':saved==='snow'?'snow':'off',true)} // the owner prefers a dry city: rain starts off unless chosen
+function weatherToggle(mode){
+ const next=weatherMode()===mode?'off':mode;weatherSet(next)
+ try{localStorage.setItem('vesper.rain',next==='rain'?'on':next)}catch{}
+ help.textContent=next==='rain'?'Rain on  ·  K to stop it':next==='snow'?'Snow  ·  N to stop it':mode==='rain'?'Rain off  ·  K to bring it back':'Snow off  ·  N to bring it back'
+ help.classList.remove('hide');reveal()
 }
+rainButton.onclick=()=>weatherToggle('rain')
+snowButton.onclick=()=>weatherToggle('snow')
 if(tracks)tracks.onchange=()=>{tracks.blur();pause();start()}
 // QA r3 (compat 5/5): after a call, Siri or a return from the background, iOS can leave the
 // audio context "interrupted"; resume() only works inside a user gesture. Every tap or key
@@ -574,6 +581,7 @@ addEventListener('keydown',e=>{
  const key=e.key.toLowerCase()
  if(key==='f'&&!e.repeat){walkToggle();return}
  if(key==='k'){if(!e.repeat)rainButton.click();return} // r7-polish: Rain on/off
+ if(key==='n'){if(!e.repeat)snowButton.click();return} // Snow on/off
  if(walking&&['a','d','w','s','shift','arrowup','arrowdown','arrowleft','arrowright'].includes(key)){
    e.preventDefault();keys.add(key);dirty=true;return
  }
@@ -616,7 +624,7 @@ function tick(ms){
  requestAnimationFrame(tick)
  if(document.hidden)return
  warmStep(ms)
- if(rainFading())dirty=true // r7-polish: keep drawing while the rain fades in or out
+ if(weatherStep())dirty=true // r7-polish: keep drawing while the rain or snow fades in or out (and settled snow melts)
  if(!dirty&&((reduced.matches&&(!flying||paused))||ms-last<15))return
  const gap=ms-last
  // A frame held up by compilation, upload or GC is a hitch, not elapsed flight time:

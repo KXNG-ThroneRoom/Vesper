@@ -48,31 +48,52 @@ const LADDER=[1,.86,.74,.63,.54]
 // under a second, the ground dries over three, then the three rain draws are skipped entirely.
 // rainU.rainAir carries the air's weight (streaks, curtains, splashes, the glider's spray and the
 // eye's lit rain); rainLean.z carries the ground's (puddles, ripples, drips, the street sheen).
-const sw={on:true,air:1,ground:1,at:null,meshes:[]}
+// Snow: the same switch with a second form. In snow the same drops fall as slow, drifting flakes
+// (rainU.rainSnow; each drop turns at its own moment, so rain and snow cross-fade), there are no
+// splashes, drips or street sheen, and snow settles on open ground and roofs (rainU.rainCover,
+// painted from the rain map in dryShelter below: no new draws, no new bake).
+const sw={on:true,snow:false,air:1,ground:1,flake:0,cover:0,at:null,meshes:[]}
 const ease=x=>x*x*(3-2*x)
-// <html data-rain>: on, drying (fading out) or off (no rain draws).
-const mark=()=>{if(typeof document!=='undefined')document.documentElement.dataset.rain=sw.on?'on':sw.meshes[0]?.visible===false?'off':'drying'}
-export function setRain(on,instant=false){
- sw.on=!!on;sw.at=null
- if(instant){sw.air=sw.ground=on?1:0;rainU.rainAir.value=sw.air;rainU.rainLean.value.z=sw.ground}
- for(const m of sw.meshes)m.visible=sw.on||sw.ground>0
+// <html data-rain>: on, drying (fading out) or off (no rain draws). <html data-snow>: on or off.
+const mark=()=>{if(typeof document==='undefined')return
+ const d=document.documentElement.dataset
+ d.rain=sw.on?'on':sw.meshes[0]?.visible===false?'off':'drying'
+ d.snow=sw.on&&sw.snow?'on':'off'}
+// mode: 'rain', 'snow' or 'off'. setRain(on) is the old two-way switch (on means rain).
+export function setWeather(mode,instant=false){
+ sw.on=mode==='rain'||mode==='snow';if(sw.on)sw.snow=mode==='snow';sw.at=null
+ if(instant){
+  sw.air=sw.on?1:0;sw.ground=sw.on&&!sw.snow?1:0;sw.flake=sw.snow?1:0;sw.cover=sw.on&&sw.snow?1:0
+  rainU.rainAir.value=sw.air;rainU.rainLean.value.z=sw.ground;rainU.rainSnow.value=sw.flake;rainU.rainCover.value=sw.cover
+ }
+ for(const m of sw.meshes)m.visible=sw.on||sw.air>0||sw.ground>0
  mark()
 }
-export const rainIsOn=()=>sw.on
+export const setRain=(on,instant=false)=>setWeather(on?'rain':'off',instant)
+export const rainIsOn=()=>sw.on&&!sw.snow
+export const snowIsOn=()=>sw.on&&sw.snow
+export const weatherMode=()=>sw.on?sw.snow?'snow':'rain':'off'
+const targets=()=>({air:sw.on?1:0,ground:sw.on&&!sw.snow?1:0,flake:sw.snow?1:0,cover:sw.on&&sw.snow?1:0})
 // Still fading in or out (the page keeps drawing frames until it settles).
-export const rainFading=()=>sw.air!==(sw.on?1:0)||sw.ground!==(sw.on?1:0)
-// Eased weight of the falling rain, 0..1 (the score fades the rain sound with it).
-export const rainLevel=()=>ease(sw.air)
-function stepSwitch(){
+export const rainFading=()=>{const t=targets();return sw.air!==t.air||sw.ground!==t.ground||sw.flake!==t.flake||sw.cover!==t.cover}
+// Eased weight of the falling rain, 0..1 (the score fades the rain sound with it; snow falls silent).
+export const rainLevel=()=>ease(sw.air)*(1-sw.flake)
+// Advance the switch. The page calls it every frame (so settled snow melts even with the rain
+// draws hidden); returns true while anything is still fading.
+export function weatherStep(){
  const now=typeof performance!=='undefined'?performance.now():0
  const dt=sw.at===null?0:Math.min(.25,(now-sw.at)/1000);sw.at=now
- const to=sw.on?1:0,mv=(v,s)=>v<to?Math.min(to,v+dt/s):Math.max(to,v-dt/s)
- sw.air=mv(sw.air,sw.on?.9:.7);sw.ground=mv(sw.ground,3)
- rainU.rainAir.value=ease(sw.air)
- if(!sw.on&&sw.ground<=0){for(const m of sw.meshes)m.visible=false;mark()}
- return ease(sw.ground)
+ const t=targets(),mv=(v,to,up,down)=>v<to?Math.min(to,v+dt/up):Math.max(to,v-dt/down)
+ sw.air=mv(sw.air,t.air,.9,.7);sw.ground=mv(sw.ground,t.ground,3,3)
+ if(sw.on)sw.flake=mv(sw.flake,t.flake,1.6,1.6) // off: the last form fades out as it is
+ sw.cover=mv(sw.cover,t.cover,40,25)            // snow settles over ~40 s and melts over ~25 s
+ rainU.rainAir.value=ease(sw.air);rainU.rainSnow.value=sw.flake;rainU.rainCover.value=ease(sw.cover)
+ const hide=!sw.on&&sw.air<=0&&sw.ground<=0
+ if(hide&&sw.meshes[0]?.visible){for(const m of sw.meshes)m.visible=false;mark()}
+ return rainFading()
 }
-if(typeof globalThis!=='undefined')globalThis.vesperRainSet=setRain // inspection tools
+const stepSwitch=()=>(weatherStep(),ease(sw.ground))
+if(typeof globalThis!=='undefined'){globalThis.vesperRainSet=setRain;globalThis.vesperWeather=setWeather} // inspection tools
 // Raw lamp light at p from the baked volumes (src/spill.js), before spill()'s soft knee.
 const lampGLSL=`
  vec3 rainLamp(vec3 p){
@@ -114,17 +135,21 @@ function rain(scene,uniforms,renderer,exclude,reveal){
  const mat=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
   vertexShader:windGLSL+spillGLSL+rainGLSL+lampGLSL+`
   attribute vec4 drop; uniform float clock;
-  varying vec2 streak; varying vec3 tint; varying vec3 wpos; varying float floorY; varying float vw;
+  varying vec2 streak; varying vec3 tint; varying vec3 wpos; varying float floorY; varying float vw; varying float snowCap;
   void main(){
     float tier=floor(drop.w),r=fract(drop.w);
     vec3 S=tier<.5?vec3(20.):tier<1.5?vec3(54.,44.,54.):vec3(128.,84.,128.);
     vec3 C=cameraPosition+rainFwd()*S*.3;
-    float speed=8.5+5.5*r;
-    vec3 pw=vec3(drop.x*S.x+rainDrift.x*speed,drop.y*S.y-clock*speed,drop.z*S.z+rainDrift.y*speed);
+    // Snow: this drop falls as a flake once the switch's share passes its own threshold. Flakes
+    // fall at about a metre a second, ride the wind three times further and flutter as they go.
+    float snow=step(fract(r*53.7+drop.y*17.3)*.998+.001,rainSnow);
+    float speed=mix(8.5+5.5*r,.75+.7*r,snow),drift=mix(1.,3.2,snow);
+    vec3 pw=vec3(drop.x*S.x+rainDrift.x*speed*drift,drop.y*S.y-clock*speed,drop.z*S.z+rainDrift.y*speed*drift);
+    pw.xz+=snow*vec2(sin(clock*(.9+.8*r)+drop.x*40.),cos(clock*(.7+.6*r)+drop.z*40.))*(.25+.35*fract(r*9.1));
     vec3 p=C+mod(pw-C+.5*S,S)-.5*S;
     vec3 q=abs(p-C)/(.5*S);
     float edge=1.-smoothstep(.7,1.,max(q.x,max(q.y,q.z)));
-    vec2 lean=rainLean.xy;
+    vec2 lean=rainLean.xy*drift;
     // Motion relative to the eye over a short exposure.
     vec3 eye=rainEye*min(1.,60./max(length(rainEye),1e-3));
     vec3 vr=vec3(lean.x*speed,-speed,lean.y*speed)-eye;
@@ -142,7 +167,7 @@ function rain(scene,uniforms,renderer,exclude,reveal){
     float dens=.52+.48*smoothstep(.25,.8,gst);
     float keep=step(fract(r*7.31+drop.x*13.7+drop.z*5.3),dens);
     // r7-polish: the nearest drops (the ones that fill the frame) fade in from 1 to 3.5 m, and the near tier is dimmer.
-    float weight=open*keep*edge*smoothstep(1.,3.5,reach)*(.105+.23*r)*(.78+.44*smoothstep(.3,.85,gst));
+    float weight=open*keep*edge*smoothstep(mix(1.,.4,snow),mix(3.5,1.6,snow),reach)*mix(1.,1.8,snow)*(.105+.23*r)*(.78+.44*smoothstep(.3,.85,gst));
     weight*=tier<.5?.72:tier<1.5?.88:.85;
     weight*=1.-smoothstep(470.,505.,p.y); // it rains from the cloud sea down
     weight*=pow(clamp(L0/max(L,1e-3),.1,1.),.3)*rainAir; // a longer smear spreads the light (partly: the eye reads speed lines as brighter than they are)
@@ -157,20 +182,35 @@ function rain(scene,uniforms,renderer,exclude,reveal){
     vec3 tl3=vec3(sign(p.x)*2.32,p.x<0.?.17:1.16,-3.38); // the Terrace lanterns, close by at the opening
     float gold=exp(-.58*length(p-tl3));
     vw=weight;
-    tint=weight*(vec3(.5,.72,.95)+lamp*(2.4+6.*back)+gold*vec3(3.2,1.34,.32));
-    vec3 v=mix(tip,tl,uv.y);
+    // A flake scatters the light it falls through evenly; a drop mostly forward.
+    tint=weight*(mix(vec3(.5,.72,.95),vec3(.6,.64,.72),snow)+lamp*mix(2.4+6.*back,3.6+1.6*back,snow)+gold*vec3(3.2,1.34,.32));
     vec2 dir=tl.xy*tip.z-tip.xy*tl.z;
-    vec2 perp=normalize(vec2(-dir.y,dir.x)+.00001);
-    float width=.003+.0015*max(1.,-v.z); // r7-polish: thinner (was .0038+.0019z)
+    float dl=length(dir);
+    vec2 ax=dl>1e-9?dir/dl:vec2(0.,1.); // on screen, from the tail toward the tip
+    vec2 perp=vec2(-ax.y,ax.x);
+    float width=.003+.0015*max(1.,-mix(tip.z,tl.z,uv.y)); // r7-polish: thinner (was .0038+.0019z)
+    snowCap=0.;
+    if(snow>.5){
+      // A flake is a capsule: a soft disc (never under ~1.5 px) stretched by its motion on screen.
+      float rad=max(.014+.012*r,.0011*max(1.,-tip.z));
+      float sl=length(tip.xy/tip.z-tl.xy/tl.z)*(-tip.z);
+      tip.xy+=ax*rad;tl.xy-=ax*rad;
+      width=2.*rad;snowCap=(sl+2.*rad)/rad;
+    }
+    vec3 v=mix(tip,tl,uv.y);
     v.xy+=perp*position.x*width;
     gl_Position=projectionMatrix*vec4(v,1.);
     streak=uv;
     wpos=mix(p,tail,uv.y);
   }`,
-  fragmentShader:busGLSL+`varying vec2 streak;varying vec3 tint;varying vec3 wpos;varying float floorY;varying float vw;
+  fragmentShader:busGLSL+`varying vec2 streak;varying vec3 tint;varying vec3 wpos;varying float floorY;varying float vw;varying float snowCap;
   void main(){
     if(wpos.y<floorY)discard; // the drop ends on the surface it hit
     float falloff=(1.-smoothstep(.05,.5,abs(streak.x-.5)))*(1.-.82*streak.y);
+    if(snowCap>0.){ // a flake: distance to the capsule's spine, in radii
+      float y=streak.y*snowCap,dd=length(vec2((streak.x-.5)*2.,y-clamp(y,1.,snowCap-1.)));
+      falloff=(1.-smoothstep(.3,1.,dd))*sqrt(min(1.,3./snowCap));
+    }
     // Additive: attenuate by the opaque air only (never add busAir.rgb to zero-alpha pixels).
     vec3 c=busLamp(tint);
     // The Belfry eye's searchlight (src/bus.js): drops inside the cone flare, far more when the
@@ -241,11 +281,21 @@ function rain(scene,uniforms,renderer,exclude,reveal){
     float land=smoothstep(top-.5,top+4.,wpos.y);
     if(land<=0.)discard;
     // streaks: stretched noise that keeps its slant and runs downward with time
-    float x=q.x*210.+info.y*q.y;
-    float y=q.y*3.2+clock*(1.9+info.z);
-    float a=n(vec2(x,y*5.)+info.z*91.);
-    float b=n(vec2(x*.47+17.,y*2.6+3.));
-    float s=smoothstep(.5,.86,.62*a+.5*b);
+    float s=0.;
+    if(rainSnow<.999){
+      float x=q.x*210.+info.y*q.y;
+      float y=q.y*3.2+clock*(1.9+info.z);
+      float a=n(vec2(x,y*5.)+info.z*91.);
+      float b=n(vec2(x*.47+17.,y*2.6+3.));
+      s=smoothstep(.5,.86,.62*a+.5*b)*(1.-rainSnow);
+    }
+    if(rainSnow>.001){ // snow: a slow drifting speckle instead of streaks
+      float x=q.x*130.+info.y*q.y*2.5;
+      float y=q.y*11.+clock*(.2+.1*info.z);
+      float a=n(vec2(x,y*1.3)+info.z*91.);
+      float b=n(vec2(x*.53+17.,y*.8+3.));
+      s+=smoothstep(.55,.9,.6*a+.5*b)*1.25*rainSnow;
+    }
     float fade=smoothstep(0.,.14,q.x)*(1.-smoothstep(.86,1.,q.x))*smoothstep(0.,.2,q.y)*(1.-smoothstep(.72,1.,q.y));
     float haze=.35+.65*smoothstep(.2,.8,n(vec2(q.x*5.+info.z*40.,q.y*2.+clock*.05)));
     // Sheets: bands of heavy rain in world space, travelling downwind (shared by every veil, so a
@@ -254,7 +304,7 @@ function rain(scene,uniforms,renderer,exclude,reveal){
     float front=smoothstep(.15,.9,.5+.5*sin(ph*6.2832));
     float shaft=smoothstep(.3,.75,n(vec2(dot(wpos.xz,vec2(-wdir.y,wdir.x))*.05,wpos.y*.004+clock*.35)));
     float k=info.x*fade*haze*(.026+.075*s)*land*(.4+.8*front)*(.7+.45*shaft); // r7-polish: calmer bands (was (.03+.09s)(.3+1.3f)(.6+.7sh))
-    vec3 c=busLamp((vec3(.5,.74,1.)+glow*3.2)*k);
+    vec3 c=busLamp((mix(vec3(.5,.74,1.),vec3(.62,.66,.75),rainSnow)+glow*3.2)*k);
     float sp=busSpotAt(wpos);
     if(sp>0.)c+=busSpotC.rgb*sp*k*2.5;
     c*=1.-busAir(wpos,distance(wpos,cameraPosition)).a;
@@ -321,7 +371,7 @@ function rain(scene,uniforms,renderer,exclude,reveal){
       float dist=distance(at,cameraPosition);
       float gst=windGust(at,clock);
       float dens=.5+.5*smoothstep(.25,.8,gst);
-      if(y<-1e3||rough>.4||dist>S*.75||h22(hs*91.+3.).x>dens*rainAir||at.y>470.){hide();return;}
+      if(y<-1e3||rough>.4||dist>S*.75||h22(hs*91.+3.).x>dens*rainAir*(1.-rainSnow)||at.y>470.){hide();return;}
       if(rainReach(at,lean,.35)<.5){hide();return;}
       float R=(near>.5?.05+.05*hs.x:.09+.08*hs.x);
       float grow=max(1.,2.2*px*dist/R);   // never smaller than ~2 px; fade to match
@@ -441,7 +491,7 @@ function rain(scene,uniforms,renderer,exclude,reveal){
  impacts.onBeforeRender=()=>{ig.instanceCount=Math.round(NI*level())}
  scene.add(impacts)
  sw.meshes=[streaks,curtains,impacts] // r7-polish: hidden (no draws) once the switch is off and dry
- setRain(sw.on,true)
+ setWeather(weatherMode(),true)
 }
 
 // The painted street (src/paint.js) lays a wet sheen and lamp reflections on every floor surface.
@@ -449,6 +499,7 @@ function rain(scene,uniforms,renderer,exclude,reveal){
 // keeps no rain code (one anchor line; if the anchor ever changes, this quietly does nothing and
 // dataset.rainDry reports 0).
 const DRY_ANCHOR='float wetLight=wash(world.xz*vec2(3.3,.76));'
+const SNOW_ANCHOR='c=busSurface(c,world,N);'
 function dryShelter(scene){
  let n=0
  scene.traverse(o=>{for(const m of [].concat(o.material||[])){
@@ -456,9 +507,22 @@ function dryShelter(scene){
   const fs=String(m.fragmentShader)
   if(!fs.includes('#define BUS_PAINT')||!fs.includes(DRY_ANCHOR))continue
   m.fragmentShader=fs.replace('#define BUS_PAINT 1\n','#define BUS_PAINT 1\n'+rainGLSL)
+   // Snow lies on the top surface the snow reaches (the rain map), on ground flat enough to hold it,
+   // filling in from drifts and patches as it settles. One texel fetch, only while snow lies.
+   .replace(SNOW_ANCHOR,`if(rainCover>0.&&N.y>.55){
+    float rt=rainTop(world.xz),lie=step(abs(world.y-rt),.6)*smoothstep(.55,.85,N.y);
+    float patchy=.55*n(world.xz*.9)+.45*n(world.xz*.13+7.);
+    float k=lie*smoothstep(0.,.3,rainCover*1.3-.3*patchy)*(.8+.2*patchy);
+    // Snow keeps the light it is lit by: a few times brighter than the stone, a touch cooler and paler.
+    float l=dot(c,vec3(.3,.55,.15));
+    vec3 snow=min(max(mix(c,vec3(l)*vec3(.92,.97,1.08),.45)*2.,vec3(.25,.265,.31)),vec3(.62));
+    c=mix(c,snow*(.86+.28*patchy),k);
+   }
+   `+SNOW_ANCHOR)
    .replace(DRY_ANCHOR,DRY_ANCHOR+`
     if(world.y<-324.){float rt=rainTop(world.xz);wetLight*=mix(.28,1.,step(abs(world.y-rt),.35)*rainReach3(vec3(world.x,rt+.02,world.z),rainLean.xy));}
-    wetLight*=mix(.4,1.,rainLean.z); // r7-polish: Rain off: the street dries to a damp sheen`)
+    wetLight*=mix(.4,1.,rainLean.z); // r7-polish: Rain off: the street dries to a damp sheen
+    wetLight*=1.-.8*rainCover; // snow: no wet sheen under it`)
   for(const k in rainU)if(!(k in m.uniforms))m.uniforms[k]=rainU[k]
   m.userData.rainDry=true;m.needsUpdate=true;n++
  }})

@@ -31,7 +31,9 @@ export const rainU={
  rainEye:{value:new T.Vector3()},   // camera velocity, m/s (smoothed; zero after a cut)
  rainDrift:{value:new T.Vector2()}, // integral of lean over time: the rain field's sideways travel per (m/s of fall)
  rainTime:{value:0},                // a copy of the scene clock for passes without the scene uniforms (lens)
- rainAir:{value:1}                  // r7-polish: the Rain switch, eased: 1 falling, 0 off (streaks, curtains, splashes, spray)
+ rainAir:{value:1},                 // r7-polish: the Rain switch, eased: 1 falling, 0 off (streaks, curtains, splashes, spray)
+ rainSnow:{value:0},                // snow: the share of drops that fall as flakes (0 rain .. 1 snow; each drop turns at its own moment)
+ rainCover:{value:0}                // snow: how much snow lies on open ground and roofs, 0..1 (settles slowly, melts slowly)
 }                                   //   (rainLean.z is the ground's weight: it dries out more slowly)
 const f=v=>v.toFixed(6)
 // GLSL. Uses texelFetch (exact nearest; the map is encoded and never filtered).
@@ -43,7 +45,7 @@ export const rainGLSL=`
  uniform highp sampler2D rainMap;
  uniform vec3 rainLean,rainEye;
  uniform vec2 rainDrift;
- uniform float rainAir;
+ uniform float rainAir,rainSnow,rainCover;
  float rainTop(vec2 xz){
   vec2 uv=(xz-vec2(${f(x0)},${f(z0)}))*vec2(${f(1/(x1-x0))},${f(1/(z1-z0))});
   if(min(uv.x,uv.y)<0.||max(uv.x,uv.y)>=1.)return -1e4;

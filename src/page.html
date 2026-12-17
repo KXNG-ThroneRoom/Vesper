@@ -18,7 +18,7 @@ button:focus-visible{outline:2px solid var(--accent)}
 #help.hide{opacity:0;pointer-events:none}
 #problem{position:fixed;top:12%;left:10%;right:10%;padding:20px;background:var(--bg)}
 #play{min-width:60px}
-#rain[aria-pressed=false]{opacity:.55;text-decoration:line-through;text-decoration-thickness:1px}
+#rain[aria-pressed=false],#snow[aria-pressed=false]{opacity:.55;text-decoration:line-through;text-decoration-thickness:1px}
 .places{position:relative;display:flex;align-items:center;height:35px;padding:0 10px;border-radius:6px;font:500 13px var(--sans)}
 .places:hover{background:var(--inset)}
 .places:focus-within{outline:2px solid var(--accent)}
@@ -90,8 +90,8 @@ button:focus-visible{outline:2px solid var(--accent)}
 @media (max-width:365px){nav{flex-wrap:wrap;justify-content:center}#help{bottom:105px}#stroll{bottom:170px}}
 </style></head>
 <body>
-<canvas id="view" data-keep aria-label="Look across Vesper from a rain-soaked terrace. Drag or use arrow keys to look. Scroll to zoom. T toggles Auto fly. Space launches or pauses flight. K turns the rain on or off. R resets."></canvas>
-<div id="help">G for night flight with music  ·  T to auto fly  ·  Space to glide  ·  F to walk  ·  L for the map  ·  K rain on or off  ·  1–9 for places</div>
+<canvas id="view" data-keep aria-label="Look across Vesper from a rain-soaked terrace. Drag or use arrow keys to look. Scroll to zoom. T toggles Auto fly. Space launches or pauses flight. K turns the rain on or off. N makes it snow. R resets."></canvas>
+<div id="help">G for night flight with music  ·  T to auto fly  ·  Space to glide  ·  F to walk  ·  L for the map  ·  K rain  ·  N snow  ·  1–9 for places</div>
 <div id="veil" aria-hidden="true"></div>
 <div id="walkto" hidden role="dialog" aria-label="Choose where to walk"><p>No walkable street close by. Walk at</p></div>
 <div id="stroll" hidden aria-label="Walk"><button id="ahead" aria-label="Walk forward (W)">▲</button><button id="left" aria-label="Turn left (←)">◀</button><button id="back" aria-label="Step back (S)">▼</button><button id="right" aria-label="Turn right (→)">▶</button></div>
@@ -121,6 +121,7 @@ button:focus-visible{outline:2px solid var(--accent)}
 <button id="map" title="District atlas (L or Tab)" aria-expanded="false" aria-controls="atlas">Map</button>
 <button id="play" title="Toggle music (M)">Music</button>
 <button id="rain" title="Turn the rain off (K)" aria-pressed="true">Rain</button>
+<button id="snow" title="Make it snow (N)" aria-pressed="false">Snow</button>
 <label class="places" title="Choose soundtrack">Track<select id="tracks" aria-label="Soundtrack">
 <option value="original" selected>Vesper · Original</option>
 <option value="iris">Iris’ Secret</option>
