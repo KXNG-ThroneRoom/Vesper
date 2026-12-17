@@ -7,7 +7,7 @@ import {autoFly} from './auto-fly.js'
 import {createGlider} from './glider.js'
 import {steam} from './steam.js'
 import {bakeMoon} from './lighting.js'
-import {weather} from './weather.js'
+import {weather,setRain,rainIsOn,rainFading,rainLevel} from './weather.js' // r7-polish: the Rain switch
 import * as T from 'three'
 import {assemble} from './batch.js'
 import {sky,brush} from './paint.js'
@@ -25,7 +25,9 @@ import {createWalk,AREAS,area as walkArea,nearby,clearForGlider} from './walk.js
 import {initAssets} from './assets.js'
 import {wake} from './smoke.js' // r5-smoke: the glider's wake in the smoke
 import {busLink} from './bus.js' // r6-eye
-import {eyeWatch} from './eye.js' // r6-eye
+import {eyeWatch,eyeGentle} from './eye.js' // r6-eye; r7-polish: eyeGentle
+import {startLightBake} from './light-bake.js' // r6-light: progressive occluded lamp light
+import {articulate,poseTrain,trainState,trainNear} from './railway.js' // r7-train: the express on the District Loop
 
 const $=id=>document.getElementById(id),canvas=$('view')
 function error(text){$('problem').hidden=false;$('problem').textContent=text}
@@ -46,16 +48,18 @@ const film=lens(renderer)
 canvas.addEventListener('webglcontextlost',e=>e.preventDefault())
 canvas.addEventListener('webglcontextrestored',()=>{try{bakeMoon(scene,renderer,u)}catch{}dirty=true})
 const heavens=sky(u);scene.add(heavens)
-const {world,south,track}=architecture(scene,u,()=>bakeMoon(scene,renderer,u))
+const {world,south,track,light}=architecture(scene,u,()=>bakeMoon(scene,renderer,u)) // r6-light: light = lamps + solids for the bake
 u.railFromWorld.value.copy(track.matrixWorld).invert()
 const bird=createGlider(u) // r6-glider: lamp light volumes, clock and wind for the glider
 bird.root.visible=false
 scene.add(bird.root)
-const express=assemble(train,u,"ENGINE");track.add(express)
+const express=assemble(train,u,"ENGINE");scene.add(express);articulate(express,u) // r7-train: the cars bend round the loop; their matrices are uniforms
+{const before=scene.onBeforeRender;scene.onBeforeRender=function(...a){poseTrain(u,u.clock.value);before?.apply(this,a)}} // r7-train: every render (live or posed) places the train from the clock
 steam(express,u,expressSpeed)
 weather(scene,u,renderer,[express,bird.root],[south]) // r6-rain: bakes the rain map; the train and glider move, so they are left out; the south city is shown for the bake
 const reflect=paving(scene,renderer,u)
-busLink(scene);eyeWatch(bird.root,()=>flying) // r6-eye: every bus() material reads the searchlight; the eye watches the glider
+busLink(scene);eyeWatch(bird.root,()=>flying) // r6-eye: every bus() material reads the searchlight; the eye keeps its beam off the glider
+eyeGentle(bird.root) // r7-polish: the searchlight is only a soft wash on the glider
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 let dirty=true
 // Drawing-buffer size and MSAA come from the adaptive quality ladder (src/quality.js).
@@ -485,13 +489,15 @@ function listen(ms){
  lastListen=ms
  right.set(1,0,0).applyQuaternion(camera.quaternion)
  right.y=0;right.normalize()
- engine.copy(express.position).applyMatrix4(track.matrixWorld)
+ const near=trainNear(camera.position) // r7-train: the train's true position: engine, nearest body point, speed
+ engine.set(trainState.x,trainState.y,trainState.z)
  const {x,y,z}=camera.position
  overhead.set(x,y+32,z)
  const roof=world.cast(camera.position,overhead,.2)
  const cover=roof?1-T.MathUtils.smoothstep(roof.t,.5,1):0
  original.listen({x,y,z,cover,rightX:right.x,rightZ:right.z,speed:flying&&!paused?pilot.speed:0,
    trainX:engine.x,trainY:engine.y,trainZ:engine.z,clubX,clubY,clubZ,marketX,marketY,marketZ,
+   trainNearX:near[0],trainNearY:near[1],trainNearZ:near[2],trainAlong:trainState.s,trainV:trainState.v,trainHidden:trainState.hidden,rain:rainLevel(), // r7-train; r7-polish: rain
    roadClock:u.clock.value}) // r7-roads: the traffic timetable runs on the scene clock
 }
 function pause(){
@@ -520,6 +526,20 @@ async function start(){
  }catch(e){if(e?.name!=='AbortError'){pause();error(refTrack()?'Audio unavailable. Select Vesper · Original to hear the built-in score.':'Music unavailable. Check browser audio permissions.')}}
 }
 play.onclick=()=>playing?pause():start()
+// r7-polish: the Rain switch (bar button and K). Off empties the air, dries the ground, fades the rain
+// sound and skips the rain draws. The choice is remembered.
+const rainButton=$('rain')
+function rainSet(on,instant=false){
+ setRain(on,instant);dirty=true
+ rainButton.setAttribute('aria-pressed',String(on))
+ rainButton.title=(on?'Turn the rain off':'Turn the rain on')+' (K)'
+}
+{let saved=null;try{saved=localStorage.getItem('vesper.rain')}catch{};if(saved!=='on')rainSet(false,true)} // the owner prefers a dry city: rain starts off unless chosen
+rainButton.onclick=()=>{
+ const on=!rainIsOn();rainSet(on)
+ try{localStorage.setItem('vesper.rain',on?'on':'off')}catch{}
+ help.textContent=on?'Rain on  ·  K to stop it':'Rain off  ·  K to bring it back';help.classList.remove('hide');reveal()
+}
 if(tracks)tracks.onchange=()=>{tracks.blur();pause();start()}
 // QA r3 (compat 5/5): after a call, Siri or a return from the background, iOS can leave the
 // audio context "interrupted"; resume() only works inside a user gesture. Every tap or key
@@ -558,6 +578,7 @@ addEventListener('keydown',e=>{
  if(e.key==='Escape'&&(flying||walking)){reset();return}
  const key=e.key.toLowerCase()
  if(key==='f'&&!e.repeat){walkToggle();return}
+ if(key==='k'){if(!e.repeat)rainButton.click();return} // r7-polish: Rain on/off
  if(walking&&['a','d','w','s','shift','arrowup','arrowdown','arrowleft','arrowright'].includes(key)){
    e.preventDefault();keys.add(key);dirty=true;return
  }
@@ -600,6 +621,7 @@ function tick(ms){
  requestAnimationFrame(tick)
  if(document.hidden)return
  warmStep(ms)
+ if(rainFading())dirty=true // r7-polish: keep drawing while the rain fades in or out
  if(!dirty&&((reduced.matches&&(!flying||paused))||ms-last<15))return
  const gap=ms-last
  // A frame held up by compilation, upload or GC is a hitch, not elapsed flight time:
@@ -635,7 +657,7 @@ function tick(ms){
    if(soft.t>=1)soft=null;dirty=true
  }
  heavens.position.copy(camera.position)
- express.position.x=u.nose.value=((t*expressSpeed+299)%routeLength)-260
+ poseTrain(u,t) // r7-train: the express runs the District Loop on its timetable (src/railway-train.js)
  listen(ms)
  steerHint(ms)
  u.sightline.value=T.MathUtils.smoothstep(-camera.rotation.x,1.05,1.41)*T.MathUtils.smoothstep(camera.zoom,1,2.35)
@@ -647,3 +669,6 @@ function tick(ms){
  canvas.dataset.ready='yes';dirty=false
 }
 requestAnimationFrame(tick)
+// r6-light: once the first frame is up, re-bake the lamp light with shadow rays in a worker,
+// nearest the player first, fading each finished brick in (src/light-bake.js).
+requestAnimationFrame(()=>setTimeout(()=>startLightBake(u,renderer,light.lamps,light.occluders(),{focus:()=>camera.position,onChange:()=>{dirty=true}}),0))

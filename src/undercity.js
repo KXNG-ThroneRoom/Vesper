@@ -50,7 +50,7 @@ export function undercity(scene,u,world){
   if(world)solidify(world,solids)
   const ms=(globalThis.performance??Date).now()-t0
   g.userData.stats={ms,people:L.people.length,fire:L.fire.length,fumes:L.fumes.length,motionVerts:L.motion.P.length/3,solids:solids.length}
-  return {group:g,life:moving,solids}
+  return {group:g,life:moving,solids,lamps:L.lamps} // r6-light: lamps = the warm-light descriptors, for the light bake
 }
 
 // The Undercity's solid masses join collision without touching the city's own survey: a second

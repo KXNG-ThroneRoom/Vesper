@@ -3,6 +3,7 @@ import {noise} from './paint.js'
 import {windGLSL} from './wind.js'
 import {busGLSL} from './bus.js'
 import {wakeGLSL,carveGLSL,wakeUniforms} from './smoke.js' // r5-smoke: the glider's wake parts this plume too
+import {stackAt} from './railway-train.js' // r7-train: the express runs the District Loop
 
 // Exhaust plume for the locomotive. Entirely shader driven: N camera-facing puffs whose
 // age is a pure function of uniforms.clock, so clock=0 still shows the whole trail.
@@ -13,49 +14,70 @@ const STACK=[-8,11.6,0]      // stovepipe mouth in express-local space (see viad
 
 export function steam(express,uniforms,speed){
  wakeUniforms(uniforms) // r5-smoke
+ // r7-train: the loop bends, so a puff no longer trails straight back from the engine. Each slot
+ // carries where the chimney was when that puff left it (row 0: xyz, 1 inside the tunnel) and the
+ // engine's heading and speed then (row 1: dx, dz, speed, emission index), refreshed every frame
+ // from the timetable (a pure function of the clock, so frozen and replayed clocks agree).
+ const born=new Float32Array(N*2*4),bornTex=new T.DataTexture(born,N,2,T.RGBAFormat,T.FloatType)
+ bornTex.needsUpdate=true
+ const plumeU={...uniforms,plumeBorn:{value:bornTex}},sa=new Float64Array(7)
+ function refresh(clock){
+  const k=Math.floor(clock*RATE)
+  for(let slot=0;slot<N;slot++){
+   const id=k-(N-1-slot);stackAt(id/RATE,sa)
+   born.set([sa[0],sa[1],sa[2],sa[6]],slot*4);born.set([sa[3],sa[4],sa[5],id],(N+slot)*4)
+  }
+  bornTex.needsUpdate=true
+ }
+ refresh(uniforms.clock?.value??0)
+ // r7-train end
  const g=new T.InstancedBufferGeometry()
  g.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0, 1,-1,0, 1,1,0, -1,1,0],3))
  g.setIndex([0,1,2,0,2,3])
  const slot=new Float32Array(N); for(let i=0;i<N;i++)slot[i]=i
  g.setAttribute('slot',new T.InstancedBufferAttribute(slot,1))
  g.instanceCount=N
- const mat=new T.ShaderMaterial({uniforms,transparent:true,depthWrite:false,side:T.DoubleSide,
+ const mat=new T.ShaderMaterial({uniforms:plumeU,transparent:true // r7-train: + plumeBorn
+ ,depthWrite:false,side:T.DoubleSide,
  vertexShader:windGLSL+wakeGLSL+`
  attribute float slot;
  uniform float clock;
+ uniform sampler2D plumeBorn; // r7-train
  varying vec2 q;
  varying vec3 wp;
  varying vec4 info;   // age seconds, seed, radius, chuff
  varying vec4 cut,axis; // r5-smoke
  float h(float x){return fract(sin(x*91.345+7.1)*43758.5453);}
  void main(){
-  float u=clock*${RATE}.,k=floor(u),f=u-k;
-  float j=${N-1}.-slot;            // 0 = newest
-  float id=k-j;                    // emission index, constant for a puff's whole life
-  float t=(j+f)/${RATE}.;
+  // r7-train: the puff's birth (where the chimney was, which way and how fast the engine ran)
+  vec4 B0=texelFetch(plumeBorn,ivec2(int(slot),0),0),B1=texelFetch(plumeBorn,ivec2(int(slot),1),0);
+  float id=B1.w;                   // emission index, constant for a puff's whole life
+  float t=max(clock-id/${RATE}.,0.);
+  vec3 F=vec3(B1.x,0.,B1.y),Rt=vec3(-B1.y,0.,B1.x);
+  float v=B1.z,idle=smoothstep(0.,8.,v);           // standing at a platform the engine only simmers
   float sd=mod(id,4096.);
   float r1=h(sd),r2=h(sd+.37),r3=h(sd+.71);
   float chuff=.5+.5*sin(6.2832*id/4.5+1.7*sin(id*.37));
+  // blast leaves with the engine, then drag hands it to the still air
+  float carry=v*.45*(1.-exp(-t/.45));
   // r4-air: where the puff is in the world, and what the shared wind is doing there right now.
-  vec3 w0=(modelMatrix*vec4(${STACK[0]}.-${speed.toFixed(2)}*(t-.45*(1.-exp(-t/.45))),${STACK[1].toFixed(2)},0.,1.)).xyz;
+  vec3 w0=B0.xyz+F*carry;
   float gust=windGust(w0,clock);
   chuff=mix(chuff,1.,.55*gust);                    // a gust front makes the engine puff harder
-  // blast leaves with the engine, then drag hands it to the still air: shear back at 32 m/s
-  float lag=t-.45*(1.-exp(-t/.45));
-  float r=(.76+3.9*sqrt(t)+.61*t)*(.7+.42*r2+.32*chuff)*(1.+.28*gust);
-  vec3 c=vec3(${STACK[0]}.-${speed.toFixed(2)}*lag,${STACK[1]}+7.9*(1.-exp(-t/1.1))+2.3*t,-1.1*t);
+  float r=(.76+3.9*sqrt(t)+.61*t)*(.7+.42*r2+.32*chuff)*(1.+.28*gust)*mix(.62,1.,idle);
+  vec3 c=vec3(carry,7.9*(1.-exp(-t/1.1))+2.3*t,-1.1*t);   // train frame at birth: ahead, up, right
   c+=(vec3(r1,r2,r3)-.5)*vec3(.9,.8,.9)*r*.87;
   c.y+=chuff*r*.3+sin(t*1.3+r1*6.2832)*.22*r;   // billows heave as they roll
   c.z+=cos(t*.9+r3*6.2832)*.18*r;
   // The wind takes the plume: it lets go of the blast, accelerates to the air's speed over ~1.5 s,
   // and shears harder the higher a billow climbs. In still depths (wind low) it rises nearly straight.
-  vec3 W=windAt(vec3(w0.x,w0.y+(c.y-${STACK[1].toFixed(2)}),w0.z),clock);
+  vec3 W=windAt(vec3(w0.x,w0.y+c.y,w0.z),clock);
   float tau=t-1.5*(1.-exp(-t/1.5));
-  float shear=1.+.07*max(c.y-${STACK[1].toFixed(2)},0.);
+  float shear=1.+.07*max(c.y,0.);
   vec3 drift=W*26.*tau*shear;
-  c+=transpose(mat3(modelMatrix))*vec3(drift.x,0.,drift.z);
   c.y+=(1.-smoothstep(.15,.55,length(W.xz)))*1.6*(1.-exp(-t/1.6));   // calm air lets it climb
-  wp=(modelMatrix*vec4(c,1.)).xyz;
+  wp=B0.xyz+F*c.x+vec3(0.,c.y,0.)+Rt*c.z+vec3(drift.x,0.,drift.z);
+  r*=1.-B0.w;                                      // born inside the West Tower's tunnel: no puff
   wp+=wakeShift(wp,clock,r,vec2(26.,2.),cut,axis); // r5-smoke: pushed, curled and dragged by the glider
   vec4 mv=viewMatrix*vec4(wp,1.);
   mv.xy+=position.xy*r;
@@ -116,6 +138,7 @@ export function steam(express,uniforms,speed){
  const plume=new T.Mesh(g,mat)
  plume.frustumCulled=false
  plume.renderOrder=6
+ plume.onBeforeRender=()=>refresh(uniforms.clock?.value??0) // r7-train
  express.add(plume)
  return plume
 }

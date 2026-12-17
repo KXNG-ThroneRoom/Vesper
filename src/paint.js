@@ -706,7 +706,8 @@ export function paint(uniforms,boxes,kind){
     if(N.y>.95 && world.y<-323.6){
       vec2 ray=(world.xz-cameraPosition.xz)/max(.9,cameraPosition.y-world.y);
       vec2 grain=vec2(n(world.xz*vec2(3.,11.)),wetLight)-.5;
-      vec3 mirror=laneLightAt(vec3(world.x,-320.,world.z)+vec3(ray.x+grain.x,0.,ray.y+grain.y)*4.5);
+      vec3 mq=vec3(world.x,-320.,world.z)+vec3(ray.x+grain.x,0.,ray.y+grain.y)*4.5;
+      vec3 mirror=laneLightAt(mq)+underLightAt(mq)*(1.-laneXZ(mq)); // r6-light: the Undercity's lamps in the puddles too
       float shine=smoothstep(.25,.64,wetLight+.32*grain.x);
       c+=mirror*vec3(1.12,.87,.73)*shine;
     }
