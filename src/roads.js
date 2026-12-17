@@ -699,7 +699,8 @@ void roadFrame(vec4 lane,out vec4 c,out vec3 f,out vec3 up,out vec3 rt){
 export function roadTraffic(scene,u){
  const {routes,cars:fleet}=network()
  const [table,info]=routeTables(routes)
- const uni={...u,roadTable:{value:table},roadInfo:{value:info},roadSignal:{value:SIGNAL.C}}
+ // Object.create, not a copy: the light grids join u after the roads are built (r6-light).
+ const uni=Object.create(u);uni.roadTable={value:table};uni.roadInfo={value:info};uni.roadSignal={value:SIGNAL.C}
  if(!uni.clock)uni.clock={value:0}
  const group=new T.Group();group.name='roads-traffic'
  let seed=4417

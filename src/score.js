@@ -251,6 +251,8 @@ function connectScore(ctx, samples) {
   // rumble, pitched by their speed toward or away from you) and a bed for the rest.
   const tunIR = (() => {
     const sr = ctx.sampleRate, n = Math.floor(sr * 1.3), b = ctx.createBuffer(2, n, sr);
+    let seed = 0x7a11; // its own noise: the score's random stream (the improvisation) stays untouched
+    const noise = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
     const taps = [[[0.009, 0.55], [0.017, -0.4], [0.026, 0.33], [0.041, 0.26], [0.058, -0.2], [0.079, 0.15]],
       [[0.011, 0.5], [0.021, 0.42], [0.031, -0.3], [0.046, 0.24], [0.064, 0.19], [0.088, -0.13]]];
     for (let k = 0; k < 2; k++) {
@@ -258,7 +260,7 @@ function connectScore(ctx, samples) {
       for (const [t, g] of taps[k]) d[Math.floor(t * sr)] += g;
       let a = 0, c = 0;
       for (let i = Math.floor(0.012 * sr); i < n; i++) {
-        const t = i / sr, w = rnd() * 2 - 1;
+        const t = i / sr, w = noise() * 2 - 1;
         a += 0.22 * (w - a); c += 0.05 * (w - c); // warm the tail: tiled walls, a vault, wet asphalt
         d[i] += (0.55 * a + 0.9 * c) * Math.exp(-t / 0.165) * Math.min(1, (t - 0.012) / 0.02) * 0.42;
       }
