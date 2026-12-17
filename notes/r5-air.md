@@ -65,7 +65,7 @@ Single frames in `before/` and `final/`.
 
 - Deck strokes from straight above (dive780-down) still read slightly furry/streaky rather
   than loaded brush; a sky-lane pass on the dome may want a matching stroke here.
-- Floor-up crack is a flat saturated red-orange; it reads as a crack but has no gradient.
+- (Fixed in the follow-up below: floor-up slit, deck strokes, darkness, teal street fog.)
 - The teal street fog on the floor (R3, commit e23a44d) is kept, now only below y -262.
 - Dive -250-down is much darker than before; lamp pools carry it, but it may be too dark on
   a dim screen.
@@ -80,3 +80,32 @@ mid city with warm windows, a closing amber gloom at the floor. The mid-level te
 the Terrace is close to the baseline. The deck is the weakest part: better than airbrush, but
 the strokes are mechanical. The edge is legible from near and from above; from far inside it
 relies on the veil more than the masts.
+
+## Follow-up fixes (lead review)
+
+The sky lane was cancelled, so the deck is matched to the current dome.
+
+- **Floor-up slit** (`busSlit` in `src/bus.js`, replaces `busCrack`; `sky()` in paint.js now
+  has the single line `c=mix(c,busSlit(d,c),pit);` in place of the old busPit mix, crack and
+  smoulder lines). The dome's own paint shows through, desaturated by the haze, brightest at
+  the zenith core and falling off into the dull pit veil toward the walls. No flat fill.
+- **Deck strokes** (`src/clouds.js`): the thin combed dabs and the fine bristle are gone. The
+  crowns take a few broad strokes (~70 m across, ~170 m along the wind), their values grouped
+  into crown, body and trough with soft edges, like the dome. Inside-deck wisps lean in broad
+  sweeps instead of fine streaks.
+- **Darkness**: the two lowest air bands are lifted to a warm amber-umber gloom, with a little
+  more density so visibility still shortens with depth. Median luma vs the pre-r5 baseline
+  (0-255): dive -250 down 33 to 28 (0.85), level 35 to 27 (0.77); floor-up 0.98; Old Quarter
+  floor 0.86; market 0.86; dive -100 level 0.78.
+- **Street fog**: the teal is gone. `busStreet(d,dyn)` in `src/bus.js` is the one warm floor air
+  (umber near, amber far, fading up the walls into `busPit`, which is also warm now). paint.js
+  and greenery.js call it; clouds.js `pitHaze` is kept equal to `busPit`.
+  Cross-lane: `src/greenery.js` one line (marked `// r5-air`) now calls `busStreet`.
+
+Evidence: `after/r5-air/BA2-problems.jpg`, `BA2-dive-down.jpg`, `BA2-dive-level.jpg`,
+`BA2-floor.jpg`, `BA2-deck.jpg`, `BA2-edges.jpg` (left before r5, right after the fixes);
+frames in `after/r5-air/final2/`.
+
+Remaining: the slit is still the shape the wall silhouettes cut (stair-stepped tower
+outlines are geometry); the deck crowns are smooth and a little pale/lilac; the walls on the
+floor are still blue-lit by the surface lighting, only the air is warm.

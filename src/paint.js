@@ -151,10 +151,7 @@ export function sky(uniforms){
   // From the floor the slot of sky is seen through three hundred metres of haze:
   // the same dull ember that the high stone fades to, with the red glowing through it.
   // r4-bus: the same veil the walls fade into (busAir street mode), so the slot is no cut-out.
-  c=mix(c,busPit(d.y),.93*pit);
-  c+=busCrack(d)*pit; // r5-air: the slot of sky is a thin bright crack seen from the floor
-  // ...and the red smoulders far above, brightest straight overhead.
-  c+=vec3(.36,.075,.035)*pow(max(d.y,0.),6.)*.3*pit;
+  c=mix(c,busSlit(d,c),pit); // r5-air fix: a soft slit of the dome's own paint, not a flat cut-out
   gl_FragColor=vec4(max(c,vec3(.003)),1.);
  }`})
  const m=new T.Mesh(g,mat);m.renderOrder=5
@@ -671,10 +668,8 @@ export function paint(uniforms,boxes,kind){
       c+=mirror*vec3(1.12,.87,.73)*shine;
     }
     c=mix(above,c,street);
-    // From the floor, the high stone fades toward the same haze as the veiled sky:
-    // the original Round 3 street fog (matches busAir's street mode).
-    vec3 streetFog=mix(vec3(.13,.24,.32),vec3(.31,.46,.51),smoothstep(25.,180.,dist));
-    streetFog=mix(streetFog,pitHaze((world.y-cameraPosition.y)/max(dist,1e-3)),smoothstep(60.,260.,dist));
+    // From the floor, the high stone fades toward the same haze as the veiled sky (busStreet).
+    vec3 streetFog=busStreet(dist,(world.y-cameraPosition.y)/max(dist,1e-3)); // r5-air fix: warm, not teal
     float streetAir=smoothstep(262.,306.,-cameraPosition.y); // r5-air: matches busAir
     fog=mix(fog,streetFog,streetAir);
     layer=mix(layer,1.-exp(-.013*max(dist-11.,0.)),streetAir);
