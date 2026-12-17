@@ -15,7 +15,7 @@ swap('function connectScore(ctx, samples) {', 'window.connectScore = connectScor
 swap("!o || ctx.state !== 'running'", '!o')
 swap('function steer(k, v, tau) {', 'function steer(k, v, tau) { if (k.mute) v = 0;')
 swap('return { play, pause, listen, beat, setBlimp };', `return { listen, fade, scheduleBar, setBlimp, beat: () => { playing = true; return beat() }, K: typeof K === 'object' ? K : {},
-  get S() { return (() => { const o = {}; for (const n of ['strikeS','blimpS','blimpSirenS','trainS','steamS','marketS','glassS','yardChatS','yardRadioS','troughS','ventS','hissS','creakS','fireS','roofChatS','gramS','tickS','chimeS','singS'])
+  get S() { return (() => { const o = {}; for (const n of ['strikeS','blimpS','blimpSirenS','trainS','steamS','marketS','glassS','yardChatS','yardRadioS','troughS','ventS','hissS','creakS','fireS','roofChatS','gramS','tickS','chimeS','singS','forgeS','millS'])
     try { const v = eval(n); if (v) o[n] = v } catch {} return o })() },
   get nextT() { return nextT }, set nextT(v) { nextT = v }, set sirenAt(v) { sirenAt = v },
   setWall(f) { try { wallClock = f } catch {} } };`)
@@ -277,6 +277,13 @@ try {
     for (const [n, at] of [['clock-solo-mid-city', [80, 60, -200]], ['clock-solo-terrace', [0, 2, -10]], ['clock-solo-upper-reach', [60, 300, -160]], ['clock-solo-depths', [-74, -300, -128]]])
       if (want('clock')) await run(n, 62, `window.render(62, () => [${at}], 7, [], null, {sirenAt: 1e9, wall: ${wall}, solo: ['strikeS', 'strikeFar']})`, kw, false)
     if (want('clock')) await run('clock-solo-loggia', 62, `window.render(62, () => [-55, 43, -113], 7, [], null, {sirenAt: 1e9, wall: ${wall}, solo: ['strikeS', 'strikeFar']})`, kw, false)
+    // 6. r6-under: the Undercity works. Hold 12 s by the smithy, then rise straight up at 4 m/s to -60.
+    const WS = 80, wy = t => -321 + 261 * Math.min(1, Math.max(0, (t - 12) / 65)), wt = y => 12 + 65 * (y + 321) / 261
+    const ww = [['by the smithy', 2, 12], ['floor -321..-250', 12, wt(-250)], ['canyon -250..-150', wt(-250), wt(-150)], ['lower mid -150..-60', wt(-150), WS]]
+    if (want('works')) await run('works', WS, `window.render(${WS}, t => [80, ${'-321 + 261 * Math.min(1, Math.max(0, (t - 12) / 65))'}, -380], 7, [], null, {sirenAt: 1e9, wall: ${wall + 600000}})`, ww)
+    if (want('works')) await run('works-solo', WS, `window.render(${WS}, t => [80, ${'-321 + 261 * Math.min(1, Math.max(0, (t - 12) / 65))'}, -380], 7, [], null, {sirenAt: 1e9, wall: ${wall + 600000}, solo: ['forgeS', 'millS']})`, ww, false)
+    if (want('works')) await run('rag-fair-solo', 40, `window.render(40, () => [-58, -321, -372], 7, [], null, {sirenAt: 1e9, wall: ${wall + 600000}, solo: ['forgeS', 'millS']})`, [['settled', 2, 40]], false)
+    if (want('works')) await run('terrace-works-solo', 40, `window.render(40, () => [0, 2, -10], 7, [], null, {sirenAt: 1e9, wall: ${wall + 600000}, solo: ['forgeS', 'millS']})`, [['settled', 2, 40]], false)
   } else {
   let worst = 0
   const SECS = 26
@@ -326,7 +333,10 @@ try {
       ['lamplighters bridge', [-71, -116, -150], {creak: ['creakS'], gas: ['hissS']}],
       ['tallow roof', [-58, -79.5, -112], {stove: ['fireS'], tables: ['roofChatS'], gramophone: ['gramS']}],
       ['loggia of hours', [-66, 47, -112], {tick: ['tickS'], strike: ['strikeS']}],
-      ['terrace mid', [0, 2, -10], {sirens: ['siren'], clock: ['tickS', 'strikeS'], wickAll: ['yardChatS', 'yardRadioS', 'troughS', 'ventS', 'creakS', 'hissS', 'fireS', 'roofChatS', 'gramS', 'singS'], sky: ['gale', 'note', 'bell']}],
+      ['terrace mid', [0, 2, -10], {undercity: ['forgeS', 'millS'], sirens: ['siren'], clock: ['tickS', 'strikeS'], wickAll: ['yardChatS', 'yardRadioS', 'troughS', 'ventS', 'creakS', 'hissS', 'fireS', 'roofChatS', 'gramS', 'singS'], sky: ['gale', 'note', 'bell']}],
+      ['crucible works', [80, -321, -380], {forge: ['forgeS'], works: ['millS']}],
+      ['rag fair', [-58, -321, -372], {forge: ['forgeS'], works: ['millS']}],
+      ['above works -150', [100, -150, -400], {forge: ['forgeS'], works: ['millS']}],
       ['moon belvedere', [-66, 251, -110], {columns: ['singS']}],
       ['blimp at sky 450', [80, 450, -120], {blimp: ['blimpS', 'blimpSirenS']}, [100, 470, -90]],
       ['ceiling 790', [80, 790, -120], {sirens: ['siren'], gale: ['gale'], heldG: ['note'], bells: ['bell'], wind: ['wind']}],

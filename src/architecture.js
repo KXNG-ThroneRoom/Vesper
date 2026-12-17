@@ -33,6 +33,7 @@ import {bakeSpill,lampFilter,volumes} from './spill.js'
 import {stations as gondolaStations,gondolas} from './gondolas.js' // r5-gondola: luxury sky gondolas
 import {smoke} from './smoke.js' // r5-smoke: chimney smoke and roof steam that part around the glider
 import {roads,roadTraffic,LAMPS as ROAD_LAMPS} from './roads.js' // r5-roads: elevated motor roads and their traffic
+import {undercity} from './undercity.js' // r6-under: the floor of the city
 
 // Use the same solids for the playable district and the automated flight check.
 // Capture shadows before distant scenery and the approach behind the terrace.
@@ -121,5 +122,6 @@ export function architecture(scene,u,captureShadows=()=>{}){
   const tram=add(bridgeTram,...tramAt)
   tram.children.forEach(m=>{m.frustumCulled=false;m.onBeforeRender=()=>{
     m.position.z=tramRide(u.clock?.value??0);m.updateMatrixWorld(true)}})
+  undercity(scene,u,world) // r6-under: terraces, shanties, market, halt, lifts, ironworks, refinery; own collision proxies wrapped into world.cast
   return {world,south,track}
 }

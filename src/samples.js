@@ -385,8 +385,76 @@ export function synthesize(sr, rail) {
     return b;
   }
 
+  // ------------------------------------------- the Undercity (r6-under, 2026-12-17)
+  // Rendered last, so the seeded beds above come out exactly as before.
+
+  // Crucible Works smithy: two smiths at two anvils, never in step. A heat is a run of
+  // blows (dull, the hammer sinking into hot iron) each followed by a light bounce off the
+  // anvil face (bright, ringing), then a pause while the iron goes back in the fire.
+  // The anvil's partials are inharmonic (a free steel block), and each smith's anvil differs.
+  const forgeBuf = normalize(monoAt(13.1, (d, m) => {
+    const anvils = [[1180, 2930, 4410, 6120], [1410, 3220, 5060, 6890]];
+    const strike = (at, amp, bright, anvil) => {
+      const n = Math.floor((bright ? 1.1 : 0.35) * LR);
+      const a = anvils[anvil], dec = bright ? [7, 11, 16, 24] : [38, 55, 70, 90], gain = bright ? [1, 0.6, 0.35, 0.18] : [0.5, 0.18, 0.08, 0.03];
+      const det = 1 + (srnd() - 0.5) * 0.006;
+      // each partial is a decaying phasor (re, im) turned by a fixed complex step: no sin/exp per sample
+      const re = [0, 0, 0, 0, 0], im = [...gain, bright ? 0 : 0.9], cr = [], ci = [];
+      for (let p = 0; p < 5; p++) {
+        const f = p < 4 ? a[p] * det : 95, k = Math.exp(-(p < 4 ? dec[p] : 30) / LR), w = TAU * f / LR;
+        cr.push(k * Math.cos(w)); ci.push(k * Math.sin(w));
+      }
+      const knock = bright ? 0.25 : 1.1, kd = Math.exp(-900 / LR);
+      let kn = knock;
+      for (let j = 0; j < n; j++) {
+        let s = sn() * kn; kn *= kd; // the blow itself: a short knock of noise (and, below, the thud of the block on its stump)
+        for (let p = 0; p < 5; p++) { const r = re[p] * cr[p] - im[p] * ci[p]; im[p] = re[p] * ci[p] + im[p] * cr[p]; re[p] = r; s += r; }
+        d[(at + j) % m] += amp * s;
+      }
+    };
+    for (const [anvil, start, level, pace] of [[0, 0.2, 1, 0.62], [1, 1.9, 0.55, 0.5]]) {
+      let t = start;
+      while (t < 13.1 - 0.3) {
+        const blows = 4 + Math.floor(srnd() * 6);
+        for (let b = 0; b < blows && t < 13.1 - 0.3; b++) {
+          const at = Math.floor(t * LR), amp = level * (0.7 + 0.3 * srnd());
+          strike(at, amp, false, anvil);
+          if (srnd() < 0.85) strike(at + Math.floor((0.11 + srnd() * 0.05) * LR), amp * 0.45, true, anvil);
+          if (srnd() < 0.25) strike(at + Math.floor((0.24 + srnd() * 0.05) * LR), amp * 0.25, true, anvil); // a second, lighter tap
+          t += pace * (0.85 + 0.35 * srnd());
+        }
+        t += 1.1 + srnd() * 2.2; // back into the fire
+      }
+    }
+  }), 0.8);
+
+  // The works at large, heard from the yard: the low roar of the furnace blast, a slow
+  // steam engine (a thump and an exhaust chuff each stroke), a belt's thin whine wavering
+  // with the load, and now and then a far clank.
+  const millBuf = normalize(stereoBed(11.7, (raw, m) => {
+    const aR = lp1(55), aR2 = lp1(180), aB = lp1(900);
+    let r1 = 0, r2 = 0, b1 = 0;
+    const stroke = 11.7 / 14, fw = 7160 / 11.7; // whole strokes and whole whine cycles per loop, so the seam is clean
+    for (let i = 0; i < m; i++) {
+      const t = i / LR, x = sn();
+      r1 += aR * (x - r1); r2 += aR2 * (x - r2);
+      let s = r1 * 5 + (r2 - r1) * 0.5;
+      const q = (t % stroke) / stroke;
+      s += 0.55 * Math.sin(TAU * 48 * q * stroke) * Math.exp(-q * 14);   // thump
+      b1 += aB * (x - b1);
+      s += 0.7 * (x - b1) * Math.exp(-((q - 0.42) ** 2) / 0.004);        // exhaust chuff
+      s += 0.035 * Math.sin(TAU * (fw * t - 9 * 5.85 / TAU * Math.cos(TAU * t / 5.85))); // belt whine
+      raw[i] = s;
+    }
+    const clanks = Math.floor((m / LR) * 0.35), len = Math.floor(0.6 * LR);
+    for (let k = 0; k < clanks; k++) {
+      const at = Math.floor(srnd() * (m - len)), f = 300 + srnd() * 500, amp = 0.15 + srnd() * 0.25;
+      for (let j = 0; j < len; j++) { const t = j / LR; raw[at + j] += amp * (Math.sin(TAU * f * t) + 0.5 * Math.sin(TAU * f * 2.37 * t)) * Math.exp(-t * 9) * (1 - Math.exp(-t * 2000)); }
+    }
+  }), 0.8);
+
   const sounds = {rainBuf, windBuf, crackleBuf, thumpBuf, tapBuf, brushBuf, irBuf, cityIR, trainBuf, steamBuf, marketBuf, chasmBuf, airBuf,
-    dripBuf, creakBuf, fireBuf, tickBuf};
+    dripBuf, creakBuf, fireBuf, tickBuf, forgeBuf, millBuf};
   return Object.fromEntries(Object.entries(sounds).map(([name, {sampleRate,channels}]) =>
     [name, {sampleRate, channels}]));
 }
