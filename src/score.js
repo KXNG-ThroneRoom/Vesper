@@ -522,12 +522,20 @@ function connectScore(ctx, samples) {
     // Train
     const tx = num(o.trainX, NaN), ty = num(o.trainY, NaN), tz = num(o.trainZ, NaN);
     if (tx === tx && ty === ty && tz === tz) {
-      const along = tx * TDx + tz * TDz;
-      const jump = fresh || !(Math.abs(along - tr.along - TRAIN_V * dt) < 40); // wrap / resume
+      // r7-train: the express runs a curved loop, slows for curves and stands at stations. main.js
+      // sends the body's nearest point, the distance along the loop, the speed and how much of the
+      // train is inside the West Tower's tunnel. Old callers (no such fields) keep the straight model.
+      const vT = clamp(num(o.trainV, TRAIN_V), 0, 60), moving = smooth(0.3, 9, vT);
+      const hid = clamp(num(o.trainHidden, 0), 0, 1);
+      const along = num(o.trainAlong, tx * TDx + tz * TDz);
+      const jump = fresh || !(Math.abs(along - tr.along - vT * dt) < 40); // wrap / resume
       tr.along = along;
-      const k = clamp((L.x - tx) * TDx + (L.z - tz) * TDz, -TAIL, 0); // nearest point on the body
-      place(trainS, tx + TDx * k, ty, tz + TDz * k, 0.34, 0);
-      place(steamS, tx, ty + 4, tz, 0.15, 0);
+      const k = clamp((L.x - tx) * TDx + (L.z - tz) * TDz, -TAIL, 0); // nearest point on a straight body
+      const nx = num(o.trainNearX, tx + TDx * k), ny = num(o.trainNearY, ty), nz = num(o.trainNearZ, tz + TDz * k);
+      place(trainS, nx, ny, nz, 0.34 * (0.12 + 0.88 * moving) * (1 - 0.55 * hid), 0);
+      place(steamS, tx, ty + 4, tz, 0.15 * (0.55 + 0.45 * moving) * (1 - 0.8 * hid), 0);
+      if (hid > 0.01) steer(trainS.lp, trainS.hiCut * (1 - 0.7 * hid) * Math.exp(-trainS.r / 420) + 180, 0.2); // in the bore: dull, boxed in
+      // r7-train end
       if (jump || dt <= 0) { tr.vB = 0; tr.vL = 0; }
       else {
         const a = Math.min(1, dt / 0.3);
@@ -537,11 +545,11 @@ function connectScore(ctx, samples) {
       tr.rB = trainS.r; tr.rL = steamS.r;
 
       const lat = (ctx.baseLatency || 0) + (ctx.outputLatency || 0);
-      const ret = along + TRAIN_V * (lat - trainS.r / SOUND);
+      const ret = along + vT * (lat - trainS.r / SOUND); // r7-train: real speed (was TRAIN_V)
       let err = (((ret / CAR) % 1) + 1) % 1 * P_CAR - (tr.est % P_CAR);
       err -= P_CAR * Math.round(err / P_CAR);
       const lim = trainS.g.v > 0.05 ? 0.035 : 0.15; // slew gently when audible
-      const rate = clamp(NOM * (1 - tr.vB / SOUND) + clamp(err / 1.2, -lim, lim), 0.8, 1.25);
+      const rate = clamp(NOM * (vT / TRAIN_V) * (1 - tr.vB / SOUND) + clamp(err / 1.2, -lim, lim), 0.2, 1.25); // r7-train: wheels slow with the train
       if (Math.abs(rate - tr.rate) > 0.0004) { tr.rate = rate; trainSrc.playbackRate.setValueAtTime(rate, tNow); }
       steer(steamRate, clamp(1 - tr.vL / SOUND, 0.82, 1.2), 0.08);
     } else {

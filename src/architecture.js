@@ -36,6 +36,7 @@ import {roads,roadTraffic,LAMPS as ROAD_LAMPS} from './roads.js' // r5-roads: el
 import {civic,civicRig,civicVeil,civicLife} from './civic.js' // r6-civic: Accord Square, the civic tier and its skyways
 import {eye} from './eye.js' // r6-eye: the Belfry's watching eye, its searchlight and the Board of Hours billboards
 import {undercity} from './undercity.js' // r6-under: the floor of the city
+import {railway} from './railway.js' // r7-train: the District Loop
 
 // Use the same solids for the playable district and the automated flight check.
 // Capture shadows before distant scenery and the approach behind the terrace.
@@ -53,6 +54,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   hotel.traverse(o=>{if(o.material?.defines?.BUILDING)o.material.defines.HOTEL=1})
   const track=add(viaduct,...rail.origin,rail.turn)
   track.updateMatrixWorld()
+  railway(scene,u,track) // r7-train: the District Loop closes the straight into a ring round the district; before the bake and collision, so it is lit and solid
   add(terrace)
   add(heights)
   add(causeways)
