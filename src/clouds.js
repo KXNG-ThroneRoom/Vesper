@@ -1,9 +1,10 @@
 import * as T from 'three'
 import {randomSequence} from './batch.js'
+import {assetsAvailable,loadKTX2} from './assets.js'
 
 // A wraparound study in charcoal, painted once. The two sides of each drag
 // leave different marks: a heavy heel, then parallel, broken bristle tips.
-export function cloudStudy(){
+export function cloudCanvas(){
  const rand=randomSequence(927)
  const width=3072,height=768
  const canvas=document.createElement('canvas')
@@ -58,10 +59,37 @@ export function cloudStudy(){
      drag(x,y,reach,thick,slope,arc,light,[.57,.4,.28][layer])
    }
  }
- const tex=new T.CanvasTexture(canvas)
+ return canvas
+}
+
+// The study wraps round the sky and is clamped top and bottom; flipY stays false for both sources.
+function dress(tex){
  tex.flipY=false
- tex.wrapS=T.RepeatWrapping
+ tex.wrapS=T.RepeatWrapping;tex.wrapT=T.ClampToEdgeWrapping
+ tex.colorSpace=T.NoColorSpace;tex.name='cloudStudy'
  return tex
+}
+export function cloudStudy(){return dress(new T.CanvasTexture(cloudCanvas()))}
+
+const mark=state=>{if(typeof document!=='undefined')document.documentElement.dataset.clouds=state}
+
+// The sky's clouds uniform. Over file:// the study is painted synchronously, as before.
+// Over HTTP a 1×1 #808080 (the study's ground) stands in for frame 0 and the pre-baked
+// KTX2 is swapped in when it arrives, or the study is painted on the CPU if the load fails.
+// Needs initAssets(renderer) to have run first.
+export function cloudsUniform(){
+ if(!assetsAvailable()){mark('procedural');return {value:cloudStudy()}}
+ const uniform={value:new T.DataTexture(new Uint8Array([128,128,128,255]),1,1)}
+ uniform.value.needsUpdate=true
+ mark('placeholder')
+ uniform.ready=loadKTX2('textures/cloudStudy.ktx2').then(tex=>{
+  const old=uniform.value
+  uniform.value=tex?dress(tex):cloudStudy()
+  mark(tex?'ktx2':'procedural-fallback')
+  old.dispose()
+  return uniform.value
+ })
+ return uniform
 }
 
 // The cloud sea (atmos, 2026-12-15; sculpted and lit by r3-clouds, 2026-12-15). One deck of

@@ -11,7 +11,7 @@ import {weather} from './weather.js'
 import * as T from 'three'
 import {assemble} from './batch.js'
 import {sky,brush} from './paint.js'
-import {makePigment} from './pigment.js'
+import {startPigment,loadPigment} from './pigment.js'
 import {lens} from './lens.js'
 import {train} from './viaduct.js'
 import {paving} from './terrace.js'
@@ -27,12 +27,13 @@ import {initAssets} from './assets.js'
 const $=id=>document.getElementById(id),canvas=$('view')
 function error(text){$('problem').hidden=false;$('problem').textContent=text}
 const {speed:expressSpeed,run:routeLength}=rail
-const u={beat:()=>{try{return original?.beat?.()??null}catch{return null}},railFromWorld:{value:new T.Matrix4()},pigment:{value:makePigment()},hotelOrigin:{value:new T.Vector3(...district.hotel)},shadowMatrix:{value:new T.Matrix4()},shadowMapStatic:{value:null},texel:{value:0},
+const u={beat:()=>{try{return original?.beat?.()??null}catch{return null}},railFromWorld:{value:new T.Matrix4()},pigment:{value:startPigment()},hotelOrigin:{value:new T.Vector3(...district.hotel)},shadowMatrix:{value:new T.Matrix4()},shadowMapStatic:{value:null},texel:{value:0},
  moon:{value:new T.Vector3(-.75,1,.42).normalize()},sightline:{value:0},nose:{value:39},clock:{value:0},wind:{value:new T.Vector3(.92,-.38,.6)},paper:{value:brush()}}
 let renderer
 try{renderer=new T.WebGLRenderer({canvas,powerPreference:'high-performance'})}
 catch(e){error('This view needs WebGL 2. Try opening Vesper.html in Chrome or Safari with hardware acceleration enabled.');throw e}
 initAssets(renderer)
+loadPigment(u.pigment) // Lane 2: over HTTP, swap the 1×1 stand-in for the pre-baked KTX2 sheet
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(59,1,.24,4600)
 camera.rotation.order='YXZ'
 const film=lens(renderer)
