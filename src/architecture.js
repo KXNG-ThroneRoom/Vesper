@@ -36,6 +36,7 @@ import {roads,roadTraffic,LAMPS as ROAD_LAMPS} from './roads.js' // r5-roads: el
 import {civic,civicRig,civicVeil,civicLife} from './civic.js' // r6-civic: Accord Square, the civic tier and its skyways
 import {eye} from './eye.js' // r6-eye: the Belfry's watching eye, its searchlight and the Board of Hours billboards
 import {undercity} from './undercity.js' // r6-under: the floor of the city
+import {labour} from './labour.js' // r7-labour: paternosters, inclines, cranes, conveyors, floor traffic and the canal
 
 // Use the same solids for the playable district and the automated flight check.
 // Capture shadows before distant scenery and the approach behind the terrace.
@@ -129,5 +130,6 @@ export function architecture(scene,u,captureShadows=()=>{}){
   tram.children.forEach(m=>{m.frustumCulled=false;m.onBeforeRender=()=>{
     m.position.z=tramRide(u.clock?.value??0);m.updateMatrixWorld(true)}})
   undercity(scene,u,world) // r6-under: terraces, shanties, market, halt, lifts, ironworks, refinery; own collision proxies wrapped into world.cast
+  if(!globalThis.VESPER_NO_LABOUR)labour(scene,u,world) // r7-labour: 5 draw calls, after the Undercity; own collision proxies wrapped into world.cast
   return {world,south,track}
 }
