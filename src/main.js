@@ -51,7 +51,7 @@ bird.root.visible=false
 scene.add(bird.root)
 const express=assemble(train,u,"ENGINE");track.add(express)
 steam(express,u,expressSpeed)
-weather(scene,u)
+weather(scene,u,renderer,[express,bird.root]) // r6-rain: bakes the rain map; the train and glider move, so they are left out
 const reflect=paving(scene,renderer,u)
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 let dirty=true

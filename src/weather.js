@@ -3,10 +3,13 @@ import {randomSequence} from './batch.js'
 import {noise} from './paint.js'
 import {windGLSL} from './wind.js'
 import {busGLSL} from './bus.js'
+import {spillGLSL} from './spill.js'
+import {rainU,rainGLSL,bakeRain,updateRain} from './rain.js' // r6-rain
 
 // Each beam is a soft wedge embedded in the scene. Intervening buildings
 // occlude it, and the colour dies away in the air above the roof.
-export function weather(scene,uniforms){
+// r6-rain: renderer and the moving things to leave out of the rain map (see src/rain.js).
+export function weather(scene,uniforms,renderer=null,exclude=[]){
  const rand=randomSequence(142)
  function beam(x,y,z,angle,width,length,colour,strength,sway=0){
    const material=new T.ShaderMaterial({transparent:true,side:T.DoubleSide,depthWrite:false,blending:T.AdditiveBlending,
@@ -32,75 +35,137 @@ export function weather(scene,uniforms){
  for(const [x,z,y] of [[-125,-111,-60],[144,-118,-76],[104,-198,-40],[-209,-261,-66],[-81,-64,-32],[75,-49,-41],[24,-210,-111]]){
    for(let k=-1;k<=1;k++)beam(x+k*13,y,z+32,0,24,122,k?ice:ochre,.29)
  }
- // Rain ribbons live in the world. Project the head and tail separately
- // so streaks visibly foreshorten as the viewer looks up or down.
+ rain(scene,uniforms,renderer,exclude)
+}
+
+// ── r6-rain: rain that lives in the world ────────────────────────────────────────────────────
+// Three draw calls (streaks, curtains, impacts), all stateless on the GPU. Every one of them asks
+// the boot-time rain map (src/rain.js) where the rain can reach: drops end on the first surface
+// along their slanted fall, splashes sit on real ledges and cobbles, eaves drip, and nothing falls
+// under a bridge, an arcade or an awning. Counts scale with the quality ladder.
+const LADDER=[1,.86,.74,.63,.54]
+// Raw lamp light at p from the baked volumes (src/spill.js), before spill()'s soft knee.
+const lampGLSL=`
+ vec3 rainLamp(vec3 p){
+  vec3 l=cityLightAt(p);
+  if(p.y< -272.)l+=laneLightAt(p)*1.28;
+  if(p.y> -252.&&p.y< -104.)l+=roadLightAt(p)*1.12;
+  return l;
+ }
+ float rainLuma(vec3 c){return dot(c,vec3(.3,.55,.15));}
+ vec3 rainFwd(){return -vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]);}
+`
+function rain(scene,uniforms,renderer,exclude){
+ if(renderer)bakeRain(scene,renderer,exclude)
+ const rand=randomSequence(611)
+ const coarse=typeof matchMedia!=='undefined'&&matchMedia('(pointer:coarse)').matches
+ const U={...uniforms,...rainU}
+ const level=()=>{
+  const q=renderer?.domElement?.dataset?.quality
+  return LADDER[Math.min(LADDER.length-1,Math.max(0,parseInt(q)||0))]*(coarse?.72:1)
+ }
+
+ // ── 1. Streaks ─────────────────────────────────────────────────────────────────────────────
+ // Three nested tiers of drops, each tiled on a world lattice (a box that wraps around a centre
+ // a little ahead of the eye). The drops are fixed in the world and the eye flies through them,
+ // so speed reads as rain rushing past. They fall along the shared wind's slant; the field's
+ // sideways travel is the integral of that lean (rainDrift), so a veering wind never scrambles it.
+ // Each streak is the drop's path during a short exposure relative to the moving camera: at rest
+ // a short slanted stroke, at 50 m/s a long smear away from the direction of flight.
+ const NS=18500
  const g=new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1,1))
- const drops=[]
- for(let i=0;i<18500;i++) drops.push(rand(),rand(),rand(),rand())
- g.instanceCount=drops.length/4
- g.setAttribute('drop',new T.InstancedBufferAttribute(new Float32Array(drops),4))
- const mat=new T.ShaderMaterial({uniforms,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
-  vertexShader:windGLSL+`
+ const drops=new Float32Array(NS*4)
+ for(let i=0;i<NS;i++){
+  const tier=i%10<4?0:i%10<8?1:2
+  drops.set([rand(),rand(),rand(),tier+Math.min(.999,rand())],i*4)
+ }
+ g.instanceCount=NS
+ g.setAttribute('drop',new T.InstancedBufferAttribute(drops,4))
+ const mat=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+  vertexShader:windGLSL+spillGLSL+rainGLSL+lampGLSL+`
   attribute vec4 drop; uniform float clock;
-  varying vec2 streak; varying vec3 tint; varying vec3 wpos;
+  varying vec2 streak; varying vec3 tint; varying vec3 wpos; varying float floorY;
   void main(){
-    float speed=9.+drop.w*6.;
-    float fall=clock*speed;
-    // r4-air: every drop falls along a line leaning with the shared wind. Its height along the fall
-    // sets how far downwind it has been carried (stateless, so a veering wind never scrambles the rain).
-    float fy=fract(drop.y-fall/46.);
-    vec3 p0=vec3(drop.x*54.-27.,fy*46.-23.,-drop.z*30.+2.)+cameraPosition;
-    vec3 W=windAt(p0,clock);
-    float g=windGust(p0,clock);
-    vec2 lean=min(W.xz*.62,vec2(.5))*(1.+.12*sin(.93*clock+drop.z*4.));  // metres sideways per metre fallen
-    vec3 p=p0+vec3(lean.x,0.,lean.y)*-(fy*46.-23.);
-    float reach=length(p-cameraPosition);
-    // The streak's tail points up the slope: back into the wind it came from.
-    vec3 d=vec3(-lean.x,1.,-lean.y)*( .105+.34*drop.w)*(1.+.5*g);
-    vec3 tip=(modelViewMatrix*vec4(p,1.)).xyz;
-    vec3 tail=(modelViewMatrix*vec4(p+d,1.)).xyz;
-    vec3 v=mix(tip,tail,uv.y);
-    vec2 dir=tail.xy*tip.z-tip.xy*tail.z;
+    float tier=floor(drop.w),r=fract(drop.w);
+    vec3 S=tier<.5?vec3(20.):tier<1.5?vec3(54.,44.,54.):vec3(128.,84.,128.);
+    vec3 C=cameraPosition+rainFwd()*S*.3;
+    float speed=8.5+5.5*r;
+    vec3 pw=vec3(drop.x*S.x+rainDrift.x*speed,drop.y*S.y-clock*speed,drop.z*S.z+rainDrift.y*speed);
+    vec3 p=C+mod(pw-C+.5*S,S)-.5*S;
+    vec3 q=abs(p-C)/(.5*S);
+    float edge=1.-smoothstep(.7,1.,max(q.x,max(q.y,q.z)));
+    vec2 lean=rainLean.xy;
+    // Motion relative to the eye over a short exposure.
+    vec3 eye=rainEye*min(1.,60./max(length(rainEye),1e-3));
+    vec3 vr=vec3(lean.x*speed,-speed,lean.y*speed)-eye;
+    float tau=.012+.018*r;
+    vec3 d=-vr*tau;
+    float L0=speed*tau,L=length(d),lmax=tier<.5?1.5:tier<1.5?2.4:3.6;
+    if(L>lmax){d*=lmax/L;L=lmax;}
+    vec3 tail=p+d;
+    // Where the rain stops: march from the upper end, clip the lower end on the surface below it.
+    float open=rainReach(d.y>0.?tail:p,lean,0.);
+    floorY=rainTop(p.xz);
+    float reach=distance(p,cameraPosition);
+    float gst=windGust(p,clock);
+    // Calm air thins the rain; a gust front thickens it (density first, then weight).
+    float dens=.52+.48*smoothstep(.25,.8,gst);
+    float keep=step(fract(r*7.31+drop.x*13.7+drop.z*5.3),dens);
+    float weight=open*keep*edge*smoothstep(.5,2.,reach)*(.11+.25*r)*(.78+.44*smoothstep(.3,.85,gst));
+    weight*=tier<.5?1.:tier<1.5?.92:.85;
+    weight*=1.-smoothstep(470.,505.,p.y); // it rains from the cloud sea down
+    weight*=pow(clamp(L0/max(L,1e-3),.2,1.),.55)*rainLean.z; // a longer smear spreads the same light
+    vec3 tip=(viewMatrix*vec4(p,1.)).xyz,tl=(viewMatrix*vec4(tail,1.)).xyz;
+    if(weight<=1e-4||tip.z>-.3){gl_Position=vec4(2.,2.,2.,1.);return;}
+    if(tl.z>-.3)tl=mix(tip,tl,(tip.z+.3)/(tip.z-tl.z));
+    // Light: the city's baked lamp volumes, brighter when the lamp is behind the drop (forward scatter).
+    vec3 lamp=rainLamp(p);
+    vec3 vdir=(p-cameraPosition)/max(reach,1e-3);
+    float back=clamp((rainLuma(rainLamp(p+vdir*3.))-rainLuma(lamp))*5.,0.,1.);
+    vec3 tl3=vec3(sign(p.x)*2.32,p.x<0.?.17:1.16,-3.38); // the Terrace lanterns, close by at the opening
+    float gold=exp(-.58*length(p-tl3));
+    tint=weight*(vec3(.5,.72,.95)+lamp*(2.4+6.*back)+gold*vec3(3.2,1.34,.32));
+    vec3 v=mix(tip,tl,uv.y);
+    vec2 dir=tl.xy*tip.z-tip.xy*tl.z;
     vec2 perp=normalize(vec2(-dir.y,dir.x)+.00001);
-    float width=.005+.0022*max(1.,-v.z);
+    float width=.0038+.0019*max(1.,-v.z);
     v.xy+=perp*position.x*width;
     gl_Position=projectionMatrix*vec4(v,1.);
     streak=uv;
-    float weight=smoothstep(1.,4.2,reach)*(1.-smoothstep(20.,37.,reach))*(.102+.243*drop.w);
-    // Gust fronts drive heavier rain: the same bands that lift the banners sweep over the district.
-    weight*=.62+.95*smoothstep(.3,.85,g);
-    // It rains from the cloud sea down; above the deck the night is dry.
-    weight*=1.-smoothstep(475.,520.,cameraPosition.y);
-    vec3 lamp=vec3(sign(p.x)*2.32,p.x<0.?.17:1.16,-3.38);
-    float gold=exp(-.58*length(p-lamp));
-    tint=weight*(vec3(.56,.81,1.)+gold*vec3(3.2,1.34,.32));
-    wpos=p;
+    wpos=mix(p,tail,uv.y);
   }`,
-  fragmentShader:busGLSL+`varying vec2 streak;varying vec3 tint;varying vec3 wpos;
+  fragmentShader:busGLSL+`varying vec2 streak;varying vec3 tint;varying vec3 wpos;varying float floorY;
   void main(){
-    float falloff=(1.-smoothstep(.05,.5,abs(streak.x-.5)))*(1.-streak.y);
+    if(wpos.y<floorY)discard; // the drop ends on the surface it hit
+    float falloff=(1.-smoothstep(.05,.5,abs(streak.x-.5)))*(1.-.82*streak.y);
     // Additive: attenuate by the opaque air only (never add busAir.rgb to zero-alpha pixels).
     vec3 c=busLamp(tint)*(1.-busAir(wpos,distance(wpos,cameraPosition)).a);
     gl_FragColor=vec4(c,falloff);
   }`})
- const rain=new T.Mesh(g,mat)
- rain.frustumCulled=false
- rain.renderOrder=8
- scene.add(rain)
+ const streaks=new T.Mesh(g,mat)
+ streaks.frustumCulled=false
+ streaks.renderOrder=8
+ streaks.onBeforeRender=(r,s,camera)=>{
+  updateRain(camera,uniforms.clock.value,1)
+  g.instanceCount=Math.round(NS*level())
+ }
+ scene.add(streaks)
 
- // r4-air: curtains. Far rain you can see coming: big soft veils of slanted streaks, tiled on a
- // world lattice around the camera, each one lit up by the shared gust field at its own position.
- // A gust front therefore sweeps across the district as a band of heavy rain, in the wind's
- // direction, arriving at near veils after far ones exactly as it does at the banners.
+ // ── 2. Curtains ────────────────────────────────────────────────────────────────────────────
+ // r4-air: far rain you can see coming: big soft veils of slanted streaks on a world lattice
+ // around the camera, each lit by the shared gust field at its own position, so a gust front
+ // sweeps across the district as a band of heavy rain. r6-rain: each veil now ends on the roofs
+ // and decks beneath it (the rain map, per fragment), vanishes under shelter, and carries the
+ // colour of the lamps it falls through (baked volumes, per vertex on a 6x8 grid).
  const CN=84
- const cg=new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1,1))
+ const cg=new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1,1,6,8))
  const cd=[];for(let i=0;i<CN;i++)cd.push(rand(),rand(),rand(),rand())
  cg.instanceCount=CN
  cg.setAttribute('veil',new T.InstancedBufferAttribute(new Float32Array(cd),4))
- const curtainMat=new T.ShaderMaterial({uniforms,transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,
-  vertexShader:windGLSL+`
+ const curtainMat=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,
+  vertexShader:windGLSL+spillGLSL+rainGLSL+lampGLSL+`
   attribute vec4 veil; uniform float clock;
-  varying vec2 q; varying vec4 info; varying vec3 wpos;
+  varying vec2 q; varying vec4 info; varying vec3 wpos; varying vec3 glow;
   void main(){
     const vec3 per=vec3(720.,170.,720.);
     vec3 base=veil.xyz*per;
@@ -123,12 +188,17 @@ export function weather(scene,uniforms){
     vis*=1.-smoothstep(430.,480.,cameraPosition.y);
     // Only the part of the curtain that is raining: gust fronts make it heavy, calm air only drizzle.
     float heavy=.16+.84*smoothstep(.38,.86,g);
-    info=vec4(vis*heavy,along*tall,veil.w,g);
+    info=vec4(vis*heavy*rainLean.z,along*tall,veil.w,g);
+    glow=rainLamp(p);
     gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
   }`,
-  fragmentShader:noise+busGLSL+`
-  varying vec2 q; varying vec4 info; varying vec3 wpos;
+  fragmentShader:noise+busGLSL+rainGLSL+`
+  varying vec2 q; varying vec4 info; varying vec3 wpos; varying vec3 glow;
   void main(){
+    // The sheet ends on the first surface below it; under a deck there is no sheet at all.
+    float top=rainTop(wpos.xz);
+    float land=smoothstep(top-.5,top+4.,wpos.y);
+    if(land<=0.)discard;
     // streaks: stretched noise that keeps its slant and runs downward with time
     float x=q.x*210.+info.y*q.y;
     float y=q.y*3.2+clock*(1.9+info.z);
@@ -137,12 +207,182 @@ export function weather(scene,uniforms){
     float s=smoothstep(.5,.86,.62*a+.5*b);
     float fade=smoothstep(0.,.14,q.x)*(1.-smoothstep(.86,1.,q.x))*smoothstep(0.,.2,q.y)*(1.-smoothstep(.72,1.,q.y));
     float haze=.35+.65*smoothstep(.2,.8,n(vec2(q.x*5.+info.z*40.,q.y*2.+clock*.05)));
-    float k=info.x*fade*haze*(.03+.09*s);
-    vec3 c=busLamp(vec3(.5,.74,1.)*k)*(1.-busAir(wpos,distance(wpos,cameraPosition)).a);
+    float k=info.x*fade*haze*(.03+.09*s)*land;
+    vec3 c=busLamp((vec3(.5,.74,1.)+glow*3.2)*k)*(1.-busAir(wpos,distance(wpos,cameraPosition)).a);
     gl_FragColor=vec4(c,1.);
   }`})
  const curtains=new T.Mesh(cg,curtainMat)
  curtains.frustumCulled=false
  curtains.renderOrder=7
  scene.add(curtains)
+
+ // ── 3. Impacts: splashes, eave drips and their splats ──────────────────────────────────────
+ // One instanced draw, two quads per instance. Splashes live a third of a second each, at a new
+ // world spot every life (a hash of the life's index on a world lattice around the eye, so they
+ // never slide with the camera), on the map's top surface where the rain reaches it and the ground
+ // is flat. Quad 0 is the crown (droplets thrown up and out, a short sheet), quad 1 the ring.
+ // Drips: candidate points on a fixed world lattice look for a step down in the map (an eave,
+ // cornice, deck edge or gutter); where the high side takes rain, a beaded thread falls from the
+ // edge to the surface below, accelerating, leaning with the wind, and splats there.
+ const N0=900,N1=1300,ND=1024 // near splashes, far splashes, drip candidates (32x32 lattice)
+ const kinds=[]
+ for(let i=0;i<N0;i++)kinds.push(0)
+ for(let i=0;i<N1;i++)kinds.push(1)
+ for(let i=0;i<ND;i++)kinds.push(2+i) // drips carry their lattice slot
+ for(let i=kinds.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[kinds[i],kinds[j]]=[kinds[j],kinds[i]]}
+ const NI=kinds.length
+ const imp=new Float32Array(NI*4)
+ kinds.forEach((k,i)=>{
+  if(k<2)imp.set([rand(),rand(),rand(),k],i*4)
+  else{const s=k-2;imp.set([(s%32+.5)/32,(Math.floor(s/32)+.5)/32,rand(),2+rand()*.999],i*4)}
+ })
+ const ig=new T.InstancedBufferGeometry()
+ ig.setAttribute('position',new T.Float32BufferAttribute([-1,0,0, 1,0,0, 1,1,0, -1,1,0, -1,-1,1, 1,-1,1, 1,1,1, -1,1,1],3))
+ ig.setIndex([0,1,2,0,2,3,4,5,6,4,6,7])
+ ig.setAttribute('imp',new T.InstancedBufferAttribute(imp,4))
+ ig.instanceCount=NI
+ const impMat=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,
+  vertexShader:windGLSL+spillGLSL+rainGLSL+lampGLSL+`
+  attribute vec4 imp; uniform float clock;
+  varying vec3 vq; varying vec4 vInfo; varying vec3 vTint; varying vec3 wpos;
+  vec2 h22(vec2 p){vec3 a=fract(p.xyx*vec3(.1031,.103,.0973));a+=dot(a,a.yzx+33.33);return fract((a.xx+a.yz)*a.zy);}
+  void hide(){gl_Position=vec4(2.,2.,2.,1.);vTint=vec3(0.);}
+  void main(){
+    float part=position.z;
+    vec2 lean=rainLean.xy;
+    vec3 f=rainFwd();
+    vec2 fh=f.xz;
+    vq=vec3(position.xy,part);
+    float px=.0016; // ~one pixel per metre of distance at 720p, 59 degrees
+    if(imp.w<1.5){
+      // ── splash
+      float near=step(imp.w,.5);
+      float S=mix(46.,15.,near);
+      float life=.26+.16*imp.z;
+      float ph=clock/life+imp.x*31.;
+      float cyc=floor(ph),age=fract(ph);
+      vec2 hs=h22(vec2(cyc,imp.y*4096.)+imp.z*77.);
+      vec2 C=cameraPosition.xz+fh*S*.33;
+      vec2 xz=C+mod(hs*S-C+.5*S,vec2(S))-.5*S;
+      float y=rainTop(xz);
+      float r1=abs(rainTop(xz+vec2(.8,0.))-y),r2=abs(rainTop(xz-vec2(.8,0.))-y);
+      float r3=abs(rainTop(xz+vec2(0.,.8))-y),r4=abs(rainTop(xz-vec2(0.,.8))-y);
+      float rough=max(max(r1,r2),max(r3,r4));
+      vec3 at=vec3(xz.x,y+.015,xz.y);
+      float dist=distance(at,cameraPosition);
+      float gst=windGust(at,clock);
+      float dens=.5+.5*smoothstep(.25,.8,gst);
+      if(y<-1e3||rough>.4||dist>S*.75||h22(hs*91.+3.).x>dens*rainLean.z||at.y>470.){hide();return;}
+      if(rainReach(at,lean,.35)<.5){hide();return;}
+      float R=(near>.5?.05+.05*hs.x:.09+.08*hs.x);
+      float grow=max(1.,2.2*px*dist/R);   // never smaller than ~2 px; fade to match
+      R*=grow;
+      vec3 V=cameraPosition-at;
+      vec3 right=normalize(vec3(-V.z,0.,V.x)+1e-5);
+      vec3 p;
+      if(part<.5)p=at+right*position.x*R*1.25+vec3(0.,position.y*R*1.5,0.);
+      else p=at+vec3(position.x*R*1.3,.004,position.y*R*1.3);
+      wpos=p;
+      vec3 lamp=rainLamp(at+vec3(0.,.4,0.));
+      float fadeD=(1.-smoothstep(S*.5,S*.75,dist))*smoothstep(.4,1.2,dist);
+      vTint=(vec3(.42,.58,.78)*.32+lamp*2.6)*fadeD/(grow*grow)*(.6+.6*hs.y);
+      vInfo=vec4(age,0.,hs.y*37.,1.);
+      gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      return;
+    }
+    // ── drip: a lattice point near an edge of the map
+    const float D=1.5,S=48.;
+    vec2 C=cameraPosition.xz+fh*S*.25;
+    vec2 xz=C+mod(imp.xy*S-C+.5*S,vec2(S))-.5*S;
+    vec2 cell=floor(xz/D+.5);
+    xz+=(h22(cell+.37)-.5)*D*.7;
+    float seed=fract(imp.w);
+    float h0=rainTop(xz);
+    if(h0<-1e3||h0>470.){hide();return;}
+    vec2 dir=vec2(0.);float best=0.;
+    for(int k=0;k<4;k++){
+      vec2 dk=k==0?vec2(1.,0.):k==1?vec2(-1.,0.):k==2?vec2(0.,1.):vec2(0.,-1.);
+      float dd=h0-rainTop(xz+dk*.95);
+      if(dd>best){best=dd;dir=dk;}
+    }
+    float h1=h0-best;
+    if(best<1.6||h0-rainTop(xz+dir*2.2)<1.4||h22(cell*1.7+5.).y>.62){hide();return;}
+    if(rainReach(vec3(xz.x,h0,xz.y),lean,.35)<.5){hide();return;}
+    // The edge: bisect once between the high texel and the low one.
+    vec2 e=xz+dir*(rainTop(xz+dir*.5)>h0-.5?.72:.25);
+    float F=min(best,140.);
+    vec3 A=vec3(e.x,h0-.04,e.y);
+    vec2 eb=e+lean*F*.5;vec3 B=vec3(eb.x,h0-F,eb.y);
+    float dist=distance(.5*(A+B),cameraPosition);
+    if(distance(A,cameraPosition)>S*.6&&distance(B,cameraPosition)>S*.6){hide();return;}
+    float period=seed<.2?.06+.06*seed:.3+1.6*seed;   // a few run as streams, most bead slowly
+    vec3 V=cameraPosition-A;
+    vec3 lampA=rainLamp(A+vec3(dir.x,0.,dir.y)*.6),lampB=rainLamp(B+vec3(0.,.5,0.));
+    vec3 p;
+    if(part<.5){
+      vec3 right=normalize(vec3(-V.z,0.,V.x)+1e-5);
+      float w=.008+.0016*distance(mix(A,B,position.y),cameraPosition);
+      p=mix(A,B,position.y)+right*position.x*w;
+      vTint=(vec3(.42,.58,.78)*.5+mix(lampA,lampB,position.y)*3.2)*(.012/w)*(1.-smoothstep(S*.4,S*.6,dist));
+    }else{
+      float R=.16+.08*seed;
+      float grow=max(1.,2.2*px*distance(B,cameraPosition)/R);
+      R*=grow;
+      p=B+vec3(position.x*R,.006,position.y*R);
+      vTint=(vec3(.42,.58,.78)*.5+lampB*3.4)/(grow*grow)*(1.-smoothstep(S*.4,S*.6,dist))*(seed<.2?1.:.55);
+    }
+    wpos=p;
+    vInfo=vec4(fract(clock/(seed<.2?.18:max(period,.3))+seed*13.),1.,seed*91.,F);
+    vInfo.y=1.+period; // >1: drip, carries its period
+    gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+  }`,
+  fragmentShader:busGLSL+`
+  uniform float clock;
+  varying vec3 vq; varying vec4 vInfo; varying vec3 vTint; varying vec3 wpos;
+  vec2 h22(vec2 p){vec3 a=fract(p.xyx*vec3(.1031,.103,.0973));a+=dot(a,a.yzx+33.33);return fract((a.xx+a.yz)*a.zy);}
+  void main(){
+    float a=0.;
+    float age=vInfo.x;
+    if(vq.z>.5){
+      // the ring: expands, thins and fades; a flash at its birth
+      float r=length(vq.xy);
+      float rho=.18+.82*sqrt(age);
+      a=exp(-pow((r-rho)*(12.+10.*age),2.))*(1.-age)*(1.-age)*.55;
+      a+=exp(-r*r*60.)*(1.-smoothstep(0.,.15,age))*1.2;
+      a*=step(r,1.);
+    }else if(vInfo.y<.5){
+      // the crown: a short sheet rising at the rim, then droplets thrown up and out
+      vec2 q=vec2(vq.x,vq.y*1.2);
+      float rim=.25+.55*sqrt(age),hgt=.55*sin(3.14159*clamp(age*1.7,0.,1.));
+      a=exp(-pow((abs(q.x)-rim)*7.,2.))*(1.-smoothstep(hgt-.12,hgt,q.y))*(1.-age)*.9;
+      for(int k=0;k<6;k++){
+        vec2 hk=h22(vec2(float(k)*7.1,vInfo.z));
+        float t=age*1.05;
+        vec2 dp=vec2((hk.x*2.-1.)*(.7+.5*hk.y)*t,(1.5+1.3*hk.y)*t-2.7*t*t);
+        if(dp.y<0.)continue;
+        vec2 dd=(q-dp)*vec2(1.,.65);
+        a+=exp(-dot(dd,dd)*260.)*(1.-age*.7)*1.6;
+      }
+    }else{
+      // the thread: beads released every period, falling under gravity, stretching as they speed up
+      float period=vInfo.y-1.;
+      float F=vInfo.w;
+      float s=vq.y*F;                       // metres fallen at this fragment
+      float t=sqrt(2.*s/9.8);               // seconds to get here
+      float vel=9.8*t+.4;
+      float len=.05+vel*.022;               // bead + its motion smear, in metres
+      float ph=fract((clock-t)/period+vInfo.z);
+      float bead=1.-smoothstep(0.,len/(vel*period),ph);
+      a=bead*(1.-smoothstep(.15,.5,abs(vq.x)))*1.4;
+      a+=.07*(1.-smoothstep(.2,.5,abs(vq.x)))*step(period,.13); // a stream reads as a thin rope too
+    }
+    if(a<=.002)discard;
+    vec3 c=busLamp(vTint)*(1.-busAir(wpos,distance(wpos,cameraPosition)).a);
+    gl_FragColor=vec4(c,min(a,1.5));
+  }`})
+ const impacts=new T.Mesh(ig,impMat)
+ impacts.frustumCulled=false
+ impacts.renderOrder=8
+ impacts.onBeforeRender=()=>{ig.instanceCount=Math.round(NI*level())}
+ scene.add(impacts)
 }
