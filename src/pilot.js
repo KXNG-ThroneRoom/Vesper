@@ -27,6 +27,19 @@ export const LIFT = 22, LIFT_PACE = 5;
 // W / Up after a dive swoops: speed is paid back as height through the same gravity term.
 export const DIVE = { G: 9.81, PITCH: 1.2, MAX: 76, SWOOP: 0.85, TUCK_IN: 1.5, TUCK_OUT: 1.1,
   QUAD: 0.0015, QUAD_TUCK: 0.0011, LIN: 0.1, LIN_TUCK: 0.08, TRIM: 0.8 };
+// r5-flight — air brake (manual only; C or B, the touch "Slow" button). The cape flares open over
+// ~0.2 s (eased `airbrake`), a strong drag pulls speed toward a slow hover-glide of SPEED m/s, the
+// path levels while the body pitches NOSE rad up (attitude only), and below ~18 m/s the sink rises
+// toward SINK m/s like a wing near the stall, never a fall. Release eases the trim back in.
+export const BRAKE = { SPEED: 6, RATE: 1.45, IN: 6, OUT: 2.2, SINK: 2.6, NOSE: 0.34, ARM: 0.2 };
+// r5-flight — wall cling. A manual head-on strike (velocity within ~40° of the wall normal, i.e.
+// -dir·n > STEEP, on a wall whose |n.y| < 0.5, above MIN_SPEED) stops him flat against the wall.
+// He slips SLIP m/s easing to HOLD m/s, E/Q climb along it, and after SETTLE s the next direction
+// key pushes off: A/D along the wall, S kicks straight back, W springs up and away. Keys already
+// held at impact count only after a release or once held HELD s. Auto fly, Night flight and
+// courses never cling; a non-manual update while clinging kicks clear first.
+export const CLING = { STEEP: 0.77, MIN_SPEED: 9, SETTLE: 0.3, HELD: 0.8, SLIP: 1.1, HOLD: 0.2, CLIMB: 3.2,
+  PUSH: 32, PUSH_BOOST: 44, COOLDOWN: 0.8, GAP: 0.55, GRACE: 30 };
 
 // Launch glide slope: from (0, 0, -10) to 22 m above the rail bridge (y -44, z -127).
 const LAUNCH_DROP = district.launch[1] - (rail.origin[1] + 22), LAUNCH_RUN = district.launch[2] - rail.origin[2];
@@ -50,6 +63,15 @@ export function createPilot(camera, root, world) {
   let travelled = 0, stalled = 0, recover = 0, exitYaw = 0, exitPitch = 0;
   let camYaw = 0, camPitch = 0, camRoll = 0, arm = 1, fov = 62;
   let dive = 0, manual = false; // tuck 0..1; true while the last update came from the player
+  // r5-flight: eased air brake, wall cling state and its eased pose/camera weights.
+  let airbrake = 0, cling = null, ck = 0, cc = 0, gap = 0, cooldown = 0, kick = 9, clingArm = 1, side = 1;
+  const clingN = new T.Vector3(), firstN = new T.Vector3(), dirIn = new T.Vector3(), probe = new T.Vector3();
+  const qWall = new T.Quaternion(), basis = new T.Matrix4(), bx = new T.Vector3(), bz = new T.Vector3(0, -1, 0);
+  const cEye = new T.Vector3(), cLook = new T.Vector3(), body = new T.Vector3();
+  let firstHit = false;
+  let orbit = null; // r5-flight: after a push-off the chase camera swings round on a timed ease
+  let hold = null;  // r5-flight: the camera's offset at the push-off, eased out of (continuous frame 0)
+  const aimAt = new T.Vector3();
 
   const cast = (a, b, r) => (world && world.cast ? world.cast(a, b, r) : null);
 
@@ -75,6 +97,7 @@ export function createPilot(camera, root, world) {
       if (!hit) { pos.add(step); return; }
       const t = Math.max(0, hit.t - SKIN / len);
       wall.copy(hit.normal);
+      if (!firstHit) { firstHit = true; firstN.copy(hit.normal); } // r5-flight
       grazed = true;
       pos.addScaledVector(step, t).addScaledVector(wall, SKIN * 0.5);
       step.multiplyScalar(1 - t);
@@ -106,8 +129,25 @@ export function createPilot(camera, root, world) {
   }
 
   function pose() {
-    root.position.copy(pos);
-    root.rotation.set(pitch, yaw, -bank, 'YXZ');
+    // r5-flight: the air brake lifts the nose (attitude only, the path stays level); on a wall the
+    // body turns flat against it, belly to the stone, head up, and sits GAP m from the face.
+    root.rotation.set(pitch + BRAKE.NOSE * airbrake * (1 - ck), yaw, -bank, 'YXZ');
+    if (ck > 1e-3) {
+      bx.crossVectors(clingN, bz);
+      qWall.setFromRotationMatrix(basis.makeBasis(bx, clingN, bz));
+      root.quaternion.slerp(qWall, ck);
+    }
+    root.position.copy(pos).addScaledVector(clingN, -gap);
+    root.userData.brake = airbrake;
+    root.userData.cling = ck;
+    root.userData.clingT = cling ? cling.t : -1;
+    root.userData.impact = cling ? cling.impact : 0;
+    root.userData.kick = kick;
+    root.userData.side = side;
+    pilot.clinging = !!cling;
+    pilot.airbrake = airbrake;
+    pilot.wall = cling ? clingN.toArray() : null;
+    pilot.position = pos;
     pilot.speed = speed;
     pilot.bank = bank;
     pilot.pitch = pitch;
@@ -119,6 +159,12 @@ export function createPilot(camera, root, world) {
   }
 
   function chase(dt, gaze) {
+    if (orbit) { // r5-flight: from the wall view round to behind him, eased in time (no whip)
+      orbit.t += dt;
+      const k = clamp(orbit.t / orbit.dur, 0, 1), e = k * k * k * (k * (k * 6 - 15) + 10);
+      camYaw = orbit.from + (orbit.delta + wrap(yaw - orbit.yaw)) * e;
+      if (k >= 1) orbit = null;
+    } else
     camYaw += wrap(yaw - camYaw) * (1 - Math.exp(-5 * dt));
     // Dive: the camera follows a little more of the nose down and trails ~10% further back,
     // and the lens opens a few degrees past boost speed. All of it eased; no shake.
@@ -129,7 +175,8 @@ export function createPilot(camera, root, world) {
     const tall = Math.max(0, 1 - (camera.aspect || 1)); // portrait: pull back and widen
     const c = Math.cos(camPitch);
     look.set(-Math.sin(camYaw) * c, Math.sin(camPitch), -Math.cos(camYaw) * c);
-    eye.copy(pos).addScaledVector(look, -ARM * (1 + 0.5 * tall) * (1 + 0.1 * dive));
+    // r5-flight: braking draws the camera in a little.
+    eye.copy(pos).addScaledVector(look, -ARM * (1 + 0.5 * tall) * (1 + 0.1 * dive) * (1 - BRAKE.ARM * airbrake));
     eye.y += RISE;
 
     // Shorten the arm at once when blocked, let it ease back out when clear.
@@ -137,11 +184,39 @@ export function createPilot(camera, root, world) {
     arm = reach < arm ? reach : damp(arm, reach, 3, dt);
 
     camera.position.lerpVectors(pos, eye, arm);
-    camera.up.set(0, 1, 0);
     tmp.copy(pos).addScaledVector(look, 14);
     tmp.y += 2.6; // aim above the glider so it sits in the lower third
+
+    // r5-flight: on a wall the camera eases out and round to a three-quarter view, him on the
+    // stone to one side of the frame and the open air he will launch into on the other.
+    cc = damp(cc, cling ? 1 : 0, cling ? 2.4 : 1.7, dt);
+    const w = cc * cc * (3 - 2 * cc);
+    if (w > 1e-3) {
+      const yf = Math.atan2(clingN.x, clingN.z); // facing the wall
+      body.copy(pos).addScaledVector(clingN, -gap);
+      cEye.set(Math.cos(yf) * side, 0, -Math.sin(yf) * side); // along the wall, toward `side`
+      cLook.copy(body).addScaledVector(clingN, 3.2).addScaledVector(cEye, -1.2);
+      cLook.y += 0.6;
+      cEye.multiplyScalar(4.6).addScaledVector(clingN, 7.6).add(body);
+      cEye.y += 2 + 1.5 * tall;
+      probe.copy(body).addScaledVector(clingN, 1.2);
+      const ch = cast(probe, cEye, CAM_RADIUS), cr = ch ? ch.t : 1;
+      clingArm = cr < clingArm ? cr : damp(clingArm, cr, 3, dt);
+      cEye.sub(probe).multiplyScalar(clingArm).add(probe);
+      camera.position.lerp(cEye, w);
+      tmp.lerp(cLook, w);
+    }
+    if (hold) {
+      hold.t += dt;
+      const k = clamp(hold.t / hold.dur, 0, 1), r = 1 - k * k * k * (k * (k * 6 - 15) + 10);
+      camera.position.lerp(probe.copy(root.position).add(hold.off), r);
+      tmp.lerp(cLook.copy(root.position).add(hold.look), r);
+      if (k >= 1) hold = null;
+    }
+    aimAt.copy(tmp);
+    camera.up.set(0, 1, 0);
     camera.lookAt(tmp);
-    camera.rotateZ(-camRoll);
+    camera.rotateZ(-camRoll * (1 - w));
     camera.fov = fov * (1 + 0.28 * tall);
     camera.zoom = 1;
     camera.updateProjectionMatrix();
@@ -158,6 +233,7 @@ export function createPilot(camera, root, world) {
     arm = 1;
     fov = 62;
     dive = lift = 0; manual = false;
+    unstick(); // r5-flight
     pose();
     chase(0);
   }
@@ -190,22 +266,139 @@ export function createPilot(camera, root, world) {
     arm = 1;
     fov = 62;
     dive = lift = 0; manual = true;
+    unstick(); // r5-flight
     pose();
     chase(0);
     return true;
   }
 
+  /* ---------------------------------------------- r5-flight: wall cling */
+
+  function unstick() {
+    cling = null; orbit = hold = null;
+    airbrake = ck = cc = gap = cooldown = 0;
+    kick = 9; clingArm = 1;
+  }
+
+  // A face to press against, not a corner, edge or pole: four probes around the contact (±1.4 m
+  // along the wall, ±1 m up and down) all meet a face turned the same way within 2 m. Deco piers
+  // and recesses pass; at a corner a probe misses or meets the other face (tilted normal).
+  function flatFace(n) {
+    const yf = Math.atan2(n.x, n.z), rx = Math.cos(yf), rz = -Math.sin(yf);
+    for (const [a, b] of [[1.4, 0], [-1.4, 0], [0, 1], [0, -1]]) {
+      tmp.set(pos.x + rx * a, pos.y + b, pos.z + rz * a);
+      const h = cast(tmp, probe.copy(tmp).addScaledVector(n, -(RADIUS + 2)), 0.5);
+      if (!h || h.normal.dot(n) < 0.9) return false;
+    }
+    return true;
+  }
+
+  // Strike: stop dead, flat against the wall. Keys already held at impact are latched.
+  function grab(n, hitSpeed, turnIn, climbIn) {
+    clingN.set(n.x, 0, n.z).normalize();
+    const yf = Math.atan2(clingN.x, clingN.z);
+    // Swing the camera round on the side it already leans toward (else the right).
+    const lean = (camera.position.x - pos.x) * Math.cos(yf) - (camera.position.z - pos.z) * Math.sin(yf);
+    side = lean < -0.3 ? -1 : 1;
+    cling = { t: 0, impact: clamp(hitSpeed / 40, 0.35, 1), kind: null,
+      latch: { turn: Math.abs(turnIn) > 0.3, climb: Math.abs(climbIn) > 0.3 }, held: { turn: 0, climb: 0 } };
+    speed = 0; lift = 0; recover = 0; approach = false; stalled = travelled = 0;
+    previous.copy(pos);
+    pilot.clings++;
+  }
+
+  // Launch off the wall toward `kind`, through the nearest clear heading to the one asked for.
+  function pushOff(kind, boost) {
+    const n = clingN, yf = Math.atan2(n.x, n.z), rx = Math.cos(yf), rz = -Math.sin(yf);
+    const s = kind === 'left' ? -1 : kind === 'right' ? 1 : 0;
+    const dx = s ? rx * s * 0.87 + n.x * 0.5 : n.x, dz = s ? rz * s * 0.87 + n.z * 0.5 : n.z;
+    const want = Math.atan2(-dx, -dz), p0 = kind === 'up' ? 0.8 : kind === 'back' ? 0.06 : 0.12;
+    let best = -Infinity, by = want, bp = p0, clear = false;
+    for (const dp of [0, 0.3, -0.25, 0.6]) {
+      for (let j = 0; j <= 12; j++) {
+        const off = (j % 2 ? -1 : 1) * Math.ceil(j / 2) * 0.22, a = want + off;
+        const pp = clamp(p0 + dp, -0.5, DIVE.SWOOP), c = Math.cos(pp);
+        tmp.set(-Math.sin(a) * c, Math.sin(pp), -Math.cos(a) * c);
+        if (tmp.x * n.x + tmp.z * n.z < 0.12) continue; // it must leave the wall
+        const hit = cast(pos, probe.copy(pos).addScaledVector(tmp, 24), RADIUS);
+        const score = (hit ? hit.t : 1.5) - 0.04 * Math.abs(off) - 0.05 * Math.abs(dp);
+        if (score > best) { best = score; by = a; bp = pp; clear = !hit; }
+      }
+    }
+    // Reseed the chase camera on the ray the wall camera already sits on, then orbit it round.
+    const ox = camera.position.x - pos.x, oz = camera.position.z - pos.z;
+    camYaw = Math.atan2(ox, oz);
+    camPitch = clamp(-Math.atan2(camera.position.y - pos.y - RISE, Math.hypot(ox, oz)), -0.6, 0.6);
+    const delta = wrap(by - camYaw);
+    orbit = { from: camYaw, yaw: by, delta, t: 0, dur: 0.5 + 0.5 * Math.abs(delta) };
+    hold = { off: camera.position.clone().sub(root.position), look: aimAt.clone().sub(root.position), t: 0, dur: 1.1 };
+    cc = 0;
+    yaw = by; pitch = bp; bank = s * 0.5;
+    speed = boost ? CLING.PUSH_BOOST : CLING.PUSH;
+    pilot.pushed = { kind, yaw: by, pitch: bp, clear, axis: s ? 'turn' : 'climb', wall: n.toArray() };
+    cling = null; cooldown = CLING.COOLDOWN; kick = 0;
+    lift = recover = stalled = travelled = 0;
+    previous.copy(pos);
+  }
+
+  // While on the wall: hold (slip easing to a grip), climb with E/Q, wait for a push-off key.
+  // Returns false once he has left the wall and normal flight should run this frame.
+  function holdWall(dt, turn, climb, vertical, boost) {
+    if (!manual) { pushOff('back', false); return false; } // Auto fly took over: kick clear first
+    cling.t += dt;
+    ck = damp(ck, 1, 9, dt);
+    dive = damp(dive, 0, 4, dt);
+    airbrake = damp(airbrake, 0, BRAKE.OUT, dt);
+    yaw += wrap(Math.atan2(clingN.x, clingN.z) - yaw) * (1 - Math.exp(-6 * dt));
+    pitch = damp(pitch, 0, 6, dt);
+    bank = damp(bank, 0, 6, dt);
+    // How close the body may sit: a cornice or balcony keeps it further off the face.
+    const near = cast(pos, probe.copy(pos).addScaledVector(clingN, -RADIUS), 0.5);
+    const room = near ? near.t * RADIUS : 0;
+    gap = damp(gap, clamp(Math.min(RADIUS - CLING.GAP, room - 0.05), 0, RADIUS), 10, dt);
+    // Slip down a little after the strike, then grip; E/Q climb along the face.
+    const vy = vertical ? vertical * CLING.CLIMB : -lerp(CLING.HOLD, CLING.SLIP, Math.exp(-1.6 * cling.t));
+    step.set(0, vy * dt, 0);
+    confine();
+    slide();
+    for (const [k, v] of [['turn', turn], ['climb', climb]]) {
+      if (!cling.latch[k]) continue;
+      if (Math.abs(v) < 0.3) cling.latch[k] = false;
+      else if ((cling.held[k] += dt) > CLING.HELD) cling.latch[k] = false;
+    }
+    let kind = null;
+    if (cling.t >= CLING.SETTLE) {
+      const tx = cling.latch.turn ? 0 : turn, ty = cling.latch.climb ? 0 : climb;
+      if (Math.max(Math.abs(tx), Math.abs(ty)) > 0.5)
+        kind = Math.abs(tx) >= Math.abs(ty) ? (tx < 0 ? 'left' : 'right') : (ty < 0 ? 'back' : 'up');
+    }
+    if (!kind && !near) kind = vertical > 0 ? 'up' : 'back'; // the wall ended under or over him
+    if (kind) pushOff(kind, boost);
+    return true;
+  }
+
   function update(dt, input = {}) {
     dt = clamp(+dt || 0, 0, 0.15);
-    let turn = axis(input.turn);
-    const climb = axis(input.climb), vertical = axis(input.vertical);
+    const turnIn = axis(input.turn), vertical = axis(input.vertical);
+    let turn = turnIn, climb = axis(input.climb);
+    const climbIn = climb;
     const brake = !!input.brake, boost = !brake && !!input.boost;
 
     // An untouched launch slips over the express, then dips under the promenade.
     // Hand over on the first steering input. Follow distance, independent of frame rate.
-    if (climb || turn || vertical || pos.z < -385) approach = false;
+    if (climb || turn || vertical || brake || pos.z < -385) approach = false;
     // Manual = the player's own keys/drag. Auto fly always sends `pace`; `input.auto` also opts out.
     manual = !(input.pace > 0) && !input.auto;
+
+    // r5-flight: wall cling and push-off.
+    kick += dt;
+    cooldown = Math.max(0, cooldown - dt);
+    if (cling && holdWall(dt, turnIn, climbIn, vertical, boost)) { pose(); chase(dt); return; }
+    if (!cling) { ck = damp(ck, 0, 5, dt); gap = damp(gap, 0, 6, dt); }
+    // The key that launched him off the wall doesn't also dive him for the first moments.
+    if (pilot.pushed && pilot.pushed.axis === 'climb' && kick < 0.7) climb *= smoothstep(kick, 0.35, 0.7);
+    // r5-flight: air brake, eased in quickly and out more gently.
+    airbrake = damp(airbrake, manual && brake ? 1 : 0, manual && brake ? BRAKE.IN : BRAKE.OUT, dt);
     // Tuck builds while the player holds a firm dive, and opens again on release.
     const tuckWant = manual && !vertical && !brake ? smoothstep(-climb, 0.3, 0.9) : 0;
     dive = damp(dive, tuckWant, tuckWant > dive ? DIVE.TUCK_IN : DIVE.TUCK_OUT, dt);
@@ -221,6 +414,8 @@ export function createPilot(camera, root, world) {
       if (pos.z > rail.origin[2]) aim = LAUNCH_PITCH;
       else if (pos.z < -219) aim = -0.20 * (1 - smoothstep(-pos.z, 273, 300));
     }
+    // r5-flight: braking levels the path (W/S still nudge it); the nose-up is attitude only.
+    if (airbrake > 1e-3) aim = lerp(aim, clamp(aim * 0.4, -0.35, 0.25), airbrake);
 
     // Bounds: bank away while heading outward, plus a faint inward bias so a
     // glider running along the edge drifts back inside instead of orbiting.
@@ -242,7 +437,11 @@ export function createPilot(camera, root, world) {
     heading();
     const ahead = cast(pos, tmp.copy(pos).addScaledVector(fwd, Math.max(14, speed * 0.8)), RADIUS);
     if (ahead) {
-      const n = ahead.normal, urgency = (1 - ahead.t) * Math.max(0, -n.dot(fwd));
+      const n = ahead.normal;
+      let urgency = (1 - ahead.t) * Math.max(0, -n.dot(fwd));
+      // r5-flight: flying straight at a wall is meant; let a fast manual glider strike it and cling.
+      if (manual && cooldown <= 0 && recover <= 0 && speed >= CLING.MIN_SPEED && Math.abs(n.y) < 0.5)
+        urgency *= 1 - smoothstep(-n.dot(fwd), 0.55, 0.75);
       turn += (n.x * cy - n.z * sy >= 0 ? 1 : -1) * 2.5 * urgency * Math.hypot(n.x, n.z);
       aim += 1.2 * urgency * n.y;
     }
@@ -270,7 +469,7 @@ export function createPilot(camera, root, world) {
     if (vertical) cruise = Math.min(cruise, LIFT_PACE);
     const want = (brake ? Math.min(cruise,CREEP) : boost && !vertical ? BOOST : cruise) - sp * (sp < 0 ? 34 : 10) * (brake ? 0.3 : 1);
     const rate = brake ? 2.2 : want < speed ? 0.5 : boost ? 1.3 : 0.8;
-    if (manual && !brake && !vertical) {
+    if (manual && !vertical) {
       // Weighted glide: gravity along the path, drag above the wing's trim speed (less when
       // tucked), and the trim pulling a slow wing back up to cruise. A flare adds a little drag.
       const trim = boost && !vertical ? BOOST : cruise;
@@ -279,10 +478,14 @@ export function createPilot(camera, root, world) {
         a -= lerp(DIVE.QUAD, DIVE.QUAD_TUCK, dive) * (speed * speed - trim * trim)
            + lerp(DIVE.LIN, DIVE.LIN_TUCK, dive) * (speed - trim) * (1 + 2 * flare);
       } else a += (boost ? 1.3 : DIVE.TRIM) * (trim - speed);
+      // r5-flight: the flared cape is a strong drag toward the slow hover-glide; gravity mostly held.
+      if (airbrake > 1e-3) a = lerp(a, -BRAKE.RATE * (speed - BRAKE.SPEED) - 0.25 * DIVE.G * sp, airbrake);
       speed += a * dt;
       if (speed > DIVE.MAX) speed = damp(speed, DIVE.MAX, 3, dt);
       speed = Math.max(MIN_SPEED, speed);
     } else speed = Math.max(MIN_SPEED, damp(speed, want, rate, dt));
+    // r5-flight: near the stall a manual wing sinks, up to BRAKE.SINK m/s; never a fall.
+    const stallSink = manual && !vertical ? BRAKE.SINK * (1 - smoothstep(speed, BRAKE.SPEED, 18)) : 0;
 
     // Auto fly may ask for the same fan-of-paths recovery when it finds itself pinned.
     if (input.exit && recover <= 0) chooseExit();
@@ -298,10 +501,20 @@ export function createPilot(camera, root, world) {
       pitch = damp(pitch, aim, manual ? lerp(2.4, 1.7, dive) : 2.4, h); // a tucked wing answers heavier
       if (recover > 0) yaw += clamp(wrap(exitYaw - yaw), -3.6 * h, 3.6 * h);
       else yaw -= (bank / MAX_BANK) * clamp(30 / speed, 0.55, 2) * h; // slower flies tighter
-      step.copy(heading()).multiplyScalar(speed * h).add(rise.set(0, lift * h, 0));
+      step.copy(heading()).multiplyScalar(speed * h).add(rise.set(0, (lift - stallSink) * h, 0));
       confine();
+      dirIn.copy(step).normalize();
+      firstHit = false;
       slide();
+      // r5-flight: a fast, manual, head-on strike on a wall (not a floor or roof) clings.
+      if (firstHit && manual && cooldown <= 0 && recover <= 0 && speed >= CLING.MIN_SPEED &&
+          Math.abs(firstN.y) < 0.5 && -dirIn.dot(firstN) > CLING.STEEP &&
+          flatFace(probe.set(firstN.x, 0, firstN.z).normalize().clone())) {
+        grab(firstN, speed, turnIn, climbIn);
+        break;
+      }
     }
+    if (cling) { pose(); chase(dt); return; }
 
     // After contact, swing the nose onto the surface tangent and scrub a little speed.
     const into = grazed ? -wall.dot(fwd) : 0;
@@ -332,6 +545,10 @@ export function createPilot(camera, root, world) {
     if (cast(pos, sample.point, RADIUS)) return false;
     approach = false;
     manual = false;
+    // r5-flight: guided flight never clings or brakes; ease any wall pose away.
+    cling = null;
+    ck = damp(ck, 0, 5, dt); gap = damp(gap, 0, 6, dt);
+    airbrake = damp(airbrake, 0, BRAKE.OUT, dt);
     dive = damp(dive, 0, DIVE.TUCK_OUT, dt);
     pos.copy(sample.point);
     previous.copy(pos);
@@ -344,7 +561,8 @@ export function createPilot(camera, root, world) {
     return true;
   }
 
-  const pilot = { launch, launchFrom, update, follow, speed, bank, pitch, yaw, dive: 0, manual: false };
+  const pilot = { launch, launchFrom, update, follow, speed, bank, pitch, yaw, dive: 0, manual: false,
+    clinging: false, clings: 0, pushed: null, airbrake: 0, wall: null, position: pos }; // r5-flight
   launch();
   return pilot;
 }

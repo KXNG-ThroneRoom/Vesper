@@ -2,7 +2,7 @@ import {createCourse} from './course.js'
 import {architecture} from './architecture.js'
 import {district,rail} from './district.js'
 import {nightFlight} from './night-flight.js'
-import {createPilot} from './pilot.js'
+import {createPilot,CLING} from './pilot.js' // r5-flight
 import {autoFly} from './auto-fly.js'
 import {createGlider} from './glider.js'
 import {steam} from './steam.js'
@@ -114,10 +114,14 @@ let flying=false,paused=false,airTime=0
 // ROUND 3 (lead): hands-off glides drift out of the district, so Auto fly takes over after a quiet spell
 // (6 s before the first touch of a flight, 20 s after). Any steering hands control straight back.
 let idle=0,steered=false
-let lift=0
-function clearInput(){keys.clear();drag=null;lift=0;padF=padT=0;look.dx=look.dy=0}
-const flightHelp=()=>coarse()?'Drag to steer  ·  Drag down to dive, up to pull out  ·  ▲ ▼ rise and sink  ·  Walk to land':
- 'A / D turn  ·  S dive, W pull out  ·  E rise  ·  Q sink  ·  Shift boost  ·  B brake  ·  Space pause  ·  F walk  ·  L map'
+let lift=0,slow=false // r5-flight: slow = the touch air-brake button is held
+function clearInput(){keys.clear();drag=null;lift=0;slow=false;padF=padT=0;look.dx=look.dy=0} // r5-flight
+const flightHelp=()=>coarse()?'Drag to steer  ·  Down to dive, up to pull out  ·  ▲ ▼ rise and sink  ·  Hold Slow to brake': // r5-flight
+ 'A / D turn  ·  S dive, W pull out  ·  E rise  ·  Q sink  ·  Shift boost  ·  C brake  ·  Space pause  ·  F walk  ·  L map' // r5-flight
+// r5-flight: on a wall, the next direction pushes off.
+const wallHelp=()=>coarse()?'On the wall  ·  Drag left or right to push off along it  ·  Down to kick back  ·  Up to spring away':
+ 'On the wall  ·  A / D push off left or right  ·  S kick back  ·  W spring up  ·  E / Q climb  ·  Shift for more'
+let onWall=false // r5-flight
 // Walking (src/walk.js): first-person on authored ground. walking=true replaces both the
 // terrace view and flight; the pilot is left untouched until takeoff.
 const walker=createWalk(world),walkButton=$('walk'),stroll=$('stroll'),chooser=$('walkto'),veil=$('veil')
@@ -286,13 +290,14 @@ function fly(dt){
    const input={
     turn:x+held('d','arrowright')-held('a','arrowleft'),
     climb:y+held('w','arrowup')-held('s','arrowdown'),
-    boost:keys.has('shift'),brake:keys.has('b'),
+    boost:keys.has('shift'),brake:keys.has('b')||keys.has('c')||slow, // r5-flight: C (and B) air brake, touch Slow
     // Signed vertical: +1 rise (E or ▲ held), -1 sink (Q or ▼ held). Pilot owns the response.
     vertical:clamp(held('e','e')-held('q','q')+lift,-1,1)
    }
    const steering=Math.abs(input.turn)+Math.abs(input.climb)+Math.abs(input.vertical)>.025||input.brake||input.boost
    if(steering){idle=0;steered=true}else idle+=dt
-   if(!guide&&!auto&&idle>(steered?20:6)){idle=0;auto=autoFly(world,{fresh:false});markAuto();help.classList.remove('hide');reveal()}
+   // r5-flight: a long grace while he clings to a wall
+   if(!guide&&!auto&&idle>(pilot.clinging?CLING.GRACE:steered?20:6)){idle=0;auto=autoFly(world,{fresh:false});markAuto();help.classList.remove('hide');reveal()}
    if(guide&&steering){guide=null;toggleHelp()}
    if(auto&&steering){coursePath.stop();auto=null;markAuto();toggleHelp()}
    if(guide&&!pilot.follow(dt,guide(dt)))guide=null
@@ -314,6 +319,8 @@ function fly(dt){
      camera.rotateX(-.135*supper-.16*street)
    }
    bird.animate(airTime,pilot.speed,pilot.bank,pilot.pitch)
+   // r5-flight: show the push-off keys while he clings; restore the flight line after.
+   if(pilot.clinging!==onWall){onWall=pilot.clinging;help.textContent=onWall?wallHelp():flightHelp();help.classList.remove('hide');reveal()}
  }else camera.updateProjectionMatrix()
 }
 // Fixed overlooks are eye and target points in the same streets the glider visits.
@@ -411,6 +418,8 @@ function steerHint(ms){
    (next?'':'Bearing only · ')+cue+(coursePath.steps.length>1?' · next turn':''))
 
 }
+// r5-flight: hold Slow (touch) for the air brake.
+{const b=$('slow');b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);slow=true};b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>{slow=false};b.oncontextmenu=e=>e.preventDefault()}
 for(const [id,v] of [['rise',1],['sink',-1]]){
  const b=$(id)
  b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);lift=v}
@@ -546,7 +555,7 @@ addEventListener('keydown',e=>{
  if(walking&&['a','d','w','s','shift','arrowup','arrowdown','arrowleft','arrowright'].includes(key)){
    e.preventDefault();keys.add(key);dirty=true;return
  }
- if(flying&&['a','d','w','s','e','q','shift','b','arrowup','arrowdown','arrowleft','arrowright'].includes(key)){
+ if(flying&&['a','d','w','s','e','q','shift','b','c','arrowup','arrowdown','arrowleft','arrowright'].includes(key)){
    e.preventDefault();keys.add(key);return
  }
  if(e.repeat&&!e.key.startsWith('Arrow'))return

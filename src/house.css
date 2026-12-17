@@ -34,3 +34,5 @@ nav{background:rgba(255,255,255,.8)}
 body #atlas{padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
 body #help{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 62px);padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
 @media (max-width:365px){body #help{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 87px)}}
+/* r5-flight: the touch air brake sits under the lift pad, set apart a little. */
+#lift #slow{margin-top:8px;font:600 11px var(--sans,system-ui);letter-spacing:.04em;padding:0}

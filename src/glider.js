@@ -176,6 +176,7 @@ const capeMaterial = (uniforms) =>
     side: T.DoubleSide,
     vertexShader: /* glsl */ `
       uniform float uPh, uSpd, uBank, uPitch, uTuck;
+      uniform float uFlare, uWall, uSnap; // r5-flight: air brake, wall cling, push-off snap
       uniform vec2 uD; // dihedral slope: right, left
       varying vec2 vUv;
       varying vec3 vN, vW;
@@ -201,7 +202,8 @@ const capeMaterial = (uniforms) =>
                 + .25 * sin(z * 13. - uPh * 1.7 - a * 9.)
                 + .30 * sin(q.x * 7. - uPh * .6);
         fold = w * free;
-        y += fold * mix(.08, .045, uSpd) * (.35 + .65 * ch) * (1. - .55 * uTuck);
+        y += fold * mix(.08, .045, uSpd) * (.35 + .65 * ch) * (1. - .55 * uTuck)
+           * (1. + 1.3 * uFlare + 1.8 * uSnap) * (1. - .6 * uWall); // r5-flight
         y += free * (.04 * exp(-x * x * 8.) - uPitch * .18 * ch);
         y += sin(uPh * .21 + a * 2.5) * .02 * a;             // slow breathing of the span
         z += free * .07 * uSpd * ch;                         // streams longer at speed
@@ -209,6 +211,15 @@ const capeMaterial = (uniforms) =>
         y -= uTuck * (.16 * af * af + .03 * v);
         z += uTuck * (.62 * pow(af, 1.15) + .16 * free * ch);
         x *= 1. - .36 * uTuck * smoothstep(.05, .6, af);
+        // r5-flight — air brake: the span opens, the canopy billows and its trailing half drops
+        // like a flap, the hem bunching forward as it catches the air.
+        x *= 1. + .1 * uFlare + .07 * uSnap;
+        y += uFlare * (.24 * ch * sin(PI * pow(v, .8)) - .62 * free * ch + .1 * af);
+        z -= uFlare * .2 * free * ch;
+        y += uSnap * .12 * af;
+        // r5-flight — on a wall: pressed flat and spread, tips and hem wrapping to the stone (-Y).
+        x *= 1. + .08 * uWall;
+        y = mix(y, .05 + .4 * fold * free * .08 - .34 * af * af - .14 * free * ch * af, uWall * .9);
         return vec3(s * x + free * uBank * .06, y, z);
       }
 
@@ -342,6 +353,7 @@ export function createGlider() {
     uBank: { value: 0 },
     uPitch: { value: 0 },
     uTuck: { value: 0 },
+    uFlare: { value: 0 }, uWall: { value: 0 }, uSnap: { value: 0 }, // r5-flight
     uD: { value: new T.Vector2(0.14, 0.14) },
   };
   rig.add(new T.Mesh(capeGeometry(), capeMaterial(u)));
@@ -371,7 +383,7 @@ export function createGlider() {
     heroSwapped('glider');
   });
 
-  let last = -1, ph = 0, b = 0, p = 0, tk = 0;
+  let last = -1, ph = 0, b = 0, p = 0, tk = 0, fl = 0, wl = 0;
 
   // `tuck` (0..1) is optional: when omitted it is read from root.userData.dive, which the
   // pilot writes each frame, so main.js keeps calling animate(t, speed, bank, pitch).
@@ -384,28 +396,45 @@ export function createGlider() {
     p += (Math.max(-1, Math.min(1, pitch)) - p) * k;
     const want = Math.max(0, Math.min(1, +(tuck ?? root.userData.dive) || 0));
     tk += (want - tk) * (1 - Math.exp(-dt * 6));
-    ph += dt * (4 + speed * 0.22);
+    // r5-flight: pose weights the pilot writes (air brake, wall cling, impact, push-off).
+    const ud = root.userData;
+    fl += (Math.min(1, +ud.brake || 0) - fl) * (1 - Math.exp(-dt * 8));
+    wl += (Math.min(1, +ud.cling || 0) - wl) * (1 - Math.exp(-dt * 12));
+    const ct = ud.clingT ?? -1, kt = ud.kick ?? 9;
+    const squash = ct >= 0 ? (+ud.impact || 0) * Math.exp(-7 * ct) * Math.cos(13 * ct) : 0;
+    const snap = kt < 2 ? Math.exp(-4 * kt) * Math.min(1, kt * 30) : 0;
+    ph += dt * (4 + Math.max(speed, 14 * fl + 10 * wl) * 0.22); // the cape keeps working in the wind
 
     // wings flatten with speed; the inner wing lifts into a turn; a tuck draws them down
-    const d0 = 0.16 - 0.07 * sp - 0.1 * tk;
+    const d0 = 0.16 - 0.07 * sp - 0.1 * tk + 0.1 * fl - 0.18 * wl; // r5-flight: raised to brake, flat on a wall
     const dR = d0 - b * 0.08, dL = d0 + b * 0.08;
     u.uPh.value = ph;
     u.uSpd.value = sp;
     u.uBank.value = b;
     u.uPitch.value = p;
     u.uTuck.value = tk;
+    u.uFlare.value = fl * (1 - wl);
+    u.uWall.value = wl;
+    u.uSnap.value = snap;
     u.uD.value.set(dR, dL);
-    arms[0].rotation.set(0, -0.55 * tk, Math.atan(dR)); // arms sweep back along the leading edge
-    arms[1].rotation.set(0, 0.55 * tk, -Math.atan(dL));
+    // arms sweep back along the leading edge; forward to brake; overhead on a wall
+    const reach = 0.38 * fl + 0.45 * wl;
+    arms[0].rotation.set(0, -0.55 * tk + reach, Math.atan(dR));
+    arms[1].rotation.set(0, 0.55 * tk - reach, -Math.atan(dL));
 
     // head stays level with the horizon and looks into the turn; tucked, it lifts to see ahead
-    head.rotation.set(0.1 + p * 0.45 + 0.3 * tk + Math.sin(t * 0.37) * 0.02, b * 0.3, -b * 0.35);
+    // (r5-flight: lifted when braking; on a wall, turned to look out over the shoulder)
+    head.rotation.set(0.1 + p * 0.45 + 0.3 * tk + 0.25 * fl - 0.2 * wl + Math.sin(t * 0.37) * 0.02,
+      b * 0.3 + 0.7 * wl * (ud.side ?? 1), -b * 0.35);
 
     for (let i = 0; i < 2; i++) {
-      legs[i].rotation.x = p * 0.1 * (1 - tk) + Math.sin(ph * 0.13 + i * 2.1) * 0.012 * (1 - 0.7 * tk);
-      legs[i].rotation.y = b * 0.08 - (i ? -1 : 1) * 0.04 * tk; // legs close together
+      legs[i].rotation.x = p * 0.1 * (1 - tk) + Math.sin(ph * 0.13 + i * 2.1) * 0.012 * (1 - 0.7 * tk)
+        + 0.75 * fl * (1 - wl); // r5-flight: legs drop to brake
+      legs[i].rotation.y = b * 0.08 - (i ? -1 : 1) * (0.04 * tk - 0.12 * fl - 0.26 * wl); // close in a tuck, spread to brake or cling
     }
     rig.position.y = Math.sin(t * 0.9) * 0.015;
+    // r5-flight: a short squash into the wall on impact, settling with one rebound.
+    rig.scale.set(1 + 0.12 * squash, 1 - 0.32 * squash, 1 + 0.08 * squash);
   }
 
   animate(0, 30, 0, 0, 0);
