@@ -33,6 +33,7 @@ import {bakeSpill,lampFilter,volumes} from './spill.js'
 import {stations as gondolaStations,gondolas} from './gondolas.js' // r5-gondola: luxury sky gondolas
 import {smoke} from './smoke.js' // r5-smoke: chimney smoke and roof steam that part around the glider
 import {roads,roadTraffic,LAMPS as ROAD_LAMPS} from './roads.js' // r5-roads: elevated motor roads and their traffic
+import {civic,civicRig,civicVeil,civicLife} from './civic.js' // r6-civic: Accord Square, the civic tier and its skyways
 
 // Use the same solids for the playable district and the automated flight check.
 // Capture shadows before distant scenery and the approach behind the terrace.
@@ -67,6 +68,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   add(overhear(depths)) // the Old Quarter and floor pockets (src/depths.js); R4-SWING: lamps, signs, chimes, cowls, vanes
   add(links) // r3-reach: connective architecture (src/links.js)
   add(roads).name='roads-deck' // r5-roads: decks, parapets and portals; before collision, so they are solid
+  civicRig(add(civic),u) // r6-civic: Accord Square and its links (stone + ivory); before the bake and collision, so solid and lit
   // r5-gpu: road lamps are drawn by roadTraffic's own instanced light pass, so batch.js never
   // files them as centerRadius/radiance. Give the light bake a lamp-only descriptor (never drawn)
   // so frame 0, the file:// fallback and the offline export all see the same static road lamps.
@@ -94,6 +96,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   hall.rotation.y=Math.PI;south.add(hall)
   south.visible=false
   const world=createWorld(scene)
+  civicVeil(scene) // r6-civic: keep the civic quarter out of the facade and roof surveys below
   // r4-facades: dress the bare walls and roofs the survey finds (src/details.js). Added after
   // collision is gathered, so it can never block a route; one batch, at most three draw calls.
   add(details(scene)).traverse(o=>{if(o.isInstancedMesh&&o.material?.defines?.BUILDING)Object.assign(o.material.defines,{AVENUE:1,FACADE:1})})
@@ -107,6 +110,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   // The marquee blimp (src/blimp.js) circles 250-340 m up on the scene clock; it wraps world.cast so its hull is solid.
   blimp(scene,u,world)
   gondolas(scene,u) // r5-gondola: ropes, cabins, passengers and their lights; after collision, not solid
+  civicLife(scene,u) // r6-civic: lift cages, observatory dome, flags, fountain, promenade and cabs; after collision, not solid
   // The lamp-lift cage moves on the scene clock; it rides inside its rails, outside collision.
   const cage=add(liftCage,...liftAt)
   cage.children.forEach(m=>{m.frustumCulled=false;m.onBeforeRender=()=>{

@@ -35,5 +35,10 @@ export const stops=[
   {id:'glasshouse-row',name:'Glasshouse Row',point:[66,-310,-184],look:[60,-317,-209],
     note:'Sink toward the amber glass roof: an arcade of stalls between the east house rows, marked by a lantern mast at its north gate. The lamp line west along the cross street leads to the tram avenue.'},
   {id:'belfry-loop',name:'Belfry Loop',point:[30,-316,-338],look:[30,-323,-353],
-    note:'Where the avenue tram turns under the Belfry. A lit tram waits on the loop; the avenue lamps lead south to the Old Quarter street.'}
+    note:'Where the avenue tram turns under the Belfry. A lit tram waits on the loop; the avenue lamps lead south to the Old Quarter street.'},
+  // r6-civic: Accord Square, the civic tier at y 72 (src/civic.js, src/skyways.js).
+  {id:'accord-square',name:'Accord Square',point:[258,112,-489],look:[292,86,-545],
+    note:'Above the west side of a paved square a hundred metres up, on a podium deck slung between the Ostrander and the Exchange. The Sterling Reserve’s portico and dome close the north side; the Ministry of Accord’s colonnade runs down the east; the Collegium’s clock gate stands at the south-east corner. The Lookout bridge comes in from the Crown at the south-west.'},
+  {id:'vigil-observatory',name:'The Vigil',point:[203,114,-414],look:[233,112,-421],
+    note:'The observatory at Accord Square’s south-west corner, seen from the west: its great dome turns slowly with the slit open and the telescope out on the red sky. The Lookout bridge lands at its foot; the square is behind it to the east.'}
 ]
