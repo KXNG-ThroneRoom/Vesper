@@ -29,6 +29,7 @@ import {banners} from './banners.js' // r4-cloth: cloth in the wind
 import {swing,overhear} from './swing.js' // R4-SWING: hung and pivoting things
 import {details} from './details.js' // r4-facades: building identity and micro-detail
 import {bakeSpill} from './spill.js'
+import {stations as gondolaStations,gondolas} from './gondolas.js' // r5-gondola: luxury sky gondolas
 
 // Use the same solids for the playable district and the automated flight check.
 // Capture shadows before distant scenery and the approach behind the terrace.
@@ -59,6 +60,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   add(spine)
   ink(add(life)) // life
   rig(add(sky),u)
+  add(gondolaStations) // r5-gondola: Deco landing stages and the Tower 266 hanger, solid
   add(overhear(depths)) // the Old Quarter and floor pockets (src/depths.js); R4-SWING: lamps, signs, chimes, cowls, vanes
   add(links) // r3-reach: connective architecture (src/links.js)
   if(u.clock){scene.updateMatrixWorld(true);bakeSpill(scene,u)}
@@ -80,6 +82,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   swing(scene,u) // R4-SWING: one wind- and clock-driven mesh, added after collision so none of it is solid
   // The marquee blimp (src/blimp.js) circles 250-340 m up on the scene clock; it wraps world.cast so its hull is solid.
   blimp(scene,u,world)
+  gondolas(scene,u) // r5-gondola: ropes, cabins, passengers and their lights; after collision, not solid
   // The lamp-lift cage moves on the scene clock; it rides inside its rails, outside collision.
   const cage=add(liftCage,...liftAt)
   cage.children.forEach(m=>{m.frustumCulled=false;m.onBeforeRender=()=>{
