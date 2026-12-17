@@ -12,6 +12,9 @@ Measure it with `node tools/airspace.mjs after/airspace 4` (about 25 s). It writ
   - Free air: 0.6% choke ridges, 2.3% tight ridges, 54% comfortable, 8% dead air, 35% open sky.
   - Choke and tight hotspots cluster west of centre (x −60…−145, z −220…−310, y −180…+20), 40–110 m from the circuit.
   - The largest dead-air columns are north of the market (x −140…−20, z ≈ −580, y −240…+73) and east (x 300…380, z −300…−340, y −160…+100).
+- After round 7 (roads, train, sky, labour):
+  - Free air: 0.7% choke ridges, 2.5% tight, 58% comfortable, 6.4% dead, 33% open sky. Comfortable air and dead air improved; chokes and tight air grew slightly.
+  - New choke hotspot at the Foundry Spiral (256, −181, −382).
 - 4 m cells cannot resolve gaps finer than about 7 m. Re-run at 2 m on a cropped box before fixing a specific passage.
 - Narrow passages between buildings: gaps too tight to fly comfortably. Survey them all (gap width versus glider clearance) and fix them by widening lanes or opening a clear way. This needs the building-move pipeline.
 - Spacing pass: civic notes list five buildings with awkward spacing. The tightest is the 31 m gap between the Exchange and the tower east of it (`notes/r6-civic.md`).
