@@ -86,7 +86,7 @@ export function track(raw,{v=2,aLat=.55,acc=.4,vMin=.25,dwell=[],hide=null}={}){
     gRow.set([...p,hide&&hide(...p)?0:1],j*4)}
   // shortest distance ahead of a follower that trails its leader by dt seconds, over the whole loop
   const sAt=t=>{const u=((t/Tp)%1+1)%1*SAMPLES,j=Math.floor(u),a=tRow[j*4],b=tRow[((j+1)%SAMPLES)*4];return(a+((b<a-.5?b+1:b)-a)*(u-j))*L}
-  function minGap(dt){let m=1e9;for(let j=0;j<SAMPLES;j+=2){const t=j/SAMPLES*Tp;let d=sAt(t)-sAt(t-dt);d=((d%L)+L)%L;if(d<m)m=d}return m}
+  function minGap(dt,step=1){let m=1e9;for(let j=0;j<SAMPLES;j+=step){const t=j/SAMPLES*Tp;let d=sAt(t)-sAt(t-dt);d=((d%L)+L)%L;if(d<m)m=d}return m}
   return {pts,L,T:Tp,tRow,gRow,minGap,sAt,row:-1}
 }
 
@@ -95,7 +95,9 @@ export function track(raw,{v=2,aLat=.55,acc=.4,vMin=.25,dwell=[],hide=null}={}){
 export function spread(tr,items,R,{gap=[2.2,3.6],slack=[1,1.6],longGap=.2}={}){
   const out=[];let t=R()*tr.T,prev=null,first=null
   const need=(a,b)=>a.len/2+b.len/2+gap[0]+R()*(gap[1]-gap[0])
-  const dtFor=g=>{let lo=0,hi=tr.T/2;if(tr.minGap(hi)<g)return null;for(let k=0;k<24;k++){const m=(lo+hi)/2;if(tr.minGap(m)>=g)hi=m;else lo=m}return hi}
+  // coarse search on a sparse sampling, then nudge up until the full table agrees
+  const dtFor=g=>{let lo=0,hi=tr.T/2;if(tr.minGap(hi,4)<g)return null;for(let k=0;k<13;k++){const m=(lo+hi)/2;if(tr.minGap(m,8)>=g)hi=m;else lo=m}
+    for(let k=0;k<40&&tr.minGap(hi)<g;k++)hi*=1.02;return tr.minGap(hi)<g?null:hi}
   for(const it of items){
     if(prev){const g=need(prev,it),dt=dtFor(g);if(dt==null)break
       t+=dt*(R()<longGap?2+R()*2.5:slack[0]+R()*(slack[1]-slack[0]))}
@@ -173,7 +175,7 @@ vec3 labPose(float id,vec4 lb,vec3 p,float t,inout vec3 n){
   float row=A.y,ph=A.z+t*A.w,lap=floor(ph),L=B.y;
   float s0=labS(row,ph),sf=s0+B.x/L;
   vec4 c=labG(row,sf);
-  vec3 d=labG(row,sf+1.6/L).xyz-labG(row,sf-1.6/L).xyz;
+  vec3 d=labG(row,sf+1.6/L).xyz-labG(row,sf-1.6/L).xyz;d.y=0.;        // every loop is level (the canal steps at the lock)
   vec3 f=length(d)>1e-4?normalize(d):vec3(1.,0.,0.);
   vec3 rt=normalize(cross(f,vec3(0.,1.,0.)));vec3 up=cross(rt,f);
   float dist=(lap+s0)*L+B.x;
@@ -256,6 +258,7 @@ vec3 labPose(float id,vec4 lb,vec3 p,float t,inout vec3 n){
 }`
 
 // ── geometry collector ────────────────────────────────────────────────────────────────────────────
+const RGB=new Map()
 export function collector(){
   const P=[],N=[],C=[],W=[],O=[],LB=[],objs=[],lights=[]
   let cur=0,limb=[0,0,0,0],pane=[0,0,0]
@@ -268,11 +271,17 @@ export function collector(){
     object,use(id){cur=id},get cur(){return cur},
     limb(l){limb=l||[0,0,0,0]},pane(p){pane=p||[0,0,0]},
     at(x=0,y=0,z=0,yaw=0){ox=x;oy=y;oz=z;cy=Math.cos(yaw);sy=Math.sin(yaw)},
-    quad(a,b,c,d,col){a=X(a);b=X(b);c=X(c);d=X(d)
-      const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2]
-      let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;const l=Math.hypot(nx,ny,nz)||1;nx/=l;ny/=l;nz/=l
-      const t=rgb(col),pv=[[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]]
-      ;[a,b,c,a,c,d].forEach((p,i)=>{P.push(...p);N.push(nx,ny,nz);C.push(...t);W.push(pane[2]?pv[i][0]:0,pane[2]?pv[i][1]:0,pane[2]);O.push(cur);LB.push(...limb)})},
+    quad(a,b,c,d,col){
+      // no temporaries: this runs ~40k times at boot
+      const ax=ox+cy*a[0]-sy*a[2],ay=oy+a[1],az=oz+sy*a[0]+cy*a[2],bx=ox+cy*b[0]-sy*b[2],by=oy+b[1],bz=oz+sy*b[0]+cy*b[2]
+      const cx=ox+cy*c[0]-sy*c[2],cy2=oy+c[1],cz=oz+sy*c[0]+cy*c[2],dx=ox+cy*d[0]-sy*d[2],dy=oy+d[1],dz=oz+sy*d[0]+cy*d[2]
+      const ux=bx-ax,uy=by-ay,uz=bz-az,vx=cx-ax,vy=cy2-ay,vz=cz-az
+      let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;const l=Math.sqrt(nx*nx+ny*ny+nz*nz)||1;nx/=l;ny/=l;nz/=l
+      let t=RGB.get(col);if(!t){t=rgb(col);RGB.set(col,t)}
+      P.push(ax,ay,az,bx,by,bz,cx,cy2,cz,ax,ay,az,cx,cy2,cz,dx,dy,dz)
+      const w=pane[2],l0=limb[0],l1=limb[1],l2=limb[2],l3=limb[3]
+      for(let k=0;k<6;k++){N.push(nx,ny,nz);C.push(t[0],t[1],t[2]);O.push(cur);LB.push(l0,l1,l2,l3)}
+      if(w)W.push(0,0,w,1,0,w,1,1,w,0,0,w,1,1,w,0,1,w);else W.push(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0)},
     tri(a,b,c,col){api.quad(a,b,c,c,col)},
     // a square-section beam between two local points
     beam(a,b,t,col){

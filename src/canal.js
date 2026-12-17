@@ -274,7 +274,7 @@ export function waterMesh(W,u){
       for(const v of[[a,y,c],[b,y,c],[b,y,d],[a,y,c],[b,y,d],[a,y,d]]){P.push(...v);F.push(flag)}}}
   const g=new T.BufferGeometry()
   g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('lockFlag',new T.Float32BufferAttribute(F,1))
-  const uni={...u,canalLamps:{value:Array.from({length:32},(_,i)=>{const l=W.lamps[i]||[0,0,0,0];return new T.Vector4(...l)})}}
+  const uni=Object.assign(Object.create(u),{canalLamps:{value:Array.from({length:32},(_,i)=>{const l=W.lamps[i]||[0,0,0,0];return new T.Vector4(...l)})}})
   const mat=new T.ShaderMaterial({uniforms:uni,side:T.DoubleSide,
     vertexShader:`
  uniform float clock;uniform vec4 canalLock;uniform vec2 canalLevels;

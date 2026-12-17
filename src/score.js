@@ -474,6 +474,51 @@ function connectScore(ctx, samples) {
   }
   // r7-sky end
 
+  // r7-labour — the floor at work (src/labour.js, src/canal.js). Four quiet positional voices,
+  // each at the nearest place of its kind (positions copied from labour.js; score.js stays
+  // three-free): paternoster and bucket chains clanking, crane and winding-house winches, the
+  // street traffic (hooves and iron tyres on cobbles, now and then a motorcycle's putter), and
+  // water lapping in the canal. Heard on the floor only.
+  const labNoise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  { const d = labNoise.getChannelData(0); let k = 777; for (let i = 0; i < d.length; i++) { k = (k * 1103515245 + 12345) >>> 0; d[i] = k / 2147483648 - 1; } }
+  const labPulse = (f, sharp) => { const o = ctx.createOscillator(), n = 24, re = new Float32Array(n), im = new Float32Array(n);
+    for (let i = 1; i < n; i++) re[i] = Math.pow(sharp, i); o.setPeriodicWave(ctx.createPeriodicWave(re, im)); o.frequency.value = f; o.start(); return o; };
+  const labGated = (bpF, q, rate, sharp, lvl) => { const s = loopSrc(labNoise), bp = biquad('bandpass', bpF, q), g = ctx.createGain(), out = ctx.createGain();
+    g.gain.value = 0; out.gain.value = lvl; s.connect(bp); bp.connect(g); labPulse(rate, sharp).connect(g.gain); g.connect(out); s.start(); return out; };
+  const labChain = labGated(2300, 3, 2.1, .93, .5);                       // a car's shoe on each guide joint
+  const labWinch = ctx.createGain();
+  { const o = ctx.createOscillator(), lp = biquad('lowpass', 420, 1.2); o.type = 'sawtooth'; o.frequency.value = 96; o.connect(lp); breathe(lp, .09, .5).connect(labWinch); o.start();
+    labGated(1500, 6, 7.5, .8, .12).connect(labWinch); }                    // the pawl ratchet
+  const labStreet = ctx.createGain();
+  labGated(1100, 2.5, 2.6, .9, .55).connect(labStreet);                   // hooves on setts
+  { const s = loopSrc(labNoise), lp = biquad('lowpass', 260, .7), g = ctx.createGain(); g.gain.value = .5; s.playbackRate.value = .5; s.connect(lp); lp.connect(g); g.connect(labStreet); s.start(); } // iron tyres
+  { const o = ctx.createOscillator(), lp = biquad('lowpass', 180, 2), g = ctx.createGain(); o.type = 'sawtooth'; o.frequency.value = 17; g.gain.value = .35;
+    o.connect(lp); lp.connect(g); lfo(.05, .35, g.gain); g.connect(labStreet); o.start(); }   // a motorcycle, coming and going
+  const labWater = ctx.createGain();
+  { const s = loopSrc(labNoise), lp = biquad('lowpass', 380, .9); s.playbackRate.value = .35; s.connect(lp); breathe(lp, .23, .7).connect(labWater); s.start(); }
+  const labS = { chain: spatial(labChain, 8, 1.2, 6000), winch: spatial(labWinch, 10, 1.2, 3000), street: spatial(labStreet, 9, 1.1, 4000), water: spatial(labWater, 7, 1.3, 2000) };
+  const LAB_G = -325;
+  const LAB_CHAIN = [[-70, LAB_G + 3, -601.3], [-150, LAB_G + 3, -495], [12, LAB_G + 3, -443], [229, LAB_G + 3, -382]];
+  const LAB_WINCH = [[-40, LAB_G + 4, -610.8], [22, LAB_G + 3, -428], [244, LAB_G + 18, -385], [-150.6, LAB_G + 43, -472], [-205, LAB_G + 10, -491], [44, LAB_G + 27, -605]];
+  const LAB_STREETS = [[[-164, -430], [-50, -430]], [[-164, -430], [-164, -452], [-179, -474], [-179, -540]], [[-179, -540], [200, -540]], [[-298, -606], [-88, -606]]];
+  const LAB_CANAL = [[[-462, -617], [-37, -617]]];
+  const labNear = (lines) => { let best = Infinity, bx = 0, bz = 0;
+    for (const P of lines) for (let i = 0; i + 1 < P.length; i++) { const [ax, az] = P[i], [ex, ez] = P[i + 1], dx = ex - ax, dz = ez - az;
+      const q = clamp(((L.x - ax) * dx + (L.z - az) * dz) / (dx * dx + dz * dz), 0, 1), px = ax + dx * q, pz = az + dz * q, d = (L.x - px) ** 2 + (L.z - pz) ** 2;
+      if (d < best) { best = d; bx = px; bz = pz; } }
+    return [bx, bz]; };
+  const labPick = (pts) => { let best = Infinity, b = pts[0]; for (const p of pts) { const d = (p[0] - L.x) ** 2 + (p[1] - L.y) ** 2 + (p[2] - L.z) ** 2; if (d < best) { best = d; b = p; } } return b; };
+  function labourListen() {
+    const on = (1 - Math.min(1, Math.max(0, (L.y + 230) / 80))) ** 2;   // 1 below y -310, gone above -230
+    if (on <= 0) { for (const k in labS) { steer(labS[k].g, 0, .5); steer(labS[k].wet, 0, .5); } return; }
+    const c = labPick(LAB_CHAIN), w = labPick(LAB_WINCH), s = labNear(LAB_STREETS), q = labNear(LAB_CANAL);
+    place(labS.chain, c[0], c[1], c[2], .09 * on, 3);
+    place(labS.winch, w[0], w[1], w[2], .06 * on, 4);
+    place(labS.street, s[0], LAB_G + .6, s[1], .07 * on, 12);
+    place(labS.water, q[0], LAB_G + 1.8, q[1], .08 * on, 6);
+  }
+  // r7-labour end
+
   // Wide, slow echoes of the tune: two delay lines thrown far left and right.
   const wideSend = ctx.createGain(); wideSend.gain.value = 0;
   const wideTone = biquad('lowpass', 2400, 0.5);
@@ -655,6 +700,7 @@ function connectScore(ctx, samples) {
       } else { steer(blimpS.g, 0, 0.5); steer(blimpS.wet, 0, 0.5); steer(blimpSirenS.g, 0, 0.5); steer(blimpSirenS.wet, 0, 0.5); }
     }
     skyListen(); // r7-sky
+    labourListen(); // r7-labour
 
     // The Wick's places (spine.js); each speaks only near its own landing.
     const G = WICK.ground;

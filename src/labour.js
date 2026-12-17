@@ -34,13 +34,15 @@ export function labour(scene,u,world){
   // the ground under a point: the first solid below (the Heap's steps, a roof), else the floor
   const a=new T.Vector3(),b=new T.Vector3()
   const ground=(x,z,top)=>{if(!world)return G;a.set(x,top,z);b.set(x,G-.5,z);const h=world.cast(a,b,.05);return h?Math.max(G,top+(G-.5-top)*h.t):G}
-  const g=assemble(draw=>{const D=kit(draw);build(D,M,reg,solids,R,plan,ground);canal(D,M,reg,solids,R,plan)},u,'BUILDING')
+  const now=()=>(globalThis.performance??Date).now(),ph={}
+  const g=assemble(draw=>{const D=kit(draw);let t=now();build(D,M,reg,solids,R,plan,ground);ph.build=now()-t;t=now();canal(D,M,reg,solids,R,plan);ph.canal=now()-t},u,'BUILDING')
+  ph.static=now()-t0-ph.build-ph.canal
   g.name='labour';scene.add(g)
   const data=M.take()
-  const uni={...u,labTrack:{value:trackTexture(tracks)},labObj:{value:objTexture(data.objs)},
+  // uniforms inherit from u (not a copy): the light grids are added to u after this runs
+  const uni=Object.assign(Object.create(u),{labTrack:{value:trackTexture(tracks)},labObj:{value:objTexture(data.objs)},
     canalLock:{value:new T.Vector4(CANAL.lockPeriod,CANAL.lockPhase,CANAL.lockDwell,0)},
-    canalLevels:{value:new T.Vector2(CANAL.WL1,CANAL.WL2)},canalLockX:{value:new T.Vector2(...CANAL.lock)}}
-  if(!uni.clock)uni.clock={value:0}
+    canalLevels:{value:new T.Vector2(CANAL.WL1,CANAL.WL2)},canalLockX:{value:new T.Vector2(...CANAL.lock)}})
   const moving=new T.Group();moving.name='labour-life'
   moving.add(moversMesh(data,uni))
   if(data.lights.length)moving.add(lightsMesh(data,uni))
@@ -50,7 +52,7 @@ export function labour(scene,u,world){
   if(world)solidify(world,solids)
   LABOUR.routes=plan.routes;LABOUR.foot=plan.foot;LABOUR.solids=solids;LABOUR.sound=plan.sound
   const ms=(globalThis.performance??Date).now()-t0
-  LABOUR.stats={ms,verts:data.P.length/3,objects:data.objs.length/3,lights:data.lights.length,tracks:tracks.length,solids:solids.length}
+  LABOUR.stats={ms,phases:ph,verts:data.P.length/3,objects:data.objs.length/3,lights:data.lights.length,tracks:tracks.length,solids:solids.length}
   return {group:g,life:moving,solids,stats:LABOUR.stats}
 }
 
