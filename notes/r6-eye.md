@@ -31,7 +31,7 @@ The clock tower carries a mechanical eye whose searchlight sweeps the city and s
 
 ## Behaviour
 - **Patrol.** A pure function of the scene clock, so poses at any clock are reproducible.
-  - 12 places in a cycle of about 2 minutes: the Terrace, an avenue sweep, the Lamplighters' Bridge, the Loggia of Hours, the express (it follows the train), the Belfry Cut, a sweep across façades, the market and four windows.
+  - 14 places in a cycle of 154 s: the Terrace, the great board behind it ("YOU WERE EXPECTED"), an avenue sweep, the Lamplighters' Bridge, the Loggia of Hours, the express (it follows the train), the Belfry Cut, a sweep across façades, the gilt great board on the circuit ("NOTHING YOU DO GOES UNRECORDED"), the market and four windows.
   - Each is held for 5–10 s with a slow searching drift, joined by 3–4.5 s eased slews.
   - The iris hunts for focus when it settles on a new place.
 - **Noticing the glider.**
@@ -59,11 +59,12 @@ The clock tower carries a mechanical eye whose searchlight sweeps the city and s
   - `busSpotUniforms` holds the three shared `{value}` objects.
   - `busLink(root)` gives them to every ShaderMaterial whose fragment shader includes `busGLSL`. `main.js` calls it once after the scene is built.
   - A material built later and never linked reads all zeros, which `busSpot` treats as off, so it never shows NaN.
-- **Response.** `c + C·s·lam·(albedo + .02)`, where albedo is estimated from the lit colour. The estimate saturates, so dark walls show a clear disc while lit cloth and the glider brighten without whiting out.
+- **Response.** `c + C·s·lam·(albedo + .02)`, where albedo is estimated from the lit colour (`c·.8/(Y+.35)`), then a luminance shoulder above `max(Y(c), .5)` (at most +.6) instead of a clip, so the glider and board lettering keep their detail in the beam.
+- **What it spares.** Only true emitters (lit colour past 1, eased to 1.6) skip the spot. The glider under its own lamps (about .9) still catches it.
 - **Cost.** About 12 ALU and one branch per fragment. Outside the cone it is exactly zero.
 
 ## Billboards
-- **18 boards** on walls that tools/eye-sites.mjs found facing the guided circuit, the arrival and the stops squarely. Each wall carries the whole board on one plane, and each board is at least 10 m from the circuit, auto-fly legs, stops, gondola ropes and roads.
+- **23 boards** (18 of 13 m or less, three great boards of 26–30 m, two on Accord Square). The first 18 are on walls that tools/eye-sites.mjs found facing the guided circuit, the arrival and the stops squarely. Each wall carries the whole board on one plane, and each board is at least 10 m from the circuit, auto-fly legs, stops, gondola ropes and roads.
 - **gilt (4, upper):** black lacquer, a gold double rule, Didot letters and the emblem, a stepped crest, steady champagne lamps.
   - "REST IS A PRIVILEGE OF ALTITUDE"
   - "GRATITUDE IS COUNTED"
@@ -85,13 +86,20 @@ The clock tower carries a mechanical eye whose searchlight sweeps the city and s
   - "SLEEP WHERE YOU ARE PERMITTED"
   - "DARKNESS IS A CONFESSION"
   - "REPORT IDLE HANDS"
+- **Great boards** (tools/eye-sites2.mjs: walls the circuit flies straight at, 107–150 m at closest, that the eye can also light):
+  - "YOU WERE EXPECTED" (civic, 30 m) at (0, 40, 22) behind the Terrace, seen coming home; the patrol holds on it.
+  - "NOTHING YOU DO GOES UNRECORDED" (gilt, 30 m) at (131, 97, −144); the patrol holds on it.
+  - "LOOK UP AND BE SEEN" (civic, 26 m) at (61, 60, −74).
+- **Accord Square** (gilt, on the tower face behind the Sterling Reserve, seen from the `accord-square` stop at about 70 m): "ACCORD IS ITS OWN REWARD" (18 m) and "YOUR DEBTS ARE HELD IN TRUST" (14 m).
+- "NO ONE IS FORGOTTEN" shrank from 13 to 9 m: the wider board no longer sat flat on its wall after the merge. The rest still fit, and none is covered by the civic quarter.
+- **Standoff.** Framed boards stand 1.5 m off the wall (was 0.95), clear of the piers' 0.9 m metal fins from `src/details.js`, which showed through in front of the great boards. Great boards scale their frames and lamps with width.
 - Every board is "issued by the Board of Hours" (invented). All text is original.
 
 ## Cost
 - **Draw calls: 2 for everything** (the budget allowed 4): the solid mesh (eye, dial, hands, girder, boards, frames, lamps) and the additive mesh (beam, lens glare, halos).
-- **Geometry:** 41.7k vertices (13.9k triangles) solid, 462 additive vertices.
+- **Geometry:** 47.2k vertices solid (was 41.7k before the great and Accord boards), plus the additive sprites.
 - **Boot:**
-  - 27 ms in Chrome, of which 15 ms is the canvas atlas.
+  - 28.6 ms in Chrome, of which 16.2 ms is the canvas atlas.
   - 20 ms in node (no atlas).
 - **GPU memory:** a 2048×1024 RGBA atlas with mipmaps, about 11 MB.
 - **Per frame (CPU):** one segmented march, an occasional line-of-sight march while noticing or holding, one `Date` read, a few trig calls, and about 16 uniform writes.
@@ -143,14 +151,18 @@ The clock tower carries a mechanical eye whose searchlight sweeps the city and s
   - `r6-eye-board00…17.jpg`
   - sheets `r6-eye-boards1.jpg` and `r6-eye-boards2.jpg` (the first pass, with mirrored text, since fixed)
   - `r6-eye-boards3.jpg` (after the fix)
+- **Follow-up (after the merge with lanes A and D):**
+  - `r6-eye-fu-glare-before-after.jpg`, `r6-eye-fu-lock-a.jpg`, `r6-eye-fu-lock-b.jpg` (locked on the glider), `r6-eye-fu-inbeam.jpg` (inside the cone, looking up it at the lens)
+  - `r6-eye-fu-expected.jpg` (the beam on "YOU WERE EXPECTED"), `r6-eye-fu-unrecorded.jpg`, `r6-eye-fu-lookup.jpg`, `r6-eye-fu-accord.jpg`
+  - `r6-eye-fu-boards-sheet.jpg` (close-ups of the great and Accord boards, the shrunk board 5, and boards 10 and 12 by the civic quarter)
 
 ## Known problems
 - **No scene-depth occlusion inside the beam volume.** Front faces are depth-tested, but the in-scatter integral can include stretches inside buildings. Light also ends at the axis reach, so a disc that half-spills past a building edge loses the part that would land on a farther wall.
 - **The spot has no shadows.** Within the reach, faces turned away get 20%.
-- **Strong glare and white-out.** Looking straight down the beam blows a large glare, and the lens bloom whites out the screen top. This is intentional but strong.
+- **Glare is capped (follow-up).** The lens glare is soft-clipped and smaller when it stares at you. A new `beamNear` uniform (1 inside the cone, 0 beyond three radii) cuts forward-scatter bloom by 65% and rain by 45%, and lowers the soft-clip ceiling on the shaft from 1.1 to 0.6. Before/after: `after/r6-eye-fu-glare-before-after.jpg` (top: the old lock frames; bottom: the same moment now).
 - **Phone frame cost is not measured on real hardware.** On phones the full-screen beam is the risk: 4 samples, 5 rain layers and `busAir` per pixel.
-- **Boards are small at circuit distance.** The 13 m boards are legible from about 30–60 m. The floor's painted signs are nearly lost in the floor gloom.
-- **Sites were surveyed on the pre-round-6 city.** New slum or civic buildings from other lanes may cover some boards; re-run `tools/eye-sites.mjs` after the merge.
+- **Small boards are small at circuit distance.** The 13 m boards are legible from about 30–60 m; the great boards carry the slogans from the circuit. The floor's painted signs are nearly lost in the floor gloom.
+- **Re-check boards after any city change:** `node tools/eye-sites2.mjs probe "<json of SITES>"` reports fit, clearance, eye line of sight, how much of the circuit sees each board, and which stops see it.
 - **The eye sees only the southern field.** It is mounted on the south face, so north of the Belfry the glider is never found. This is by design.
 - **`shot.mjs` first-view quirk.** The first view of every batch shows the previous frame, so batches start with a dummy view.
 - **Sound** (`score.js` belongs to lane C, so it was not done). Suggestion: a low geared servo whirr panned to `EYE` while `|d yaw|` is large and the glider is within about 250 m, a relay clunk when `vesperEye.mode` becomes `hold`, and a shutter "tchk" on blinks. All the state needed is in `globalThis.vesperEye`.
@@ -169,4 +181,4 @@ The clock tower carries a mechanical eye whose searchlight sweeps the city and s
 - **The billboards are the weakest part.**
   - The lettering is clean and the four kinds differ, but at gliding distance they are small lit rectangles.
   - The civic bill is generic.
-  - The real win would be two or three very large boards: one on a roof in the Terrace view, and one the beam regularly lands on, so the slogan reads in the searchlight.
+  - Follow-up: three great boards now carry the slogans from the circuit, and the beam lands on two of them every cycle ("YOU WERE EXPECTED" in the searchlight is the strongest frame in the lane).
