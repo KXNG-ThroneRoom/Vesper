@@ -65,7 +65,7 @@ export const busGLSL=`
   float aloft=smoothstep(90.,330.,p.y);
   vec3 T=vec3(1.)+up*open*vec3(.42,-.04,-.16)
                +dn*(.55+.45*floorL)*(1.-.6*aloft)*vec3(.46,.14,-.18)
-               +sd*mix(vec3(-.1,-.05,.03),vec3(.16,-.03,-.1),aloft);
+               +sd*mix(vec3(-.08,-.05,-.005),vec3(.16,-.03,-.1),aloft); // r5-air: less blue in the canyons
   // Above the cloud deck the key changes hands: the moon finds every crown that breaks the sea.
   float deck=smoothstep(440.,520.,p.y),mf=max(dot(N,vec3(-.527,.726,.441)),0.);
   T+=deck*mf*vec3(.3,.28,.38);
@@ -75,42 +75,114 @@ export const busGLSL=`
  // The haze seen from the floor in a direction of elevation y: petrol-amber gloom toward the walls,
  // a dull ember straight up where the sky glows through (the sky dome's pit veil uses it too).
  vec3 busPit(float y){return mix(vec3(.29,.43,.48),vec3(.29,.13,.115),smoothstep(.35,.97,y));}
- // 2. Shared air. rgb: the air's colour here; a: how much of it lies between the eye and p.
- //    d is the eye distance (paint.js passes a per-block value for far towers).
- vec4 busAir(vec3 p,float d){
+ // r5-air: from the floor, the slot of sky between the walls is a thin bright crack of the red
+ // night glowing through the haze. Added by the sky dome only (paint.js sky(), weighted by its
+ // pit factor), so the walls keep the dull pit veil and the crack is cut by their silhouettes.
+ vec3 busCrack(vec3 d){return vec3(.62,.19,.08)*smoothstep(.72,.97,d.y);}
+ // 2. Shared air (r5-air, 2026-12-17). rgb: the colour of the air between the eye and p;
+ //    a: how much of it lies there. d is the eye distance (paint.js passes a per-block value
+ //    for far towers, so whole blocks step back as one painted plane).
+ //    The air is a column of bands from the floor to the ceiling, each with its own density and
+ //    in-scattered colour, integrated along the view ray front to back. So looking down, along and
+ //    up from one height see different air, and the picture shifts continuously while diving:
+ //      above the deck  thin, clear, moonlit: far crowns stay crisp;
+ //      the deck        (cloudSea draws the cloud itself) a warm glowing band;
+ //      upper city      the red night, the colour of the sky at the horizon, so far towers dissolve
+ //                      into the sky behind them;
+ //      mid city        plum, then petrol-dark: windows and lamps carry the light;
+ //      deep shafts     thicker and darker going down, warming to the floor's amber lamp gloom.
+ //    Beyond the district the air thickens into a veil (busOut), so the outskirts fall back as
+ //    flat silhouette planes and the edge of the flight bounds reads as the end of the district.
+ const float BUS_BY[10]=float[10](-325.,-250.,-160.,-60.,30.,120.,250.,430.,490.,820.);
+ const float BUS_BR[10]=float[10](.0062,.0042,.0025,.0013,.0008,.00072,.0006,.0011,.0003,.00007);
+ const vec3 BUS_BC[10]=vec3[10](BUS_GLOOM,vec3(.07,.052,.04),vec3(.06,.085,.1),vec3(.1,.12,.14),
+   vec3(.2,.13,.155),vec3(.34,.1,.08),vec3(.56,.1,.056),vec3(.44,.12,.075),vec3(.26,.09,.09),vec3(.12,.06,.085));
+ // The district: x and z of the flight bounds (src/pilot.js BOUNDS).
+ const vec4 BUS_DISTRICT=vec4(-450.,450.,-850.,70.);
+ // Metres of the eye-to-p ray (length d) that run outside the district, below the cloud deck.
+ float busOut(vec3 p,float d){
   vec3 E=cameraPosition;
-  float depth=-p.y;
-  float low=smoothstep(0.,405.,depth);
-  float high=smoothstep(-30.,160.,p.y);
-  float layer=1.-exp(-.00076*max(0.,d-80.));
-  vec3 fog=mix(vec3(.25,.167,.205),vec3(.62,.092,.052),high);
-  // Keep the first rank of shafts cool against the warm distant silhouettes.
-  float ridge=smoothstep(45.,175.,p.y)*(1.-smoothstep(590.,900.,d));
-  fog=mix(fog,vec3(.095,.12,.23),ridge*.71);
-  // The layered blue depths of the canyons...
-  fog=mix(fog,vec3(.19,.42,.51),smoothstep(-20.,160.,depth));
-  // ...going down into a deep petrol gloom, warming to lamplit amber at the floor (was a lit cyan).
-  fog=mix(fog,BUS_PETROL,smoothstep(110.,240.,depth));
-  fog=mix(fog,BUS_GLOOM,smoothstep(250.,330.,depth));
-  layer+=(1.-layer)*low*.97;
-  // Seen from above the roofs the abyss is not a lit aquarium: its haze goes dark.
-  float aboveRoofs=smoothstep(280.,470.,E.y);
-  fog=mix(fog,fog*vec3(.3,.2,.24)+vec3(.025,.008,.012),aboveRoofs*smoothstep(-40.,160.,depth));
-  // On descent the nearby air clears before street lamps emerge.
-  layer*=mix(1.,smoothstep(6.,150.,d),smoothstep(45.,200.,-E.y));
-  // On the floor: close petrol air, lamplit amber gloom through the middle distance, and up the
-  // walls the same dull ember as the slot of sky (busPit), so stone and sky meet in one value.
-  float street=smoothstep(210.,304.,-E.y);
+  vec2 D=p.xz-E.xz;
+  D=vec2(abs(D.x)<1e-3?1e-3:D.x,abs(D.y)<1e-3?1e-3:D.y);
+  vec2 ta=(BUS_DISTRICT.xz-E.xz)/D,tb=(BUS_DISTRICT.yw-E.xz)/D;
+  vec2 t0=min(ta,tb),t1=max(ta,tb);
+  float i0=clamp(max(t0.x,t0.y),0.,1.),i1=clamp(min(t1.x,t1.y),0.,1.);
+  float inside=max(0.,i1-i0);
+  // Crowns standing up through the deck keep the clear upper air.
+  return d*(1.-inside)*(1.-smoothstep(400.,520.,p.y));
+ }
+ // How bright the night sky is behind a view direction: the ember glow low over the long axis of
+ // the district (north up the avenue, and back south over the terrace), dark crimson toward the
+ // flanks and overhead. The upper air takes this, so far towers dissolve into the sky behind them
+ // instead of glowing against a dark part of it.
+ float busGlowAt(vec3 rd){
+  float gr=length(vec2(rd.x+.045,(rd.y-.1)*1.5));
+  return exp(-3.2*gr*gr);
+ }
+ // Band integration. q (0..1) steps the veil into a few flat planes (used by paint.js for blocks).
+ vec4 busAirQ(vec3 p,float d,float q){
+  vec3 E=cameraPosition;
+  float L=max(distance(p,E),1e-3);
+  float Py=E.y+(p.y-E.y)*d/L;            // the ray's end height, scaled to the given distance
+  float dy=Py-E.y;dy=abs(dy)<1e-3?1e-3:dy;
+  vec3 acc=vec3(0.);float T=1.;
+  float glow=busGlowAt((p-E)/L);
+  float skyK=mix(.36,1.,glow);
+  // Looking along a canyon the eye runs past miles of lit windows, so the middle air glows a
+  // luminous petrol-steel (the depth under the bridges in the opening view); looking down a
+  // shaft it sees only the dark below. Steeper rays take less of the glow.
+  float along=1.-smoothstep(.12,.6,abs(dy)/max(d,1e-3));
+  for(int k=0;k<9;k++){
+   int i=dy<0.?8-k:k;                   // front to back
+   float lo=i==0?-1e5:BUS_BY[i],hi=i==8?1e5:BUS_BY[i+1];
+   float ta=(lo-E.y)/dy,tb=(hi-E.y)/dy;
+   float t0=clamp(min(ta,tb),0.,1.),t1=clamp(max(ta,tb),0.,1.);
+   if(t1<=t0)continue;
+   float ym=E.y+dy*.5*(t0+t1);
+   float f=clamp((ym-BUS_BY[i])/(BUS_BY[i+1]-BUS_BY[i]),0.,1.);
+   float tau=mix(BUS_BR[i],BUS_BR[i+1],f)*(t1-t0)*d;
+   float a=1.-exp(-tau);
+   vec3 col=mix(BUS_BC[i],BUS_BC[i+1],f)*mix(1.,skyK,smoothstep(60.,250.,ym));
+   vec3 lum=mix(vec3(.08,.13,.15),vec3(.16,.26,.31),smoothstep(-220.,-50.,ym));
+   col=mix(col,lum,along*smoothstep(-290.,-170.,ym)*(1.-smoothstep(-10.,90.,ym)));
+   acc+=T*a*col;T*=1.-a;
+  }
+  vec3 fog=acc/max(1.-T,1e-4);
+  float layer=1.-T;
+  // The veil beyond the district: behind everything else on the ray. Its planes step lighter
+  // toward the sky's glow as they recede, the first ranks darker and flat.
+  float o=busOut(vec3(p.x,Py,p.z),d);
+  if(o>0.){
+   float v=1.-exp(-.003*o);
+   float vq=(floor(v*4.)+smoothstep(.3,.7,fract(v*4.)))*.25;
+   v=mix(v,vq,q);
+   // The first ranks beyond the edge go flat and dark, a wall of silhouettes; the ranks behind
+   // them step lighter toward the sky's tone, like painted flats on a stage.
+   float yv=clamp(p.y,-325.,430.);
+   vec3 sky=mix(vec3(.05,.04,.05),vec3(.5,.095,.06)*skyK,smoothstep(-80.,300.,yv));
+   // Kept darker than the sky behind them, so a far rank never glows against a dark cloud.
+   vec3 vc=mix(vec3(.03,.022,.03),sky*.5,smoothstep(.4,.97,v));
+   fog=mix(vc,fog,layer/max(layer+T*v,1e-4));
+   layer+=T*v;
+  }
+  // On the floor: the Round 3 street air (restored 2026-12-16): cool luminous teal through the
+  // near and middle distance, fading up the walls to the pit haze of the sky slot.
+  // r5-air: only once the eye is down among the lamps (was from -210), so a dive keeps the amber gloom.
+  float street=smoothstep(262.,306.,-E.y);
   if(street>0.){
-   // Round 3 / Vesper-Flight street air: cool luminous teal through the near and middle
-   // distance, fading to the ember pit haze up the walls and overhead.
    vec3 sf=mix(vec3(.13,.24,.32),vec3(.31,.46,.51),smoothstep(25.,180.,d));
-   float dy=(p.y-E.y)/max(d,1e-3);
-   sf=mix(sf,busPit(dy),smoothstep(60.,260.,d));
+   float dyn=(p.y-E.y)/max(d,1e-3);
+   sf=mix(sf,busPit(dyn),smoothstep(60.,260.,d));
    fog=mix(fog,sf,street);
    layer=mix(layer,1.-exp(-.013*max(d-11.,0.)),street);
   }
   return vec4(fog,clamp(layer,0.,1.));
+ }
+ vec4 busAir(vec3 p,float d){return busAirQ(p,d,0.);}
+ // Lay the air over a colour: distance takes contrast and saturation first, then the air's colour.
+ vec3 busVeil(vec3 c,vec4 air){
+  c=mix(c,vec3(busY(c)),.5*air.a);
+  return mix(c,air.rgb,air.a);
  }
  // 4. Emissives: bright stays bright, hue bends toward the shared lamp.
  vec3 busLamp(vec3 c){
@@ -148,8 +220,7 @@ export const busGLSL=`
  vec3 bus(vec3 c,vec3 p,vec3 N){
   #ifndef BUS_PAINT
    c=busSurface(c,p,N);
-   vec4 air=busAir(p,distance(p,cameraPosition));
-   c=mix(c,air.rgb,air.a);
+   c=busVeil(c,busAir(p,distance(p,cameraPosition)));
   #endif
   return c;
  }

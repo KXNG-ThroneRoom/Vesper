@@ -107,9 +107,11 @@ export function cloudsUniform(){
 export const seaGLSL=`
  const float SEA_LO=428.,SEA_HI=486.;
  const vec3 SEA_HAZE=vec3(.42,.085,.05);   // the ember horizon seen from above the deck
- const vec3 SEA_ROSE=vec3(.68,.52,.54);      // moonlit crowns of the billows
- const vec3 SEA_MAUVE=vec3(.22,.12,.18);    // the body of the tops, lit by the red night
- const vec3 SEA_DUSK=vec3(.05,.035,.08);    // folds in the deck
+ // r5-air: above the deck the moon is the key, so the crowns are cold silver and the folds
+ // deep ink-violet; the ember stays on the horizon, the rims and the rifts (was a rose wash).
+ const vec3 SEA_ROSE=vec3(.6,.53,.6);       // moonlit crowns of the billows
+ const vec3 SEA_MAUVE=vec3(.17,.105,.16);    // the body of the tops, lit by the red night
+ const vec3 SEA_DUSK=vec3(.025,.024,.055);  // folds in the deck
  const vec3 SEA_EDGE=vec3(.6,.14,.065);    // where deck and sky meet
  const vec3 SEA_RIM=vec3(1.,.36,.14);      // the horizon glow caught on a billow's edge
  const vec3 SEA_GLOW=vec3(1.,.48,.16);     // city light rising through the deck
@@ -164,11 +166,17 @@ export const seaGLSL=`
    float h=clamp((p.y-SEA_LO)/(SEA_HI-SEA_LO),0.,1.);
    vec2 q=(p.xz-SEA_DIR*6.*clock)*.021+vec2(.031,-.017)*p.y;
    float w=.6*gsn(q)+.4*gsn(q*2.9+vec2(.06*p.y,13.));
+   // r5-air: the wisps are combed along the wind in broken strokes, not an airbrushed fog.
+   vec2 qs=vec2(dot(q,SEA_DIR),dot(q,vec2(-SEA_DIR.y,SEA_DIR.x)));
+   w+=.12*(n(qs*vec2(4.,26.))-.5);
    float prof=smoothstep(0.,.22,h)*(1.-smoothstep(.72,1.,h));
    float d=smoothstep(.42,.6,w)*prof*(.45+.55*c);
    float sigma=.0015+.04*d;
    // Lit warm from the streets below, rose-violet toward the top; thick cores sit darker.
    vec3 col=mix(vec3(.5,.17,.08)*pool,vec3(.34,.17,.24),smoothstep(.15,.95,h));
+   // r5-air: the city glows up through the deck: looking down the murk is warm and lit,
+   // looking up it is the cooler, dimmer moonlit top.
+   col*=mix(vec3(1.35,1.05,.8),vec3(.72,.74,.95),smoothstep(-.7,.7,rd.y));
    // Wisps scatter the light: their thin edges glow, their cores hold a shadow, and the
    // further banks sink into a darker, warmer murk, so the deck has layers rather than a fog.
    float edge=d*(1.-smoothstep(.56,.75,w));
@@ -181,7 +189,7 @@ export const seaGLSL=`
   if(t<tMax){
    float a=1.-exp(-.006*(tMax-t)*(.5+.5*c));
    float h=clamp((ro.y+rd.y*tMax-SEA_LO)/(SEA_HI-SEA_LO),0.,1.);
-   acc+=T*a*mix(vec3(.24,.075,.06)*pool,vec3(.22,.1,.15),h);T*=1.-a;
+   acc+=T*a*mix(vec3(.24,.075,.06)*pool,vec3(.22,.1,.15),h)*mix(vec3(1.3,1.05,.8),vec3(.7,.72,.95),smoothstep(-.7,.7,rd.y));T*=1.-a;
   }
   return vec4(acc/max(1.-T,1e-4),1.-T);
  }
@@ -230,6 +238,17 @@ export const seaGLSL=`
    float moonK=clamp(dot(N,SEA_MOON)*.75+.25,0.,1.);
    float crown=smoothstep(.1,.95,mix(puff,big,.6));
    float lit=moonK*moonK*moonK*(.3+.7*crown)+.1*crown;
+   // r5-air: painted, not airbrushed. Long thin loaded strokes combed along the wind, their path
+   // bent by a slow warp so they swirl round the heaps, two layers crossing a little, each
+   // lighter or darker than the form under it so the values break into strokes at their edges.
+   // They fade before they are fine enough to shimmer.
+   vec2 gw=g+46.*vec2(gsn(g*.006+3.),gsn(g*.006+vec2(17.,9.)))-23.;
+   vec2 sp=vec2(dot(gw,SEA_DIR),dot(gw,vec2(-SEA_DIR.y,SEA_DIR.x)));
+   vec2 s1=sp*vec2(.045,.36),s2=mat2(.97,.24,-.24,.97)*sp*vec2(.06,.5)+19.;
+   float dab=.65*gsn(s1+7.)+.35*gsn(s2)-.5;
+   vec2 fw=fwidth(s2);
+   dab*=1.-smoothstep(.25,.7,max(fw.x,fw.y));
+   lit=clamp(lit+.28*dab*(.35+.65*crown),0.,1.);
    col=mix(SEA_DUSK,SEA_MAUVE,smoothstep(0.,.35,lit));
    col=mix(col,SEA_ROSE,smoothstep(.35,.95,lit));
    // Creases between heaps hold a cool shadow; it lifts with distance as the forms merge.
@@ -242,7 +261,7 @@ export const seaGLSL=`
    col+=SEA_GLOW*pool*(.05+.3*thin*thin)*(1.-.6*puff)*smoothstep(.15,.4,c);
    // A soft bristle of drift across the crowns, kept faint so it never smears the forms.
    vec2 sw=vec2(.9*g.x-.43*g.y,.43*g.x+.9*g.y)*.02;
-   col*=1.+.06*(n(sw*vec2(3.,12.))-.5)*detail*puff;
+   col*=1.+.06*(n(sw*vec2(3.,12.))-.5)*detail*puff+.12*dab;
    // In the rifts: the city's amber haze, deepest at the centre, a hot lip where light spills.
    float lip=smoothstep(.22,.36,c)*(1.-smoothstep(.36,.52,c));
    // The rift's haze is patchy, like lit quarters seen through smoke, not a flat wash.

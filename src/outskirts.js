@@ -1,4 +1,5 @@
 import {randomSequence} from './batch.js'
+import {BOUNDS} from './pilot.js' // r5-air: the cordon stands on the flight bounds
 
 // Beyond the cross streets: the far city on both banks, composed as a skyline rather than rolled.
 // Edges, 2026-12-15. Each bank has a long-wavelength profile read along its bearing from the
@@ -8,7 +9,8 @@ import {randomSequence} from './batch.js'
 // Rotunda (south-west) and the Twin Spires (south-east). Windows sit on floor lines in runs,
 // and roofs are dressed because the glider now looks down on them from 820 m.
 // No collision: all of this lies beyond the flight bounds. Tips stay under y 610.
-export function outskirts({box,quad}){
+export function outskirts({box,quad,glow}){
+ cordon({box,glow}) // r5-air
  const rand=randomSequence(62383)
  const ink=0x0b0e19, slate=0x1c202c, umber=0x17131a, bronze=0x584237
  const warm=0xf2b263, low=0x996a43, cream=0xf6d9a0, ember=0xff572b
@@ -221,6 +223,55 @@ export function outskirts({box,quad}){
      quad(q(a,3.2),q(b,3.2),q(b,10.5),q(a,10.5),i%3?warm:cream)
    }
    for(let u=-22;u<=22;u+=8.8)box(x-30.4,y-30,z+u,.6,24,3,low)                        // lancets below the rose
+ }
+}
+
+// ---- The Cordon (r5-air, 2026-12-17): beacon masts standing just outside the flight bounds
+// (BOUNDS in src/pilot.js), so the soft wall the glider meets is a line you can see: slender
+// Deco mooring masts from the floor to above the cloud deck, ringed with red warning lamps at
+// every gallery and a lantern and needle at the top. Beyond them the air thickens into the veil
+// (busOut in src/bus.js) and the outskirts fall back as flat silhouettes. From above the deck their
+// lanterns and needles ring the district. Sites were checked against the collision columns: none
+// stands in or against a modelled tower. No collision (added after createWorld, outside the bounds).
+function cordon({box,glow}){
+ const [[x0,x1],,[z0,z1]]=BOUNDS,out=32
+ const W=x0-out,E=x1+out,N=z0-out,S=z1+out
+ const sites=[[W,N],[E,N],[W,S],[E,S],
+   [W,-620],[W,-380],[W,-140],[E,-570],[E,-330],[E,-110],[-130,N],[100,N],[330,N]]
+ const ink=0x0b0e19,umber=0x17131a,bronze=0x6a4a36,red=0xff3919,lantern=0xf6d9a0
+ for(const [x,z] of sites){
+  const corner=(x===W||x===E)&&(z===N||z===S),s=corner?1.6:1.3
+  box(x,(380-330)/2,z,7*s,710,7*s,umber)                       // shaft, floor to the upper gallery
+  for(const a of [-1,1])for(const b of [-1,1])box(x+a*3.1*s,(380-330)/2,z+b*3.1*s,1.4,710,1.4,ink) // corner reeds
+  box(x,425,z,5*s,90,5*s,umber)                                 // the upper shaft, stepped in
+  // A lit slot runs up each face that looks into the district: a thread of lamplight from the
+  // floor to the deck, so the cordon reads as a line of light towers from anywhere inside.
+  const faces=[]
+  if(x===W)faces.push([1,0]);if(x===E)faces.push([-1,0]);if(z===N)faces.push([0,1]);if(z===S)faces.push([0,-1])
+  for(const [fx,fz] of faces)for(const [y0,y1] of [[-310,-205],[-195,-65],[-55,75],[85,215],[225,345]]){
+   const h=y1-y0,o=3.5*s+.3
+   box(x+fx*o,(y0+y1)/2,z+fz*o,fx?.4:1.8,h,fz?.4:1.8,lantern)
+   glow(x+fx*(o+2),(y0+y1)/2,z+fz*(o+2),22,0xffb361,.3)
+  }
+  // Galleries: a bronze ring and a red lamp at each corner; the lamps keep the line legible
+  // from the floor to the deck, the galleries step the shaft down in scale as it rises.
+  for(const y of [-200,-60,80,220,350,468]){
+   const r=(y>380?3.2:4.4)*s
+   box(x,y,z,2*r+1.6,1.4,2*r+1.6,bronze)
+   for(const a of [-1,1])for(const b of [-1,1])box(x+a*r,y+1.6,z+b*r,1.1,1.6,1.1,red)
+   // The halo hangs off the inner face, so the shaft never swallows it.
+   for(const [fx,fz] of faces)glow(x+fx*(r+2.5),y+2,z+fz*(r+2.5),corner?34:28,red,1.5)
+  }
+  // Lantern, stepped cap and needle above the cloud deck.
+  box(x,476,z,6*s,1,6*s,bronze)
+  box(x,481,z,3.6*s,9,3.6*s,lantern)
+  for(const a of [-1,1])for(const b of [-1,1])box(x+a*1.8*s,481,z+b*1.8*s,.7,9,.7,ink)
+  box(x,486.5,z,5.4*s,1.2,5.4*s,bronze)
+  box(x,489,z,3.4*s,3.6,3.4*s,umber);box(x,492.5,z,2*s,3.4,2*s,umber)
+  box(x,507,z,.8,26,.8,ink)
+  box(x,521,z,1.6,2.2,1.6,red)
+  glow(x,481,z,16*s,0xffc27a,.55)
+  glow(x,521.5,z,corner?22:17,red,1)
  }
 }
 
