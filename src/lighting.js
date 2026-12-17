@@ -54,11 +54,10 @@ float exposed(vec3 p,vec3 N){
 }
 vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist, vec3 surfaceP){
  vec3 V=normalize(cameraPosition-p);
- float skyAO=cityAOAt(p+N*3.5);
  float light=exposed(p,N);
  float face=max(0.,dot(moon,N));
  float dark=1.-smoothstep(.19,.58,max(old.r,max(old.b,old.g)));
- float wet=smoothstep(.17,.78,n(surfaceP.xz*.26+vec2(.03,surfaceP.y*.033)))*mix(.22,1.,skyAO);
+ float wet=smoothstep(.17,.78,n(surfaceP.xz*.26+vec2(.03,surfaceP.y*.033)));
  float rim=pow(1.-max(0.,dot(N,V)),3.);
  // Moonlight is laid in shaped pools: one sweep across the city decides which
  // masses it finds, so neighbouring blocks share a light or share a shadow.
@@ -71,9 +70,9 @@ vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist, vec3 surfaceP){
  // r5-air: down in the canyons the ink loses its blue: petrol-dark, keyed by the lamps, not a teal cast.
  float lowK=1.-smoothstep(-200.,40.,p.y);
  vec3 ink=mix(c,v*mix(vec3(.66,.82,1.2),vec3(.86,.88,1.02),lowK),.45)*mix(vec3(.5,.58,.8),vec3(.55,.56,.64),lowK);
- ink=mix(ink,vec3(.013,.017,.036),.3*(1.-pool))*mix(.28,1.,skyAO);
- vec3 surface=mix(ink,c*vec3(1.22,1.34,1.46)*mix(.55,1.,skyAO),key);
- vec3 cool=vec3(.38,.74,.93)*(1.-.55*lowK)*mix(.3,1.,skyAO); // r5-air + T4 skyAO
+ ink=mix(ink,vec3(.013,.017,.036),.3*(1.-pool));
+ vec3 surface=mix(ink,c*vec3(1.22,1.34,1.46),key);
+ vec3 cool=vec3(.38,.74,.93)*(1.-.55*lowK); // r5-air
  float edge=light*face*((.4+.9*wet)*(.5+.5*pool)+.3*rim);
  surface+=vec3(.03,.048,.066)*key*(.55+.8*wet);
  surface+=cool*(.1*edge+.026*max(0.,-N.y));
@@ -82,7 +81,7 @@ vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist, vec3 surfaceP){
  vec3 breath=mix(vec3(.04,.11,.14),vec3(.12,.07,.03),1.-smoothstep(-320.,-170.,p.y));
  surface+=breath*(abyss*(.2+.6*max(0.,-N.y))+sh.x*(.55+.45*wet))*(1.-.5*key);
  // Ember from the sky: on the crowns where the sweep allows, lower inside its shafts.
- float em=max(high*(.25+.75*pool),sh.y*smoothstep(-140.,40.,p.y))*mix(.08,1.,skyAO);
+ float em=max(high*(.25+.75*pool),sh.y*smoothstep(-140.,40.,p.y));
  surface+=vec3(.32,.072,.03)*(.19+.81*wet)*em*max(0.,.48+.52*N.x);
  vec3 lit=mix(c,surface,dark);
  // Knife edges take the colour of whatever light finds them.
