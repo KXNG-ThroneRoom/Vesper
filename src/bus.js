@@ -100,8 +100,11 @@ export const busGLSL=`
   c=max(c,0.);
   vec3 l=normalize(busSpotP.xyz-p);
   float lam=.2+.8*max(dot(N,l),0.);
-  vec3 alb=c*.6/(busY(c)+.12);          // what the surface would reflect: dark stays dark, lit things saturate
-  return c+busSpotC.rgb*(s*lam)*(alb+.02);
+  vec3 alb=c*.8/(busY(c)+.35);          // what the surface would reflect: dark stays dark, ink stays legible
+  vec3 r=c+busSpotC.rgb*(s*lam)*(alb+.02);
+  // r6-eye follow-up: a shoulder instead of a clip, so a lit glider or wall keeps its detail
+  float y0=busY(c),y=busY(r),k=max(y0,.5);
+  return y>k?r*((k+(y-k)/(1.+(y-k)/.6))/y):r;
  }
  // 1. One key, one fill, one bounce.
  vec3 busLight(vec3 c,vec3 p,vec3 N){
@@ -121,7 +124,10 @@ export const busGLSL=`
   T+=deck*mf*vec3(.3,.28,.38);
   vec3 A=(up*open*BUS_KEY+dn*(.45+.55*floorL)*BUS_BOUNCE+deck*mf*vec3(.68,.52,.54))*.016;
   vec3 r=mix(c,c*T+A,near*(1.-e));
-  return e<1.?mix(r,busSpot(r,p,N),1.-e):r; // r6-eye: the searchlight, where it lands
+  // r6-eye: the searchlight, where it lands. Only true emitters (m past 1) are spared: a glider lit
+  // by its own lamps (m about .9) must still catch it.
+  float es=smoothstep(1.,1.6,m);
+  return es<1.?mix(r,busSpot(r,p,N),1.-es):r;
  }
  // The haze seen from the floor in a direction of elevation y: petrol-amber gloom toward the walls,
  // a dull ember straight up where the sky glows through (the sky dome's pit veil uses it too).

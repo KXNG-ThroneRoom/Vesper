@@ -42,6 +42,7 @@ const COLD=[.88,.94,1] // the eye's light: colder than any lamp in the city
 // and 'blimp' follow moving things. Lines of sight measured from the lens (tools/eye-poi.mjs).
 const PATROL=[
  {at:[0,1,-14],hold:9,drift:3,slew:4.5,name:'terrace'},
+ {at:[0,40.5,21.5],hold:6,drift:1.5,slew:3,name:'board-expected'},    // the great board behind the terrace
  {sweep:[[-6,-30,-300],[2,-26,-150]],hold:10,slew:4,name:'avenue'},
  {at:[-70,-118,-150],hold:8,drift:4,slew:4,name:'lamplighters-bridge'},
  {at:[-50,-28,-161],hold:6,drift:2,slew:3.5,name:'window'},
@@ -51,6 +52,7 @@ const PATROL=[
  {at:[30,-111,-300],hold:7,drift:5,slew:4,name:'belfry-cut'},
  {sweep:[[-40,63,-249],[-104,93,-298]],hold:8,slew:4,name:'facades'},
  {at:[100,17,-210],hold:6,drift:2,slew:4,name:'window'},
+ {at:[131,97.5,-145],hold:6,drift:1.5,slew:4,name:'board-unrecorded'}, // the gilt great board on the circuit
  {at:[-48,-118,-181],hold:7,drift:6,slew:4,name:'market'},
  {at:[-171,-32,-323],hold:6,drift:3,slew:4.5,name:'window'},
 ]
@@ -353,7 +355,7 @@ const LIGHT_VERT=`
    if(kind<1.5){
     vec3 toCam=normalize(cameraPosition-lensP);
     vIn=smoothstep(.985,.9995,dot(toCam,beamD.xyz));
-    size=mix(clamp(dc*.03,1.2,9.),clamp(dc*.06,3.,20.),vIn*vIn);
+    size=mix(clamp(dc*.03,1.2,9.),clamp(dc*.042,2.5,12.),vIn*vIn); // r6-eye follow-up: capped when it stares at you
    }
    vec3 R=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]),U=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
    p=c+(R*corner.x+U*corner.y)*size+normalize(cameraPosition-c)*(kind<1.5?min(2.5,dc*.1):.3);
@@ -362,7 +364,7 @@ const LIGHT_VERT=`
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
  }`
 const LIGHT_FRAG=`
- uniform vec4 beamA,beamD,eyeLook;uniform float beamL,beamI,beamInside,clock;uniform vec3 lensP;
+ uniform vec4 beamA,beamD,eyeLook;uniform float beamL,beamI,beamInside,beamNear,clock;uniform vec3 lensP;
  varying vec3 vW;varying vec4 vK,vC;varying float vIn;
  ${busGLSL}
  ${FLICKER_GLSL}
@@ -432,16 +434,23 @@ const LIGHT_FRAG=`
     float dash=smoothstep(0.,.05,along)*(1.-smoothstep(.16,.24,along));
     rain+=across*dash*beamAt(X,A,D,tn)*1.1/(1.+Dk*.03);
    }
-   float ph=.55+2.6*pow(max(dot(-r,D),0.),8.);
-   c=COLD*beamI*(sum*.05*ph+rain*min(.5+ph*.5,1.4));
+   // Forward scatter brightens the shaft seen back toward the lens; in or near the cone (beamNear)
+   // most of that bloom goes, the rain dims, and a soft clip keeps the whole shaft under a ceiling
+   // that drops from 1.1 to .6 there, so the glider and the frame stay readable when it locks on.
+   float ph=.55+2.6*(1.-.65*beamNear)*pow(max(dot(-r,D),0.),8.);
+   c=COLD*beamI*(sum*.05*ph+rain*min(.5+ph*.5,1.4)*(1.-.45*beamNear));
+   float cap=mix(1.1,.6,beamNear);
+   c=cap*(1.-exp(-c/cap));
    vec3 mid=O+r*(.5*(t0+t1));
    c*=1.-.75*busAir(mid,distance(mid,O)).a;
   }else{
    vec2 q=vK.xy;float r2=dot(q,q);
    if(r2>1.)discard;
    if(kind<1.5){
-    float core=exp(-r2*40.),halo=exp(-r2*6.)*.3,streak=exp(-q.y*q.y*900.)*exp(-abs(q.x)*3.)*(.2+vIn);
-    c=COLD*eyeLook.x*(core*2.+halo*.8+streak)*(.45+vIn*.9);
+    // a hard white core with a soft-clipped rim: dazzling straight down the beam, never a white-out
+    float core=exp(-r2*40.),halo=exp(-r2*6.)*.3*(1.-.5*vIn),streak=exp(-q.y*q.y*900.)*exp(-abs(q.x)*3.)*(.2+.5*vIn);
+    float g=eyeLook.x*(core*2.+halo*.8+streak)*(.45+vIn*.9);
+    c=COLD*1.4*(1.-exp(-g/1.4));
    }else{
     float f=kind<2.5?1.:kind<3.5?vesperFlicker(floor(vC.w/8.),mod(vC.w,8.),clock):eyeLook.z;
     c=vC.rgb*exp(-r2*5.)*(1.-r2)*.55*f;
@@ -483,7 +492,7 @@ export function eye(scene,u,world,{track}={}){
   atlasSlot:{value:new T.Vector2(...atlas.slot)},
   beamA:{value:new T.Vector4(...C,0)},
   beamD:{value:new T.Vector4(0,0,1,.05)},
-  beamL:{value:100},beamI:{value:1},beamInside:{value:0},
+  beamL:{value:100},beamI:{value:1},beamInside:{value:0},beamNear:{value:0},
   lensP:{value:new T.Vector3(...C)},
  }
  const solid=new T.Mesh(W.geometry(),new T.ShaderMaterial({uniforms:uni,vertexShader:SOLID_VERT,fragmentShader:SOLID_FRAG,side:T.DoubleSide}))
@@ -630,6 +639,9 @@ export function eye(scene,u,world,{track}={}){
   const s=cam.x*uni.beamD.value.x+cam.y*uni.beamD.value.y+cam.z*uni.beamD.value.z
   const rho=Math.sqrt(Math.max(0,cam.lengthSq()-s*s))
   uni.beamInside.value=s>uni.beamA.value.w&&s<uni.beamL.value&&rho<s*uni.beamD.value.w*1.12?1:0
+  // how close the camera is to the shaft: 1 inside, 0 beyond three radii (or behind the lens)
+  const along=s>uni.beamA.value.w&&s<uni.beamL.value+30
+  uni.beamNear.value=along?1-smooth(clampv((rho/(Math.max(s,1)*uni.beamD.value.w*1.12)-1)/2,0,1)):0
  }
  solid.onBeforeRender=(r,sc,camera)=>{if(u.clock)update(u.clock.value,camera)}
  globalThis.vesperEyeStep=()=>{if(u.clock)update(u.clock.value,null)} // inspection tools: step the brain without drawing

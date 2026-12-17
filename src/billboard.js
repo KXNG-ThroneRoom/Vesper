@@ -24,7 +24,7 @@ export const SITES=[
  {p:[-92.49,-68.39,-97.98],n:[1,0],W:13,kind:'civic',text:['STAY IN','THE LIGHT']},
  {p:[-45.96,-35.79,-148.7],n:[.361,-.932],W:13,kind:'civic',text:['EVERY WINDOW','A WITNESS']},
  {p:[141.78,75.45,-354.05],n:[0,-1],W:13,kind:'civic',text:['A CLEAN LIGHT','FEARS NOTHING']},
- {p:[-55.87,-11.56,-449.23],n:[0,1],W:13,kind:'civic',text:['NO ONE','IS FORGOTTEN']},
+ {p:[-55.87,-11.56,-449.23],n:[0,1],W:9,kind:'civic',text:['NO ONE','IS FORGOTTEN']}, // 13 m no longer fits the wall
  {p:[77.49,-39.38,-297.8],n:[-1,0],W:13,kind:'shabby',text:['WORK','IS WARMTH']},
  {p:[-121.86,-99.64,-135.48],n:[0,-1],W:13,kind:'shabby',text:['REPORT','IDLE HANDS']},
  {p:[-60.28,-89.61,-154.13],n:[-.932,-.362],W:13,kind:'shabby',text:['WHAT IS HIDDEN','IS OWED']},
@@ -37,6 +37,14 @@ export const SITES=[
  {p:[77.49,-301.75,-338],n:[-1,0],W:9,kind:'painted',text:['DARKNESS IS','A CONFESSION']},
  {p:[-206.66,-308,-197],n:[.932,.362],W:9,kind:'painted',text:['REPORT','IDLE HANDS']},
  {p:[-107.99,-299,-141],n:[1,0],W:9,kind:'shabby',text:['WORK','IS WARMTH']},
+ // r6-eye follow-up (tools/eye-sites2.mjs): three great boards the circuit flies straight at, two of
+ // them on the Belfry's patrol (PATROL 'board-expected' and 'board-unrecorded' in src/eye.js), and
+ // two official notices for Accord Square, on the tower face behind the Sterling Reserve.
+ {p:[0,40,22.22],n:[0,-1],W:30,kind:'civic',text:['YOU WERE','EXPECTED']},
+ {p:[131.02,97.15,-144.44],n:[0,-1],W:30,kind:'gilt',text:['NOTHING YOU DO','GOES UNRECORDED']},
+ {p:[60.6,60,-74.41],n:[0,-1],W:26,kind:'civic',text:['LOOK UP','AND BE SEEN']},
+ {p:[269.37,141.47,-553.49],n:[0,1],W:18,kind:'gilt',text:['ACCORD IS','ITS OWN REWARD']},
+ {p:[234.53,112,-553.49],n:[0,1],W:14,kind:'gilt',text:['YOUR DEBTS ARE','HELD IN TRUST']},
 ]
 const KIND={gilt:0,civic:1,shabby:2,painted:3}
 const ASPECT=403/164 // the atlas slot; every board is drawn at this shape
@@ -130,12 +138,12 @@ function drawBoard(g,x,y,w,h,s,i){
   const gold=g.createLinearGradient(0,y,0,y+h);gold.addColorStop(0,'#f3d58a');gold.addColorStop(.5,'#c08f3c');gold.addColorStop(1,'#e8c070')
   g.strokeStyle=gold;g.lineWidth=4;g.strokeRect(x+7,y+7,w-14,h-14);g.lineWidth=1.5;g.strokeRect(x+14,y+14,w-28,h-28)
   for(const [cx,cy,sx,sy] of[[x+14,y+14,1,1],[x+w-14,y+14,-1,1],[x+14,y+h-14,1,-1],[x+w-14,y+h-14,-1,-1]]){g.fillStyle=gold;g.fillRect(cx,cy,sx*12,sy*3);g.fillRect(cx,cy,sx*3,sy*12)}
-  emblem(g,x+h*.5,y+h*.5,h*.3,'#d8ad58','#fff3c8')
-  const tx=x+h*.95+(w-h*.95-20)/2,tw=w-h*.95-34
+  emblem(g,x+h*.42,y+h*.5,h*.26,'#d8ad58','#fff3c8')
+  const tx=x+h*.78+(w-h*.78-20)/2,tw=w-h*.78-30
   g.fillStyle=gold
-  const sz=fit(g,[l1,l2],z=>`600 ${z}px ${SERIF}`,tw,h*.66,1.05,.06)
+  const sz=fit(g,[l1,l2],z=>`600 ${z}px ${SERIF}`,tw,h*.66,1.05,.03)
   g.font=`600 ${sz}px ${SERIF}`
-  spaced(g,l1,tx,y+h*.34,sz*.06);spaced(g,l2,tx,y+h*.34+sz*1.05,sz*.06)
+  spaced(g,l1,tx,y+h*.34,sz*.03);spaced(g,l2,tx,y+h*.34+sz*1.05,sz*.03)
   g.font=`500 ${h*.065}px ${SERIF}`;spaced(g,'THE BOARD OF HOURS',tx,y+h*.86,h*.02)
   return
  }
@@ -211,7 +219,7 @@ export function billboards(W,S,atlas){
  const FRAME={gilt:rgb(0x9c7434),civic:rgb(0x1e1c1e),shabby:rgb(0x2b2119)}
  SITES.forEach((s,i)=>{
   const k=KIND[s.kind],n=[s.n[0],0,s.n[1]],t=[s.n[1],0,-s.n[0]],up=[0,1,0] // t: the viewer's right
-  const H=s.W/ASPECT,off=s.kind==='painted'?.12:.95
+  const H=s.W/ASPECT,off=s.kind==='painted'?.12:1.5,sc=Math.max(1,s.W/16) // sc: great boards get heavier frames and lamps
   const c=v3.add(s.p,v3.mul(n,off))
   const P=(u,v,o=0)=>v3.add(v3.add(v3.add(c,v3.mul(t,u)),v3.mul(up,v)),v3.mul(n,o))
   const [u0,v0,u1,v1]=atlas.rect(i)
@@ -223,24 +231,25 @@ export function billboards(W,S,atlas){
   if(s.kind==='painted')return
   // frame, backing rails and brackets to the wall
   W.with({part:PART.still,mat:s.kind==='gilt'?MAT.brass:MAT.frame,tint:FRAME[s.kind],seed:i},()=>{
-   const fw=s.kind==='gilt'?.42:.3
+   const fw=(s.kind==='gilt'?.42:.3)*sc
    W.box(P(0,H/2+fw/2,0),[s.W/2+fw,fw/2,.16],t,up,n)
    W.box(P(0,-H/2-fw/2,0),[s.W/2+fw,fw/2,.16],t,up,n)
    for(const sx of[-1,1])W.box(P(sx*(s.W/2+fw/2),0,0),[fw/2,H/2,.16],t,up,n)
    W.box(P(0,0,-.45),[s.W/2,H/2,.12],t,up,n)                  // the backing panel
-   for(const u of[-s.W*.36,0,s.W*.36])W.box(P(u,0,-.7),[.14,H/2+.2,.28],t,up,n)
+   // stood 1.5 m off the wall, clear of the piers' metal fins (0.9 m, src/details.js); rails back to the wall
+   for(const u of[-s.W*.36,0,s.W*.36])W.box(P(u,0,-(off+.45)/2),[.14*sc,H/2+.2,(off-.45)/2],t,up,n)
    if(s.kind==='gilt'){ // a stepped Deco crest
-    W.box(P(0,H/2+fw+.35,0),[s.W*.18,.35,.12],t,up,n)
-    W.box(P(0,H/2+fw+.9,0),[s.W*.08,.25,.1],t,up,n)
+    W.box(P(0,H/2+fw+.35*sc,0),[s.W*.18,.35*sc,.12*sc],t,up,n)
+    W.box(P(0,H/2+fw+.9*sc,0),[s.W*.08,.25*sc,.1*sc],t,up,n)
    }
   })
   // gooseneck lamps over the top edge, aimed back at the face
   const lamps=Math.max(2,Math.round(s.W/4.5)),lampCol=s.kind==='gilt'?[1,.86,.62]:s.kind==='civic'?[1,.8,.56]:[1,.7,.42]
   for(let j=0;j<lamps;j++){
-   const u=(j+.5)/lamps*s.W-s.W/2,root=P(u,H/2+.15,0),head=P(u,H/2+.65,1.5)
-   W.with({part:PART.still,mat:MAT.cowl,tint:FRAME[s.kind],seed:i},()=>{W.bar(root,P(u,H/2+.75,.4),.09);W.bar(P(u,H/2+.75,.4),head,.09);W.box(head,[.28,.14,.22],t,up,n)})
-   W.with({part:PART.still,mat:MAT.bulb,tint:lampCol,seed:i,flag:1+k},()=>W.box(v3.add(head,[0,-.15,0]),[.18,.04,.13],t,up,n))
-   S.halo(v3.add(head,v3.add([0,-.35,0],v3.mul(n,-.2))),1.4+s.W*.04,lampCol,3,i,k)
+   const u=(j+.5)/lamps*s.W-s.W/2,root=P(u,H/2+.15*sc,0),head=P(u,H/2+.65*sc,1.5*sc)
+   W.with({part:PART.still,mat:MAT.cowl,tint:FRAME[s.kind],seed:i},()=>{W.bar(root,P(u,H/2+.75*sc,.4*sc),.09*sc);W.bar(P(u,H/2+.75*sc,.4*sc),head,.09*sc);W.box(head,[.28*sc,.14*sc,.22*sc],t,up,n)})
+   W.with({part:PART.still,mat:MAT.bulb,tint:lampCol,seed:i,flag:1+k},()=>W.box(v3.add(head,[0,-.15*sc,0]),[.18*sc,.04*sc,.13*sc],t,up,n))
+   S.halo(v3.add(head,v3.add([0,-.35*sc,0],v3.mul(n,-.2*sc))),1.4+s.W*.04,lampCol,3,i,k)
   }
  })
  return SITES.length
