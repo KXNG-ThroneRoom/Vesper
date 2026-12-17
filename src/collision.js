@@ -17,6 +17,33 @@ const CLEAR=2.4
 const [rx,ry,rz]=rail.origin
 const TRACK={at:[rx,ry+5.5,rz],turn:rail.turn,size:rail.clearance}
 
+// r7-roads: tunnel bores. Oriented boxes the roads cut through towers (src/roads.js fills the list):
+// {c, dir:[x,z], hl, hw, slope, lo, hi}. A solid that meets a bore is ignored while the sphere's
+// centre is inside it (or within REACH of either mouth, along the bore); the tunnel lining stays solid.
+export const voids=[]
+// r7-roads: the train loop's bore through the West Tower (x -274..-262, y -42..-26, z -384.5..-329.5),
+// in the same form, so the glider can follow the train through it.
+voids.push({c:[-268,-42,-357],dir:[0,1],hl:27.5,hw:6,slope:0,lo:0,hi:16})
+const REACH=3.2
+function inVoid(x,y,z,grow=0){
+  for(const v of voids){
+    const dx=x-v.c[0],dz=z-v.c[2],s=dx*v.dir[0]+dz*v.dir[1],l=dz*v.dir[0]-dx*v.dir[1]
+    if(Math.abs(s)>v.hl+REACH||Math.abs(l)>v.hw+grow)continue
+    const y0=v.c[1]+v.slope*s
+    if(y>y0+v.lo-grow&&y<y0+v.hi+grow)return true
+  }
+  return false
+}
+function meetsVoid(b){
+  for(const v of voids){
+    const ex=Math.abs(v.dir[0])*v.hl+Math.abs(v.dir[1])*v.hw,ez=Math.abs(v.dir[1])*v.hl+Math.abs(v.dir[0])*v.hw
+    const ylo=v.c[1]+v.lo-Math.abs(v.slope)*v.hl,yhi=v.c[1]+v.hi+Math.abs(v.slope)*v.hl
+    const [x0,x1]=boxBound(b,0),[y0,y1]=boxBound(b,1),[z0,z1]=boxBound(b,2)
+    if(x1>v.c[0]-ex&&x0<v.c[0]+ex&&y1>ylo&&y0<yhi&&z1>v.c[2]-ez&&z0<v.c[2]+ez)return true
+  }
+  return false
+}
+
 // Scratch shared by the sweep: origin, unit heading, radius, best hit so far, nearest point.
 let ox,oy,oz,ux,uy,uz,rad,best,hit,hx,hy,hz,qx,qy,qz,deep
 
@@ -163,7 +190,7 @@ function open(near,item){
 
 export function createWorld(scene){
   scene.updateMatrixWorld(true)
-  const boxes=[],faces=[]
+  const boxes=[],faces=[],kept=[]
   const m=new T.Matrix4(),a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),n=new T.Vector3()
   // A unit cube under m is an oriented box. Rails, posts, trims and ornaments are too slight to keep.
   function block(m){
@@ -183,14 +210,18 @@ export function createWorld(scene){
       }
     }else if(o.isMesh&&o.geometry.getAttribute('tint')){
       // Painted quads. The sky, the paving and the halos carry no tint and are passed over.
-      const at=o.geometry.getAttribute('position')
+      // r7-roads: tunnel lining (userData.lining) lies inside the towers: never buried, finer kept.
+      const at=o.geometry.getAttribute('position'),lining=!!o.parent?.userData.lining||!!o.userData.lining
+      const area=lining?.4:FACE
       for(let i=0;i<at.count;i+=3){
         a.fromBufferAttribute(at,i).applyMatrix4(o.matrixWorld)
         b.fromBufferAttribute(at,i+1).applyMatrix4(o.matrixWorld).sub(a)
         c.fromBufferAttribute(at,i+2).applyMatrix4(o.matrixWorld).sub(a)
         const twice=n.crossVectors(b,c).length()
-        if(twice<FACE*2||twice<WIDTH*Math.max(b.length(),c.length(),b.distanceTo(c)))continue
-        faces.push([a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z])
+        if(twice<area*2||twice<WIDTH*Math.max(b.length(),c.length(),b.distanceTo(c)))continue
+        const tri=[a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z]
+        if(lining&&inVoid(a.x+(b.x+c.x)/3,a.y+(b.y+c.y)/3,a.z+(b.z+c.z)/3,2))kept.push(tri)
+        else if(twice>=FACE*2)faces.push(tri)
       }
     }
   })
@@ -209,9 +240,18 @@ export function createWorld(scene){
     })
     return inside
   }
-  const solids=pack(boxes.filter((q,i)=>!buried(corners(q),i)&&open(nearBox,q)),15,boxBound)
-  const shells=pack(faces.filter(f=>!buried(points(f),-1)&&open(nearTri,f)),9,triBound)
-  const intoBox=i=>sweep(nearBox,solids.data,i*15),intoTri=i=>sweep(nearTri,shells.data,i*9)
+  const solidList=boxes.filter((q,i)=>!buried(corners(q),i)&&open(nearBox,q))
+  const solids=pack(solidList,15,boxBound)
+  const shells=pack(faces.filter(f=>!buried(points(f),-1)&&open(nearTri,f)).concat(kept.filter(f=>open(nearTri,f))),9,triBound)
+  // r7-roads: solids a bore passes through; a contact with one is dropped inside the bore.
+  const carved=voids.length?Uint8Array.from(solidList,meetsVoid):new Uint8Array(solidList.length)
+  const intoBox=i=>{
+    if(!carved[i])return sweep(nearBox,solids.data,i*15)
+    const b0=best,h0=hit,n0=[hx,hy,hz]
+    sweep(nearBox,solids.data,i*15)
+    if(best!==b0&&inVoid(ox+ux*best,oy+uy*best,oz+uz*best)){best=b0;hit=h0;[hx,hy,hz]=n0}
+  }
+  const intoTri=i=>sweep(nearTri,shells.data,i*9)
 
   // Earliest contact of a sphere swept from start to end: {t, normal}, or null if the way is clear.
   function cast(start,end,radius){

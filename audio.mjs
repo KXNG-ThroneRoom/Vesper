@@ -284,6 +284,11 @@ try {
     if (want('works')) await run('works-solo', WS, `window.render(${WS}, t => [80, ${'-321 + 261 * Math.min(1, Math.max(0, (t - 12) / 65))'}, -380], 7, [], null, {sirenAt: 1e9, wall: ${wall + 600000}, solo: ['forgeS', 'millS']})`, ww, false)
     if (want('works')) await run('rag-fair-solo', 40, `window.render(40, () => [-58, -321, -372], 7, [], null, {sirenAt: 1e9, wall: ${wall + 600000}, solo: ['forgeS', 'millS']})`, [['settled', 2, 40]], false)
     if (want('works')) await run('terrace-works-solo', 40, `window.render(40, () => [0, 2, -10], 7, [], null, {sirenAt: 1e9, wall: ${wall + 600000}, solo: ['forgeS', 'millS']})`, [['settled', 2, 40]], false)
+    // 7. r7-roads: along Meridian Way through the Hotel Bore at 10 m/s (x 40 -> -200, y -145, z -302;
+    // the bore runs x -19 -> -151), with the tunnel and with its acoustics muted for comparison.
+    const TS = 26, tw = [['open road', 2, 5], ['mouth', 5.4, 7.4], ['inside', 8, 18], ['west alley', 20, 26]]
+    if (want('tunnel')) await run('tunnel', TS, `window.render(${TS}, t => [40 - 10 * t, -145, -302], 7, [], null, {sirenAt: 1e9, wall: ${wall + 600000}})`, tw)
+    if (want('tunnel')) await run('tunnel-dry', TS, `window.render(${TS}, t => [40 - 10 * t, -145, -302], 7, ['tun', 'tunMusic'], null, {sirenAt: 1e9, wall: ${wall + 600000}})`, tw, false)
   } else {
   let worst = 0
   const SECS = 26
