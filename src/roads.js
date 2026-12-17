@@ -306,7 +306,7 @@ export function roads({quad}){
    if(!farEnd)for(let i=i0+8;i<i1-4;i+=30){
     const q=P[i],f=[q.t[0],0,q.t[2]],k=Math.round((i-i0)/30)
     if(k%2===0){
-     for(const o of[-LANE/2-.18,LANE/2+.18]){const c=at(P,i,o,9.4);block(c,f,q.r,.08,.42,.42,C.ink)
+     for(const o of[-LANE/2-.18,LANE/2+.18]){const c=at(P,i,o,10.1);block(c,f,q.r,.08,.42,.42,C.ink)
       LAMPS.push([c[0]+f[0]*.1,c[1],c[2]+f[2]*.1,.38,0x4dff8a,.65,0]);LAMPS.push([c[0]-f[0]*.1,c[1],c[2]-f[2]*.1,.38,0x4dff8a,.65,0])}
     }else{
      const s=k%4===1?1:-1,c=at(P,i,s*(W-.05),2.4)
@@ -401,9 +401,15 @@ export function roads({quad}){
  // cantilever under every lap every 30°, and a crown lamp.
  const U=ROADS.find(r=>r.spiral),S=U.spiral
  {
-  const c=[S.c[0],0,S.c[1]],bot=-325,topY=S.top+4
+  // The drum hangs from the top lap and stops under the lowest one in a stepped bronze finial,
+  // so the floor below stays the stockyard's (r7-labour: coal heap, jib and belts).
+  const c=[S.c[0],0,S.c[1]],bot=S.bottom-9,topY=S.top+4
   prism([c[0],bot,c[2]],[c[0],topY,c[2]],6.5,C.stone,16,C.cap)
-  for(let y=bot+20;y<topY;y+=24)prism([c[0],y,c[2]],[c[0],y+1.2,c[2]],7.1,C.brass,16)
+  for(let y=bot+8;y<topY;y+=24)prism([c[0],y,c[2]],[c[0],y+1.2,c[2]],7.1,C.brass,16)
+  prism([c[0],bot-2.2,c[2]],[c[0],bot,c[2]],4.6,C.brass,16,C.brass)
+  prism([c[0],bot-4.6,c[2]],[c[0],bot-2.2,c[2]],2.4,C.stone2,12,C.brass)
+  prism([c[0],bot-6.5,c[2]],[c[0],bot-4.6,c[2]],.8,C.brass,8,C.lamp)
+  LAMPS.push([c[0],bot-6.8,c[2],1.6,C.glow,.8,0])
   const R=roadPath(U)
   for(let i=0;i<R.n;i+=3){
    const q=R.P[i],dx=q.p[0]-c[0],dz=q.p[2]-c[2],rr=Math.hypot(dx,dz)
