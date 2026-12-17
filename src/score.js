@@ -37,7 +37,7 @@ export function createScore() {
 
 function connectScore(ctx, samples) {
   const {rainBuf, windBuf, crackleBuf, thumpBuf, tapBuf, brushBuf, irBuf, cityIR, trainBuf, steamBuf, marketBuf, chasmBuf, airBuf,
-    dripBuf, creakBuf, fireBuf, tickBuf} = samples;
+    dripBuf, creakBuf, fireBuf, tickBuf, forgeBuf, millBuf} = samples;
   const rnd = Math.random;
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
   const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -311,6 +311,14 @@ function connectScore(ctx, samples) {
   const tickSrc = loopSrc(tickBuf);
   const tickS = spatial(tickSrc, 5, 1, 9000);
 
+  // The Undercity (r6-under): the Crucible Works smithy's two anvils, and the works at large
+  // (furnace blast, steam engine, belt). Positions are UNDERCITY.forge / .foundry in undercity.js.
+  const forgeSrc = forgeBuf ? loopSrc(forgeBuf) : null;
+  const forgeS = forgeSrc ? spatial(forgeSrc, 9, 1, 9000) : null;
+  const millSrc = millBuf ? loopSrc(millBuf) : null;
+  const millS = millSrc ? spatial(millSrc, 22, 1, 3000) : null;
+  const FORGE = [92, -322, -383], WORKS = [160, -316, -408];
+
   // The Loggia of Hours clock (the ivory face on the Wick's first setback, spine.js) strikes
   // the player's real local time. Close and soft at the Loggia; a faint, dark, reverberant
   // trace of it carries across the mid city and the Terrace, and dies out above and below.
@@ -436,7 +444,7 @@ function connectScore(ctx, samples) {
 
   const trainStart = ctx.currentTime;
   for (const s of [trainSrc, steamSrc, marketSrc, chasmSrc, airSrc, dripSrc, yardChatSrc, troughSrc,
-    creakSrc, fireSrc, roofChatSrc, tickSrc, singSrc, galeSrc]) s.start(trainStart);
+    creakSrc, fireSrc, roofChatSrc, tickSrc, singSrc, galeSrc, forgeSrc, millSrc]) s?.start(trainStart);
 
   const K = {
     rec: knob(recGain.gain, 0.003), recTone: knob(tone.frequency, 25), crackle: knob(crackleGain.gain, 0.003), rev: knob(revRet.gain, 0.003),
@@ -610,6 +618,11 @@ function connectScore(ctx, samples) {
     place(gramS, WX + 17.5, WICK.tallow + 1.2, WZ + 6, 0.05, 0);
     place(tickS, WX + 4.05, WICK.loggia + 12, WZ, 0.45, 0);
     place(singS, WX, WICK.belvedere + 3.5, WZ, 0.25, 8);
+
+    // The Undercity's works: heard on the floor and up the lower canyon, gone by the city band.
+    const works = smooth(-110, -250, L.y);
+    if (forgeS) place(forgeS, FORGE[0], FORGE[1], FORGE[2], 0.5 * works, 6);
+    if (millS) place(millS, WORKS[0], WORKS[1], WORKS[2], 0.3 * works, 30);
 
     // Height: the chasm opens below, wind and exposed rain above, air with speed.
     const depth = smooth(-30, -280, L.y), alt = smooth(-60, 190, L.y);
