@@ -152,6 +152,7 @@ export function sky(uniforms){
   // the same dull ember that the high stone fades to, with the red glowing through it.
   // r4-bus: the same veil the walls fade into (busAir street mode), so the slot is no cut-out.
   c=mix(c,busPit(d.y),.93*pit);
+  c+=busCrack(d)*pit; // r5-air: the slot of sky is a thin bright crack seen from the floor
   // ...and the red smoulders far above, brightest straight overhead.
   c+=vec3(.36,.075,.035)*pow(max(d.y,0.),6.)*.3*pit;
   gl_FragColor=vec4(max(c,vec3(.003)),1.);
@@ -482,6 +483,7 @@ export function paint(uniforms,boxes,kind){
   if(cameraPosition.y>290.){ // r3-clouds: was 330–430, matches the sky dome
    sea=cloudSea(cameraPosition,(world-cameraPosition)/max(dist,1e-3),dist);
    sea.a*=smoothstep(290.,390.,cameraPosition.y);
+   sea.a=min(1.,sea.a*1.035); // r5-air: no ghost of an arris drawn through a full bank
    if(sea.a>.996){gl_FragColor=vec4(sea.rgb,1.);return;}
   }
   vec2 wall=vec2(world.x+world.z*.83,world.y);
@@ -594,36 +596,41 @@ export function paint(uniforms,boxes,kind){
    c+=edgeTint*line*found*top*1.5;
   }
   #endif
-  float fd=dist;
+  float fd=dist,flats=0.;
   #ifdef BOXES
    // Far blocks take one atmospheric value each, so the city stacks into
    // flat painted planes rather than a smooth camera-centred gradient.
-   fd=mix(dist,distance(mid,cameraPosition),.75*smoothstep(140.,420.,dist));
+   // r5-air: beyond the district every block is one plane, and the veil steps between planes.
+   flats=max(smoothstep(140.,420.,dist),smoothstep(0.,60.,busOut(mid,distance(mid,cameraPosition))));
+   fd=mix(dist,distance(mid,cameraPosition),.75*flats+.25*flats*flats);
   #endif
   float mist=wash(vec2(wall.x*.012+clock*.015,world.y*.045+world.z*.003));
   float depth=-world.y+65.*(mist-.5);
   float high=smoothstep(-30.,160.,world.y);
   // r4-bus: the base air is the bus's one curve (src/bus.js busAir), shared with every module;
   // the drifting mist moves its height. The painterly extras below ride on top of it.
-  vec4 air=busAir(vec3(world.x,-depth,world.z),fd);
+  // r5-air: busAirQ integrates the banded air along the ray; flats steps the district's veil.
+  vec4 air=busAirQ(vec3(world.x,-depth,world.z),fd,flats);
   vec3 fog=air.rgb;
   float layer=air.a;
   float deep=smoothstep(120.,260.,depth);
   float vapor=smoothstep(.37,.8,mist)*smoothstep(25.,190.,depth);
   float shelf=smoothstep(125.,520.,dist)*exp(-.00046*(depth-45.)*(depth-45.));
-  vec3 vapourColor=mix(vec3(.19,.39,.52),BUS_PETROL*1.5,deep);
-
-  layer+=(1.-layer)*vapor*.42;
+  // r5-air: the mist shelf hanging under the bridges stays luminous (it is what separates the
+  // planes in the opening view) but petrol-steel rather than cyan, going to petrol gloom deeper down.
+  vec3 vapourColor=mix(vec3(.16,.27,.32),BUS_PETROL*1.4,deep);
+  layer+=(1.-layer)*vapor*.26;
   // Looking into the lowest street with the long lens reveals the
   // pockets between drifting banks, keeping the wider canyon luminous.
   float opening=smoothstep(150.,320.,depth)*sightline;
   layer*=1.-opening*(.71-.22*mist);
-  fog=mix(fog,mix(vec3(.17,.31,.39),BUS_PETROL,deep),opening);
+  fog=mix(fog,mix(vec3(.12,.1,.11),vec3(.05,.06,.065),deep),opening); // r5-air: no cyan
   // The shafts live in the air: luminous cool from the abyss, ember from the clouds.
   // (On the floor the shafts are part of busAir's veil, as they were part of the old street fog.)
   vec2 sh=lightShafts(world)*smoothstep(60.,260.,dist)*(1.-smoothstep(210.,304.,-cameraPosition.y));
   // r4-bus: below the market the rising shafts carry the floor's lamplight, not a cyan glow.
-  fog=mix(fog,mix(vec3(.42,.76,.82),vec3(.5,.31,.15),deep),sh.x*mix(.6,.4,deep)*(1.-high));
+  // r5-air: the rising shafts are pale steel high up (was cyan) and the floor's lamplight lower down.
+  fog=mix(fog,mix(vec3(.3,.38,.4),vec3(.5,.31,.15),deep),sh.x*mix(.6,.4,deep)*(1.-high));
   layer+=(1.-layer)*sh.x*mix(.32,.2,deep)*(1.-high);
   fog=mix(fog,vec3(.86,.24,.11),sh.y*.4*high);
   layer+=(1.-layer)*sh.y*.18*high;
@@ -668,8 +675,9 @@ export function paint(uniforms,boxes,kind){
     // the original Round 3 street fog (matches busAir's street mode).
     vec3 streetFog=mix(vec3(.13,.24,.32),vec3(.31,.46,.51),smoothstep(25.,180.,dist));
     streetFog=mix(streetFog,pitHaze((world.y-cameraPosition.y)/max(dist,1e-3)),smoothstep(60.,260.,dist));
-    fog=mix(fog,streetFog,street);
-    layer=mix(layer,1.-exp(-.013*max(dist-11.,0.)),street);
+    float streetAir=smoothstep(262.,306.,-cameraPosition.y); // r5-air: matches busAir
+    fog=mix(fog,streetFog,streetAir);
+    layer=mix(layer,1.-exp(-.013*max(dist-11.,0.)),streetAir);
   }
   // Bind even the light reflected by the wet street to the painted stone.
   #if defined(ENGINE)
@@ -690,7 +698,7 @@ export function paint(uniforms,boxes,kind){
   #endif
   c=busSurface(c,world,N); // r4-bus: the city's one key, fill and bounce, and the glue, before the air
   c=mix(c,vapourColor,shelf*(.18+.32*mist)*(1.-street));
-  c=mix(c,fog,layer);
+  c=busVeil(c,vec4(fog,layer)); // r5-air: distance takes contrast and saturation, then the air
   c=mix(c,sea.rgb,sea.a);
   c=bus(c,world,N);        // r4-bus: the bus endpoint (paint lays in bus light, glue and air above)
   gl_FragColor=vec4(c,1.);
@@ -699,16 +707,19 @@ export function paint(uniforms,boxes,kind){
 
 export function halo(uniforms){
  return new T.ShaderMaterial({uniforms,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
- vertexShader:`attribute vec4 centerRadius,radiance;varying vec2 q;varying vec4 tint;
+ vertexShader:`attribute vec4 centerRadius,radiance;varying vec2 q;varying vec4 tint;varying vec3 wc;
  void main(){
  vec4 pos=modelViewMatrix*vec4(centerRadius.xyz,1.);
  q=position.xy;pos.xy+=q*centerRadius.w;pos.z+=centerRadius.w*.1;
- tint=radiance;tint.a*=mix(1.,.34*exp(-max(0.,-pos.z-8.)*.036),smoothstep(210.,304.,-cameraPosition.y));tint.a*=exp(-max(0.,-pos.z-180.)*.0025);
+ tint=radiance;tint.a*=mix(1.,.34*exp(-max(0.,-pos.z-8.)*.036),smoothstep(210.,304.,-cameraPosition.y));tint.a*=exp(-max(0.,-pos.z-300.)*.0015);
+ wc=(modelMatrix*vec4(centerRadius.xyz,1.)).xyz; // r5-air: the halo fades through the shared air (fragment)
  // Lamps under the cloud sea are hidden from the eye above it (deck y≈428–486).
  float hy=(modelMatrix*vec4(centerRadius.xyz,1.)).y;
  tint.a*=1.-.96*smoothstep(455.,495.,cameraPosition.y)*(1.-smoothstep(440.,486.,hy));
  gl_Position=projectionMatrix*pos;
  }`,
- fragmentShader:busGLSL+`varying vec2 q;varying vec4 tint;
- void main(){float f=max(0.,1.-length(q));gl_FragColor=vec4(busLamp(tint.rgb),tint.a*f*f*f);}`})
+ fragmentShader:busGLSL+`varying vec2 q;varying vec4 tint;varying vec3 wc;
+ void main(){float f=max(0.,1.-length(q));
+  float air=1.-busAir(wc,distance(wc,cameraPosition)).a; // r5-air: additive light fades by the bus air
+  gl_FragColor=vec4(busLamp(tint.rgb),tint.a*f*f*f*air);}`})
 }

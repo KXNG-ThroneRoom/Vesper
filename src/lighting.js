@@ -67,10 +67,12 @@ vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist, vec3 surfaceP){
  vec2 sh=lightShafts(p)*smoothstep(25.,110.,dist);
  // Shadow is ink, not grey: values gather toward one deep indigo body.
  float v=dot(c,vec3(.3,.5,.2));
- vec3 ink=mix(c,v*vec3(.66,.82,1.2),.45)*vec3(.5,.58,.8);
+ // r5-air: down in the canyons the ink loses its blue: petrol-dark, keyed by the lamps, not a teal cast.
+ float lowK=1.-smoothstep(-200.,40.,p.y);
+ vec3 ink=mix(c,v*mix(vec3(.66,.82,1.2),vec3(.86,.88,1.02),lowK),.45)*mix(vec3(.5,.58,.8),vec3(.55,.56,.64),lowK);
  ink=mix(ink,vec3(.013,.017,.036),.3*(1.-pool));
  vec3 surface=mix(ink,c*vec3(1.22,1.34,1.46),key);
- vec3 cool=vec3(.38,.74,.93);
+ vec3 cool=vec3(.38,.74,.93)*(1.-.55*lowK); // r5-air
  float edge=light*face*((.4+.9*wet)*(.5+.5*pool)+.3*rim);
  surface+=vec3(.03,.048,.066)*key*(.55+.8*wet);
  surface+=cool*(.1*edge+.026*max(0.,-N.y));
