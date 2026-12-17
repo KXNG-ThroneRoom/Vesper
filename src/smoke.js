@@ -342,7 +342,7 @@ function stacks(sites){
 const P=32           // puffs per emitter slot
 const SLOTS=48       // emitter slots (signature plumes take two)
 // per kind: life s, start radius, sqrt growth, linear growth, jet speed, jet decay s, buoyant climb, wind take
-const KIND=[[11,.6,1.4,.3,3.2,1.1,1.,7.5],[6.5,.45,1.5,.38,7.5,.55,1.6,7.],[18,2.6,3.4,.7,6.5,2.,2.4,6.5],[5.5,.4,1.4,.4,10.,.45,1.6,7.]]
+const KIND=[[10,.45,1.1,.42,3.2,1.1,1.,7.5],[4.8,.3,1.,.42,7.5,.55,1.6,7.],[18,1.8,2.6,.85,6.5,2.,2.4,6.5],[4.4,.28,.95,.45,10.,.45,1.6,7.]]
 export function smoke(scene,u,world){
  wakeUniforms(u)
  const sites=survey(scene,world)
@@ -378,9 +378,21 @@ export function smoke(scene,u,world){
  varying vec2 q;
  varying vec4 info;            // age/life, seed, radius, kind
  varying vec4 cut,axis;
+ varying vec3 look;            // world up in the puff's own frame (along, across), and its stretch
  varying float fade;
  float h(float x){return fract(sin(x*91.345+7.1)*43758.5453);}
  float pick(vec4 v,float k){return k<.5?v.x:k<1.5?v.y:k<2.5?v.z:v.w;}
+ // Where the stream's centre line is at age t: jet from the mouth (up, or out of the wall for
+ // pipes), buoyant climb, then the wind takes it over ~1.4 s and shears it with height.
+ vec3 path(float t,vec3 E,vec3 jd,float kind,float jet,float tj,float climb,float take,float k){
+  float throw_=jet*tj*(1.-exp(-t/tj))*k;
+  float lift=climb*t*k+(kind>2.5?.9*t*t/(1.+t):0.)+throw_*jd.y;
+  vec3 W=windAt(E+vec3(0.,lift,0.),clock);
+  float tau=t-1.4*(1.-exp(-t/1.4));
+  vec3 c=E+jd*throw_*vec3(1.,0.,1.)+vec3(0.,lift,0.)+W*take*tau*(1.+.035*lift);
+  c.y+=(1.-smoothstep(.15,.5,length(W.xz)))*.8*t;        // still air lets it stand up
+  return c;
+ }
  void main(){
   vec4 A=emA[int(slot.x)],B=emB[int(slot.x)];
   float kind=A.w,sc=B.x;
@@ -390,43 +402,43 @@ export function smoke(scene,u,world){
   float u=clock*rate+B.y*977.,k=floor(u),f=u-k;
   float j=B.z>.5?slot.y:${P-1}.-slot.y;      // 0 = newest
   float id=k-j;
-  float t=(j+f)/rate;
+  float t=(j+f)/rate,age=t/life;
   float sd=mod(id,4096.)+B.y*313.;
   float r1=h(sd),r2=h(sd+.37),r3=h(sd+.71);
   vec3 E=A.xyz;
   float gust=windGust(E,clock);
-  // jet from the mouth, then buoyancy; the wind takes it over ~1.4 s and shears it with height
-  float throw_=jet*tj*(1.-exp(-t/tj))*sc*(.85+.3*r2);
   vec3 jd=kind>2.5?vec3(cos(B.w),0.,sin(B.w)):vec3(0.,1.,0.);
-  float lift=climb*t*sc*(.85+.3*r2)+(kind>2.5?.9*t*t/(1.+t):0.)+throw_*jd.y;
-  vec3 W=windAt(E+vec3(0.,lift,0.),clock);
-  float tau=t-1.4*(1.-exp(-t/1.4));
-  float shear=1.+.035*lift;
-  vec3 c=E+jd*throw_*vec3(1.,0.,1.)+vec3(0.,lift,0.)+W*take*tau*shear;
-  c.y+=(1.-smoothstep(.15,.5,length(W.xz)))*.8*t;        // still air lets it stand up
-  float r=(r0+gs*sqrt(t)+gl*t)*sc*(.75+.4*r2)*(1.+.22*gust);
-  c+=(vec3(r1,r2*.6,r3)-vec3(.5,.3,.5))*r*.9;
-  c.x+=sin(t*1.1+r1*6.2832)*.22*r;c.z+=cos(t*.8+r3*6.2832)*.22*r;
-  c.y+=sin(t*1.3+r2*6.2832)*.12*r;
+  float kk=sc*(.85+.3*r2);
+  vec3 c=path(t,E,jd,kind,jet,tj,climb,take,kk);
+  vec3 vel=(path(t+.2,E,jd,kind,jet,tj,climb,take,kk)-c)*5.;
+  // tight at the root, widening with height
+  float r=(r0+gs*pow(t,.6)+gl*t)*sc*(.8+.35*r2)*(1.+.2*gust);
+  // the column holds together near the mouth and breaks up as it climbs
+  float spread=smoothstep(.0,.45,age);
+  c+=(vec3(r1,r2*.6,r3)-vec3(.5,.3,.5))*r*1.1*spread;
+  c.x+=sin(t*1.1+r1*6.2832)*.3*r*spread;c.z+=cos(t*.8+r3*6.2832)*.3*r*spread;
+  c.y+=sin(t*1.3+r2*6.2832)*.12*r*spread;
   // the glider's wake
   vec3 D=wakeShift(c,clock,r,vec2(take*.7,climb*sc),cut,axis);
   c+=D;
   wp=c;
   vec4 mv=viewMatrix*vec4(c,1.);
-  // smoke dragged by the wake smears along it on screen
-  vec3 Dv=(viewMatrix*vec4(D,0.)).xyz;
-  float dl=length(Dv.xy);
-  vec2 sdir=dl>1e-3?Dv.xy/dl:vec2(1.,0.);
-  float st=min(dl/(r+1.),1.4)*.6;
-  vec2 o=position.xy*r;
-  o+=sdir*dot(position.xy,sdir)*r*st;
-  // the puff's own lazy turn
-  float a=r1*6.2832+(r1-.5)*t*.4;
-  mv.xy+=mat2(cos(a),sin(a),-sin(a),cos(a))*o;
+  // Each puff is a streak along its own motion on screen: long enough to touch the next one (a
+  // continuous stream, not beads), and torn out into streamers downwind as it ages.
+  vec3 mvv=(viewMatrix*vec4(vel+D*2.,0.)).xyz;
+  float vl=length(mvv.xy);
+  vec2 ax=vl>1e-3?mvv.xy/vl:vec2(0.,1.);
+  vec2 ay=vec2(-ax.y,ax.x);
+  float foreshort=vl/max(length(mvv),1e-3);            // seen end-on, a streak is a disc
+  float L=r*(1.+(.55*length(vel)/rate/max(r,.2)+1.1*age*(1.+r3))*foreshort);
+  L=min(L,r*4.);
+  mv.xy+=ax*position.x*L+ay*position.y*r;
   q=position.xy;
-  info=vec4(t/life,r1,r,kind);
+  vec3 up=(viewMatrix*vec4(0.,1.,0.,0.)).xyz;
+  look=vec3(dot(up.xy,ax),dot(up.xy,ay),L/r);
+  info=vec4(age,r1,r,kind);
   // fade puffs that would fill the lens, and those under the eye's near plane
-  fade=smoothstep(r*.5,r*.5+5.,-mv.z)*smoothstep(0.,.03,t/life);
+  fade=smoothstep(r*.5,r*.5+5.,-mv.z)*smoothstep(0.,.03,age);
   gl_Position=fade<.002?vec4(0.,0.,2.,1.):projectionMatrix*mv;   // behind or on the eye: not drawn
  }`,
  fragmentShader:noise+busGLSL+carveGLSL+`
@@ -434,56 +446,52 @@ export function smoke(scene,u,world){
  varying vec2 q;
  varying vec4 info;
  varying vec4 cut,axis;
+ varying vec3 look;
  varying float fade;
- float f3(vec2 p){return .55*n(p)+.3*n(p*2.3+17.)+.15*n(p*5.1+41.);}
  void main(){
   float a=info.x,seed=info.y,r=info.z,kind=info.w;
   float d=length(q);
   if(d>1.)discard;
-  vec2 uv=q*(1.5+.1*r)+seed*vec2(211.,97.)+vec2(0.,-a*3.);
-  float hgt=f3(uv);
-  // cauliflower silhouette: noise eats the rim, never the heart
+  // Noise stretched along the streak: long torn fibres downwind, lumpy billows at the root.
+  float str=look.z;
+  vec2 uv=vec2(q.x*str*(.7-.35*a),q.y*(1.+1.6*a))*(.9+.06*r)+seed*vec2(211.,97.)+vec2(-a*2.5,0.);
+  float warp=n(uv*.7+31.)-.5;
+  uv+=vec2(warp*.8,warp*.5);
+  float hgt=.5*n(uv)+.3*n(uv*2.3+17.)+.2*n(uv*5.1+41.);
+  // erosion: the rim is eaten first, and more of the body the older (higher) the puff is
   float s=1.-d*d;
-  float s2=s+(hgt-.5)*1.35*(1.-s*.6);
-  float dens=smoothstep(.06,.78,s2)*(1.-smoothstep(.46,1.,d));
-  // the flyer's tunnel through the painted body
-  float carve=wakeCarve(wp,cut,axis,hgt);
-  dens*=1.-carve;
+  float er=mix(.08,.5,a);
+  float body=s+(hgt-.5)*mix(1.2,2.,a);
+  float dens=smoothstep(er,er+mix(.65,.45,a),body)*(1.-smoothstep(.55,1.,d));   // soft all round: no outlines
+  dens*=1.-wakeCarve(wp,cut,axis,hgt);
   if(dens<.004)discard;
-  float body=sqrt(max(0.,s));
-  vec2 gq=vec2(dFdx(hgt),dFdy(hgt))/max(abs(dFdx(q.x)),1e-4);
-  gq*=min(1.,2./(length(gq)+1e-4));
-  gq*=smoothstep(.06,.3,fwidth(uv.x));   // a puff filling the lens: no relief, or the noise texels show as tiles
-  vec3 nv=normalize(vec3(q-gq*.21,body+.3));
-  vec3 up=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz);
-  vec3 key=normalize((viewMatrix*vec4(-.55,.45,-.7,0.)).xyz);   // the red sky, three-quarter back
-  float ny=dot(nv,up);
-  float w=dot(nv,key)*.5+.5;
-  float sh=w*w*mix(.5,1.15,hgt)*1.35+.16*max(ny,0.)+(n(uv*3.1)-.5)*.1;
-  float under=max(0.,-ny)*.75+.2;
-  float low=1.-smoothstep(-200.,40.,wp.y);           // the lamplit depths light smoke from below
+  // Light: the red sky on the upper rim, the lamps on the underside, a self-shadowed core.
+  float yq=dot(q,look.xy)/max(length(look.xy),1e-3);       // -1 underside .. 1 top of the puff
+  float top=smoothstep(-.3,.9,yq),bot=smoothstep(.2,-.9,yq);
+  float thin=1.-smoothstep(0.,1.,body-er);                   // edges and wisps let light through (a broad ramp)
+  float core=smoothstep(.3,1.1,body);                        // thick heart: light dies in it
+  float low=1.-smoothstep(-220.,30.,wp.y);                   // the lamplit depths light smoke from below
+  float mouth=exp(-a*9.);
   vec3 col;float alpha;
-  float bot=smoothstep(0.,.7,-ny);
   if(kind<.5){
-   // coal smoke: soot, its crowns catching the red sky, embers and the street lamps under it
-   // (lighter than soot really is: in the lamplit depths it must read against dark stone)
-   col=mix(vec3(.14,.11,.11),vec3(.44,.34,.3),smoothstep(.1,.5,sh));
-   col=mix(col,vec3(.78,.52,.4),smoothstep(.55,.95,sh)*.8);
-   col+=BUS_LAMP*bot*(.8*exp(-a*10.)+.2+.25*low)*vec3(1.,.62,.36);
-   col=mix(col,vec3(.42,.37,.37),smoothstep(.3,1.,a)*.45);          // greys out as it thins
-   alpha=dens*(.85*exp(-a*2.2)+.16);
+   // coal smoke: umber-grey, ember underglow at the stack, a warm rim where lamps and windows catch it
+   col=mix(vec3(.2,.155,.13),vec3(.07,.055,.05),core*(.6+.4*bot));
+   col+=vec3(.2,.12,.09)*top*(.3+.7*thin);                    // rim toward the red sky
+   col+=vec3(.2,.13,.08)*thin*(.5+.7*low);                    // and lighter against the lit windows behind
+   col+=BUS_LAMP*vec3(1.,.55,.3)*(.3+.7*bot)*(.75*mouth+.1*low);   // ember underglow near the mouth
+   col*=.72+.56*hgt;
+   alpha=dens*mix(.85,.14,pow(a,.45));
   }else{
-   // steam (as the express's plume): indigo shadow, silver body, peach light, amber from below
-   col=mix(vec3(.33,.38,.47),vec3(.72,.76,.81),smoothstep(.1,.46,sh));
-   col=mix(col,vec3(.98,.83,.71),smoothstep(.46,.9,sh));
-   col+=BUS_LAMP*bot*(.12+.3*low)*(1.-.7*a);
-   float thin=1.-smoothstep(.15,.85,s2);
-   col+=vec3(1.,.5,.24)*thin*.1;
-   col=mix(col,vec3(.34,.44,.54),smoothstep(.3,1.,a)*.45);
-   alpha=dens*(kind>1.5?.74*exp(-a*1.9)+.1:.78*exp(-a*2.6)+.08);
+   // steam: mid warm grey, self-shadowed core, rose-lit top from the sky, amber from the lamps below
+   col=mix(vec3(.43,.39,.36),vec3(.2,.18,.19),core*(.6+.4*bot));        // underside of the heart in its own shadow
+   col+=vec3(.16,.09,.08)*top*(.4+.6*thin)*smoothstep(.45,.75,hgt);   // sky-lit crowns of the billows
+   col+=BUS_LAMP*vec3(.55,.42,.3)*bot*(.12+.25*low)*(1.-.5*a);
+   col*=.7+.6*hgt;                                           // billows: light and shadow inside the body
+   col=mix(col,vec3(.3,.31,.34),smoothstep(.35,1.,a)*.35);  // cools and greys as it thins
+   alpha=dens*(kind>1.5?mix(.8,.1,pow(a,.45)):mix(.8,.12,pow(a,.45)));
   }
-  col*=.962+.076*n(uv*7.3+31.);
-  alpha*=smoothstep(0.,.03,a)*(1.-smoothstep(.55,1.,a))*fade;
+  col=min(col,vec3(.62));                                    // never near a lit window
+  alpha*=(1.-smoothstep(.6,1.,a))*fade;
   // bus contract for transparent things: the lamp hue bend, then the one air (its colour and its
   // thinning). No busLight/busGlue: their surface relight and highlight knee flatten smoke into the walls.
   vec4 air=busAir(wp,distance(wp,cameraPosition));

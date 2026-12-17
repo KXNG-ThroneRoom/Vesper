@@ -33,3 +33,18 @@
 
 ## Critique
 The city now visibly breathes from the Terrace and along the circuit, and the fly-through is the best part: at speed the plume tears open around the glider and you see the hole close behind you. Weakest: coal smoke in the depths is subtle (dark on dark even after lightening it), and the puffs are still billboards — close up a plume can look like stacked cotton. Next steps if wanted: a cheap depth prepass for soft edges, longer thinner "stream" puffs for vents, and a ground-level steam layer in the depths streets.
+
+## Art pass 2 (same day, lead's follow-up: "cotton balls")
+- **Value:** steam is now a mid warm grey (body .43/.39/.36, self-shadowed heart .2/.18/.19), with a rose rim from the red sky only on the billow crowns and amber from the lamps on the underside. Coal smoke is umber-grey (.2/.155/.13 → .07 heart). Everything is clamped at 0.62, well below lit windows. The puff relief normal (and its tile artefacts) is gone.
+- **Structure:** each puff is a streak along its own motion on screen (velocity from the stream's centre-line path, sampled 0.2 s apart). It is long enough to overlap the next puff, so vents and wall pipes read as a continuous stream, and it stretches into streamers downwind as it ages (up to 4× its width). The column stays tight at the root: random spread fades in over the first 45 % of life, and radius grows as t^0.6. Fibre noise is stretched along the streak and domain-warped. Erosion rises with age, so high puffs are torn wisps. Edges are soft all round (no outline rings).
+- **Opacity:** about 0.8 at the root, falling as age^0.45 to about 0.1, so towers show through the thin parts.
+- **Depths:** coal smoke keeps its ember underglow near the mouth, and has a lighter warm rim that is stronger low down, where it passes in front of lit windows.
+- **Kind tuning:** lives are coal 10 s, vent 4.8 s, signature 18 s, wall pipe 4.4 s (more puffs per second for vents, so the stream is continuous). Start radii are smaller.
+- **Evidence:** all new renders are in `/Users/amirtbz/projects/Vesper/after/r5-smoke/v2/`.
+  - Sheets: `wake-sheet.jpg` (same layout as before), `after-sheet.jpg` (same views as `after/`), `before-v1-v2-sheet.jpg` (before / first pass / now, for Terrace, Lyric and high), `depths-sheet.jpg` (coal stacks).
+  - Frames: `views/`, `depths/`, `wake/`.
+- **Tests:** build, smoke, flight, district and check-browser pass.
+- **Critique:** it now reads as smoke and steam rather than cotton. Some costs:
+  - The wake hole is less graphic because the plume is thinner. It is still clear in the 0.5 s and 1 s frames against the controls.
+  - At mid distance, small vents are faint grey wisps.
+  - Large plumes seen side-on can look like a uniform grey veil; there is internal light and shade, but it is modest.
