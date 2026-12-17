@@ -161,6 +161,26 @@ export function makePigment(){
 
 const mark=(key,state)=>{if(typeof document!=='undefined')document.documentElement.dataset[key]=state}
 
+// r5-gpu: the baked normal/roughness/height detail sheet (pigmentDetail.ktx2). Loaded after
+// initAssets; over file:// or on failure pigmentDetailOn stays 0 and layPigment is unchanged.
+let detailShared=null
+export function pigmentDetailUniform(){
+ if(detailShared)return detailShared
+ const dummy=new T.DataTexture(new Uint8Array([128,128,128,128]),1,1);dummy.needsUpdate=true
+ detailShared={pigmentDetail:{value:dummy},pigmentDetailOn:{value:0}}
+ if(!assetsAvailable())return detailShared
+ loadKTX2('textures/pigmentDetail.ktx2').then(tex=>{
+  if(!tex)return
+  tex.wrapS=tex.wrapT=T.RepeatWrapping
+  tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter
+  tex.anisotropy=4;tex.colorSpace=T.NoColorSpace;tex.needsUpdate=true
+  const old=detailShared.pigmentDetail.value
+  detailShared.pigmentDetail.value=tex;detailShared.pigmentDetailOn.value=1
+  old.dispose?.()
+ }).catch(()=>{})
+ return detailShared
+}
+
 // Frame 0 texture. Over HTTP a 1×1 neutral sheet (every channel at its mean of one half)
 // stands in so the CPU painting is skipped; loadPigment swaps in the pre-baked KTX2.
 // Over file:// (standalone Vesper.html) the sheet is painted here, synchronously, as before.
@@ -189,6 +209,8 @@ export function loadPigment(uniform){
 // cover it where loaded and melt into it with distance.
 export const pigmentGLSL=`
  uniform sampler2D pigment;
+ uniform sampler2D pigmentDetail;
+ uniform float pigmentDetailOn;
  vec3 layPigment(vec3 c,vec3 p,vec3 N,float metres){
   vec3 q=p/metres;
   // Walls take upright pulls measured down the fall of the face, so seams on
@@ -222,6 +244,14 @@ export const pigmentGLSL=`
   }
   float value=.6*(mass.r-.5)+(.6+.8*mass.a)*d.r;
   float tintShift=.7*(mass.g-.5)+d.g;
+  // r5-gpu: the baked normal/roughness/height detail sheet adds surface grit up close (stone,
+  // brass wear, asphalt grain) on top of the brush sheet; fades out with distance via near.
+  if(pigmentDetailOn>.5&&near>0.){
+   vec4 pd=texture2D(pigmentDetail,uv/1.37+vec2(.43,.29));
+   vec2 pn=pd.rg*2.-1.;
+   value+=near*(.55*(pd.a-.5)+.20*dot(pn,vec2(.6,.8)));
+   tintShift+=near*.35*(pd.b-.5);
+  }
   float lum=max(c.r,max(c.g,c.b));
   float gold=smoothstep(.03,.12,min(c.r,c.g)-c.b)*smoothstep(.16,.5,lum);
   float glint=smoothstep(.75,1.1,lum);

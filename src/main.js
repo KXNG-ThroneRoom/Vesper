@@ -12,7 +12,7 @@ import * as T from 'three'
 import {assemble} from './batch.js'
 import {sky,brush} from './paint.js'
 import {deckFieldUniform} from './clouds.js'
-import {startPigment,loadPigment} from './pigment.js'
+import {startPigment,loadPigment,pigmentDetailUniform} from './pigment.js'
 import {lens} from './lens.js'
 import {train} from './viaduct.js'
 import {paving} from './terrace.js'
@@ -37,6 +37,7 @@ catch(e){error('This view needs WebGL 2. Try opening Vesper.html in Chrome or Sa
 initAssets(renderer)
 Object.assign(u,deckFieldUniform()) // r5-gpu: after initAssets so the KTX2 transcoder is bound
 loadPigment(u.pigment) // Lane 2: over HTTP, swap the 1×1 stand-in for the pre-baked KTX2 sheet
+Object.assign(u,pigmentDetailUniform()) // r5-gpu: near-field normal/roughness detail sheet
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(59,1,.24,4600)
 camera.rotation.order='YXZ'
 const film=lens(renderer)
