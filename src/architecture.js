@@ -29,14 +29,21 @@ import {greenery} from './greenery.js' // r4-green: balcony and terrace planting
 import {banners} from './banners.js' // r4-cloth: cloth in the wind
 import {swing,overhear} from './swing.js' // R4-SWING: hung and pivoting things
 import {details} from './details.js' // r4-facades: building identity and micro-detail
-import {bakeSpill,lampFilter,volumes} from './spill.js'
+import {gatherLamps,reachLamps,splatLamps,lampFilter,volumes} from './spill.js' // r6-light: gather + splat after the Undercity
+import {lightOccluders} from './light-bake.js' // r6-light: shadow-ray solids for the progressive bake
 import {stations as gondolaStations,gondolas} from './gondolas.js' // r5-gondola: luxury sky gondolas
 import {smoke} from './smoke.js' // r5-smoke: chimney smoke and roof steam that part around the glider
 import {roads,roadTraffic,LAMPS as ROAD_LAMPS} from './roads.js' // r5-roads: elevated motor roads and their traffic
 import {civic,civicRig,civicVeil,civicLife} from './civic.js' // r6-civic: Accord Square, the civic tier and its skyways
 import {eye} from './eye.js' // r6-eye: the Belfry's watching eye, its searchlight and the Board of Hours billboards
 import {undercity} from './undercity.js' // r6-under: the floor of the city
+import {skyrail,skyTransit} from './monorail.js' // r7-sky: the Overhead (suspended monorail) and the sky limousines
+import {railway} from './railway.js' // r7-train: the District Loop
 import {labour} from './labour.js' // r7-labour: paternosters, inclines, cranes, conveyors, floor traffic and the canal
+
+// r6-light: the grids splatted before frame 0. The rest start dark and the worker fills them
+// before the player can reach them (they lie 100-336 m below the terrace).
+const INSTANT=['cityLight']
 
 // Use the same solids for the playable district and the automated flight check.
 // Capture shadows before distant scenery and the approach behind the terrace.
@@ -54,6 +61,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   hotel.traverse(o=>{if(o.material?.defines?.BUILDING)o.material.defines.HOTEL=1})
   const track=add(viaduct,...rail.origin,rail.turn)
   track.updateMatrixWorld()
+  railway(scene,u,track) // r7-train: the District Loop closes the straight into a ring round the district; before the bake and collision, so it is lit and solid
   add(terrace)
   add(heights)
   add(causeways)
@@ -72,6 +80,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   add(links) // r3-reach: connective architecture (src/links.js)
   add(roads).name='roads-deck' // r5-roads: decks, parapets and portals; before collision, so they are solid
   civicRig(add(civic),u) // r6-civic: Accord Square and its links (stone + ivory); before the bake and collision, so solid and lit
+  add(skyrail).name='sky-rail' // r7-sky: monorail girder, supports, halts and limousine stages; before the bake and collision (solid, lit)
   // r5-gpu: road lamps are drawn by roadTraffic's own instanced light pass, so batch.js never
   // files them as centerRadius/radiance. Give the light bake a lamp-only descriptor (never drawn)
   // so frame 0, the file:// fallback and the offline export all see the same static road lamps.
@@ -90,7 +99,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
     scene.add(lamps)
    }
   }
-  if(u.clock){scene.updateMatrixWorld(true);bakeSpill(scene,u)}
+  // r6-light: the instant light splat moved to the end, so it sees every lamp (the Undercity's too).
   captureShadows()
   // Gather static collision surfaces before adding the moving train and weather.
   const south=add(draw=>skyline(draw,true),0,0,0,Math.PI)
@@ -115,6 +124,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   gondolas(scene,u) // r5-gondola: ropes, cabins, passengers and their lights; after collision, not solid
   civicLife(scene,u) // r6-civic: lift cages, observatory dome, flags, fountain, promenade and cabs; after collision, not solid
   eye(scene,u,world,{track}) // r6-eye: 2 draw calls, after collision, never solid
+  skyTransit(scene,u) // r7-sky: monorail cars, limousines and their lamps (2 draw calls, GPU-driven); after collision, not solid
   // The lamp-lift cage moves on the scene clock; it rides inside its rails, outside collision.
   const cage=add(liftCage,...liftAt)
   cage.children.forEach(m=>{m.frustumCulled=false;m.onBeforeRender=()=>{
@@ -129,7 +139,12 @@ export function architecture(scene,u,captureShadows=()=>{}){
   const tram=add(bridgeTram,...tramAt)
   tram.children.forEach(m=>{m.frustumCulled=false;m.onBeforeRender=()=>{
     m.position.z=tramRide(u.clock?.value??0);m.updateMatrixWorld(true)}})
-  undercity(scene,u,world) // r6-under: terraces, shanties, market, halt, lifts, ironworks, refinery; own collision proxies wrapped into world.cast
-  if(!globalThis.VESPER_NO_LABOUR)labour(scene,u,world) // r7-labour: 5 draw calls, after the Undercity; own collision proxies wrapped into world.cast
-  return {world,south,track}
+  const under=undercity(scene,u,world) // r6-under: terraces, shanties, market, halt, lifts, ironworks, refinery; own collision proxies wrapped into world.cast
+  if(!globalThis.VESPER_NO_LABOUR)labour(scene,u,world) // r7-labour: 5 draw calls, after the Undercity and before the lamps are gathered; own collision proxies wrapped into world.cast
+  // r6-light: every static lamp, now that all are in. Frame 0 gets the instant unoccluded splat;
+  // main.js hands the same lamps and the solids to the progressive occluded bake (src/light-bake.js).
+  const halos=gatherLamps(scene),reach=reachLamps(under?.lamps)
+  const lamps=new Float32Array(halos.length+reach.length);lamps.set(halos);lamps.set(reach,halos.length)
+  if(u.clock)splatLamps(lamps,u,INSTANT)
+  return {world,south,track,light:{lamps,occluders:()=>lightOccluders(world,under?.solids)}}
 }

@@ -17,6 +17,7 @@
 import * as T from 'three'
 import {volumes} from './spill.js'
 import {windGust, windHeight} from './wind.js'
+import {rainU} from './rain.js' // r7-polish: the Rain switch
 
 export const LAMPS = 4;
 
@@ -78,7 +79,16 @@ export function createGliderLight(u) {
     out.set(0, 0, 0);
     const tex = (k) => u?.[k]?.value;
     const ao = readVolume(tex('cityLight'), vol.cityLight, p.x + n[0] * 3.2, p.y + n[1] * 3.2, p.z + n[2] * 3.2, 1, out);
-    if (p.y < -272) readVolume(tex('laneLight'), vol.laneLight, p.x + n[0] * 1.35, p.y + n[1] * 1.35, p.z + n[2] * 1.35, 1.28, out);
+    if (p.y < -272) {
+      const qx = p.x + n[0] * 1.35, qy = p.y + n[1] * 1.35, qz = p.z + n[2] * 1.35;
+      readVolume(tex('laneLight'), vol.laneLight, qx, qy, qz, 1.28, out);
+      // r6-light: the Undercity grid, cross-faded where laneLight ends (spill.js laneXZ)
+      if (vol.underLight) {
+        const L = vol.laneLight, ux = (qx - L.origin[0]) / (L.size[0] * L.step), uz = (qz - L.origin[2]) / (L.size[2] * L.step);
+        const e = Math.min(ux, 1 - ux, uz, 1 - uz), t = Math.min(Math.max(e / 0.05, 0), 1), lane = t * t * (3 - 2 * t);
+        if (lane < 1) readVolume(tex('underLight'), vol.underLight, qx, qy, qz, 1.28 * (1 - lane), out);
+      }
+    }
     if (p.y > -252 && p.y < -104 && vol.roadLight)
       readVolume(tex('roadLight'), vol.roadLight, p.x + n[0] * 2.1, p.y + n[1] * 2.1, p.z + n[2] * 2.1, 1.12, out);
     out.x /= 0.82 + out.x; out.y /= 0.82 + out.y; out.z /= 0.82 + out.z;
@@ -212,7 +222,7 @@ export function createGliderLight(u) {
     }
     cover += (coverWant - cover) * (1 - Math.exp(-dt * 4));
     const open = (1 - 0.88 * cover) * (0.55 + 0.45 * Math.min(1, ao * 1.15));
-    const want = rainWeight(p.x, p.y, p.z, clock) * open;
+    const want = rainWeight(p.x, p.y, p.z, clock) * open * rainU.rainAir.value; if (rainU.rainAir.value < 0.01) wet *= Math.exp(-dt * 0.8); // r7-polish: Rain off: no spray, the cloth dries in seconds
     rain += (want - rain) * (1 - Math.exp(-dt * 6));
     // Wetness: soaks in fast under rain, dries slowly (a little faster at speed, in the airflow).
     const soak = rain * 0.9, dry = 0.035 + 0.0015 * Math.max(0, speed - 10) * (1 - rain);

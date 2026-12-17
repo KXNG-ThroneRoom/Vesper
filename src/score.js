@@ -1,6 +1,7 @@
 import {rail} from './district.js'
 import {prepareSamples} from './samples.js'
 import {WICK, MARKET_PATH} from './spine.js'
+import {skyNear} from './monorail.js' // r7-sky
 // score.js — "2 A.M., Rain on the Balcony"
 // Original late-night jazz ballad in C minor for felt piano, upright bass and brushes.
 // Fully synthesized with the Web Audio API. No assets, no libraries.
@@ -432,6 +433,47 @@ function connectScore(ctx, samples) {
     blimpSirenS = spatial(blimpSirenIn, 50, 1, 1500);
   }
 
+  // r7-sky — the Overhead and the sky limousines (src/monorail.js). Near a rail car: a low
+  // traction hum that rises with its speed and the clack of the girder's joints (a pulse train
+  // gating band-passed noise, one knock per 6 m); near a limousine: a soft turbine purr.
+  // Built once here; skyListen() only places and steers them.
+  const skyNoise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  { const d = skyNoise.getChannelData(0); let k = 12345; for (let i = 0; i < d.length; i++) { k = (k * 1103515245 + 12345) >>> 0; d[i] = k / 2147483648 - 1; } }
+  const skyHum = ctx.createGain(), skyHumF = [];
+  for (const [f, a] of [[mtof(38), 0.6], [mtof(50) * 1.004, 0.25], [mtof(57), 0.08]]) {
+    const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = f; g.gain.value = a;
+    o.connect(g); g.connect(skyHum); o.start(); skyHumF.push([o, f]);
+  }
+  const skyClackSrc = loopSrc(skyNoise), skyClackBp = biquad('bandpass', 900, 1.4), skyGate = ctx.createGain(); skyGate.gain.value = 0;
+  const skyPulse = ctx.createOscillator();
+  { const n = 24, re = new Float32Array(n), im = new Float32Array(n); for (let i = 1; i < n; i++) re[i] = 1; skyPulse.setPeriodicWave(ctx.createPeriodicWave(re, im)); }
+  skyPulse.frequency.value = 1; skyPulse.connect(skyGate.gain); skyPulse.start();
+  skyClackSrc.connect(skyClackBp); skyClackBp.connect(skyGate); skyClackSrc.start();
+  const skyRailIn = ctx.createGain(), skyClackLvl = ctx.createGain(); skyClackLvl.gain.value = 0.05;
+  skyHum.connect(skyRailIn); skyGate.connect(skyClackLvl); skyClackLvl.connect(skyRailIn);
+  const skyRailS = spatial(skyRailIn, 22, 1, 1800);
+  const skyPurr = ctx.createGain(), skyPurrO = ctx.createOscillator(), skyPurrLp = biquad('lowpass', 320, 0.7);
+  skyPurrO.type = 'sawtooth'; skyPurrO.frequency.value = 58; skyPurrO.connect(skyPurrLp); skyPurrLp.connect(skyPurr); skyPurrO.start();
+  const skyWhoosh = loopSrc(skyNoise), skyWhooshBp = biquad('bandpass', 1300, 0.9), skyWhooshG = ctx.createGain(); skyWhooshG.gain.value = 0.25;
+  skyWhoosh.playbackRate.value = 0.83; skyWhoosh.connect(skyWhooshBp); skyWhooshBp.connect(skyWhooshG); skyWhooshG.connect(skyPurr); skyWhoosh.start();
+  const skyLimoS = spatial(breathe(skyPurr, 0.7, 0.25), 14, 1, 1400);
+  const skyK = { pulse: knob(skyPulse.frequency, 0.02), clack: knob(skyClackLvl.gain, 0.002) };
+  const skyHumK = skyHumF.map(([o, f]) => [knob(o.frequency, 0.05), f]);
+  function skyListen() {
+    let n; try { n = skyNear(L.x, L.y, L.z); } catch { n = null; }
+    const r = n?.rail, m = n?.limo;
+    if (r && r.d < 400) {
+      const run = Math.min(1, r.v / 16);
+      for (const [k, f] of skyHumK) steer(k, f * (0.8 + 0.45 * run), 0.4);
+      steer(skyK.pulse, Math.max(0.2, r.v / 6), 0.2);
+      steer(skyK.clack, 0.12 * run, 0.3);
+      place(skyRailS, r.p[0], r.p[1], r.p[2], 0.12 + 0.16 * run, 10);
+    } else { steer(skyRailS.g, 0, 0.5); steer(skyRailS.wet, 0, 0.5); }
+    if (m && m.d < 260) place(skyLimoS, m.p[0], m.p[1], m.p[2], 0.07 + 0.08 * Math.min(1, m.v / 10), 3);
+    else { steer(skyLimoS.g, 0, 0.5); steer(skyLimoS.wet, 0, 0.5); }
+  }
+  // r7-sky end
+
   // Wide, slow echoes of the tune: two delay lines thrown far left and right.
   const wideSend = ctx.createGain(); wideSend.gain.value = 0;
   const wideTone = biquad('lowpass', 2400, 0.5);
@@ -517,17 +559,26 @@ function connectScore(ctx, samples) {
     const cover = clamp(num(o.cover, 0), 0, 1);
     const tau = cover > .2 ? .16 : .74;
     const yy = num(o.y, 0);
-    steer(K.rain, (.33 - .21 * cover) * (1 - 0.4 * smooth(-215, -305, yy)) * (1 - 0.8 * smooth(250, 560, yy)), tau);
+    const rainOn = clamp(num(o.rain, 1), 0, 1); // r7-polish: the page's Rain switch (eased 0..1) fades the rain out
+    steer(K.rain, rainOn * (.33 - .21 * cover) * (1 - 0.4 * smooth(-215, -305, yy)) * (1 - 0.8 * smooth(250, 560, yy)), tau);
 
     // Train
     const tx = num(o.trainX, NaN), ty = num(o.trainY, NaN), tz = num(o.trainZ, NaN);
     if (tx === tx && ty === ty && tz === tz) {
-      const along = tx * TDx + tz * TDz;
-      const jump = fresh || !(Math.abs(along - tr.along - TRAIN_V * dt) < 40); // wrap / resume
+      // r7-train: the express runs a curved loop, slows for curves and stands at stations. main.js
+      // sends the body's nearest point, the distance along the loop, the speed and how much of the
+      // train is inside the West Tower's tunnel. Old callers (no such fields) keep the straight model.
+      const vT = clamp(num(o.trainV, TRAIN_V), 0, 60), moving = smooth(0.3, 9, vT);
+      const hid = clamp(num(o.trainHidden, 0), 0, 1);
+      const along = num(o.trainAlong, tx * TDx + tz * TDz);
+      const jump = fresh || !(Math.abs(along - tr.along - vT * dt) < 40); // wrap / resume
       tr.along = along;
-      const k = clamp((L.x - tx) * TDx + (L.z - tz) * TDz, -TAIL, 0); // nearest point on the body
-      place(trainS, tx + TDx * k, ty, tz + TDz * k, 0.34, 0);
-      place(steamS, tx, ty + 4, tz, 0.15, 0);
+      const k = clamp((L.x - tx) * TDx + (L.z - tz) * TDz, -TAIL, 0); // nearest point on a straight body
+      const nx = num(o.trainNearX, tx + TDx * k), ny = num(o.trainNearY, ty), nz = num(o.trainNearZ, tz + TDz * k);
+      place(trainS, nx, ny, nz, 0.34 * (0.12 + 0.88 * moving) * (1 - 0.55 * hid), 0);
+      place(steamS, tx, ty + 4, tz, 0.15 * (0.55 + 0.45 * moving) * (1 - 0.8 * hid), 0);
+      if (hid > 0.01) steer(trainS.lp, trainS.hiCut * (1 - 0.7 * hid) * Math.exp(-trainS.r / 420) + 180, 0.2); // in the bore: dull, boxed in
+      // r7-train end
       if (jump || dt <= 0) { tr.vB = 0; tr.vL = 0; }
       else {
         const a = Math.min(1, dt / 0.3);
@@ -537,11 +588,11 @@ function connectScore(ctx, samples) {
       tr.rB = trainS.r; tr.rL = steamS.r;
 
       const lat = (ctx.baseLatency || 0) + (ctx.outputLatency || 0);
-      const ret = along + TRAIN_V * (lat - trainS.r / SOUND);
+      const ret = along + vT * (lat - trainS.r / SOUND); // r7-train: real speed (was TRAIN_V)
       let err = (((ret / CAR) % 1) + 1) % 1 * P_CAR - (tr.est % P_CAR);
       err -= P_CAR * Math.round(err / P_CAR);
       const lim = trainS.g.v > 0.05 ? 0.035 : 0.15; // slew gently when audible
-      const rate = clamp(NOM * (1 - tr.vB / SOUND) + clamp(err / 1.2, -lim, lim), 0.8, 1.25);
+      const rate = clamp(NOM * (vT / TRAIN_V) * (1 - tr.vB / SOUND) + clamp(err / 1.2, -lim, lim), 0.2, 1.25); // r7-train: wheels slow with the train
       if (Math.abs(rate - tr.rate) > 0.0004) { tr.rate = rate; trainSrc.playbackRate.setValueAtTime(rate, tNow); }
       steer(steamRate, clamp(1 - tr.vL / SOUND, 0.82, 1.2), 0.08);
     } else {
@@ -603,6 +654,7 @@ function connectScore(ctx, samples) {
         place(blimpSirenS, bx, by - 30, bz, 0.05, 20);
       } else { steer(blimpS.g, 0, 0.5); steer(blimpS.wet, 0, 0.5); steer(blimpSirenS.g, 0, 0.5); steer(blimpSirenS.wet, 0, 0.5); }
     }
+    skyListen(); // r7-sky
 
     // The Wick's places (spine.js); each speaks only near its own landing.
     const G = WICK.ground;
@@ -629,7 +681,7 @@ function connectScore(ctx, samples) {
     steer(K.chasm, 0.05 + 0.13 * depth - 0.05 * floor + 0.03 * sky, 0.8);
     steer(K.chasmLp, 450 + 1100 * depth - 750 * floor - 150 * sky, 0.8);
     steer(K.rainLp, (3800 + 8000 * (1 - depth)) * (1 - .82 * cover) * (1 - 0.55 * sky), tau);
-    steer(K.rainVerb, 0.03 + 0.12 * depth - 0.06 * floor, 0.8);
+    steer(K.rainVerb, rainOn * (0.03 + 0.12 * depth - 0.06 * floor), 0.8); // r7-polish: rainOn
     steer(K.wind, (0.075 + 0.11 * alt + 0.08 * sky + 0.04 * s) * (1 - .48 * cover) * (1 - 0.6 * floor), tau);
     steer(K.windF, 230 + 160 * alt, 0.8);
     steer(K.air, 0.16 * Math.pow(s, 1.6) * (0.75 + 0.25 * alt), 0.25);

@@ -11,6 +11,12 @@ Chongqing is the main architectural model. The city is dense and joined up: stre
 ## The watching city
 The clock tower carries a mechanical eye. Its searchlight sweeps the city and sometimes locks onto the player. Billboards carry ominous official slogans (original text only).
 
+## Transport (the city must move)
+- **Floor:** horse wagons, handcarts, rickshaws, motorcycles with sidecars, coal barges on a sewer canal, paternosters and funiculars up the shanty slopes, freight cranes, goods hoists and conveyors at the works.
+- **Mid:** a connected road network with real tunnels through towers (big enough to glide through) and an elevated train looping the whole district.
+- **Mid-upper:** a suspended monorail snaking between towers.
+- **Top:** gondolas, airships and luxury flying limousines in a classic 1930s coachbuilt style (original designs, no real marques).
+
 ## Standing rules
 - Art must be original. Use references for mood, never copy a specific film, show or book (characters, logos, text, shots).
 - For now, only add. Existing buildings are not moved or resized; a pipeline for that comes later.

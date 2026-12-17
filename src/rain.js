@@ -30,8 +30,9 @@ export const rainU={
  rainLean:{value:new T.Vector3()},  // xz: metres sideways per metre fallen (toward the wind); z: rain weight 0..1
  rainEye:{value:new T.Vector3()},   // camera velocity, m/s (smoothed; zero after a cut)
  rainDrift:{value:new T.Vector2()}, // integral of lean over time: the rain field's sideways travel per (m/s of fall)
- rainTime:{value:0}                 // a copy of the scene clock for passes without the scene uniforms (lens)
-}
+ rainTime:{value:0},                // a copy of the scene clock for passes without the scene uniforms (lens)
+ rainAir:{value:1}                  // r7-polish: the Rain switch, eased: 1 falling, 0 off (streaks, curtains, splashes, spray)
+}                                   //   (rainLean.z is the ground's weight: it dries out more slowly)
 const f=v=>v.toFixed(6)
 // GLSL. Uses texelFetch (exact nearest; the map is encoded and never filtered).
 //   float rainTop(vec2 xz)                 world y of the highest static surface, -1e4 outside the map
@@ -42,6 +43,7 @@ export const rainGLSL=`
  uniform highp sampler2D rainMap;
  uniform vec3 rainLean,rainEye;
  uniform vec2 rainDrift;
+ uniform float rainAir;
  float rainTop(vec2 xz){
   vec2 uv=(xz-vec2(${f(x0)},${f(z0)}))*vec2(${f(1/(x1-x0))},${f(1/(z1-z0))});
   if(min(uv.x,uv.y)<0.||max(uv.x,uv.y)>=1.)return -1e4;

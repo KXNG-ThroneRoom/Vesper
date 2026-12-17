@@ -1,5 +1,6 @@
 {
- "baked": true,
+ "baked": false,
+ "note": "r6-light: off by the owner (premature, looked wrong). The runtime bakes occluded lamp light progressively in a worker (src/light-bake.js); these files stay as the inactive path.",
  "version": 2,
  "generator": "scripts/baking/bake_vesper_lighting.ipynb",
  "input_sha256": "b36b8ded06c4a46c73e0eeb17c27f1cd2f83ff8d79571aa7ae601f42be12d228",

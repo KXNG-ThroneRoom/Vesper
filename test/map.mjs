@@ -19,7 +19,8 @@ for(const mobile of [false,true]){
  const vp=mobile?{width:390,height:760}:{width:1280,height:760},tag=mobile?'phone':'desktop'
  const page=await browser.newPage({viewport:vp,hasTouch:mobile,isMobile:mobile})
  page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,200))})
- page.on('request',r=>{if(!r.url().startsWith('file:'))errors.push('external request '+r.url())})
+ // r6-light: in-page blob: workers (light bake, music ticker) and data: are local, as in check-browser.mjs
+ page.on('request',r=>{if(!/^(file|blob|data):/.test(r.url()))errors.push('external request '+r.url())})
  await page.goto(pathToFileURL('map-inspect.html').href)
  await page.waitForSelector('canvas[data-ready]',{timeout:20000})
  const st=()=>page.evaluate(()=>__state()),glide=()=>page.locator('#glide').textContent()

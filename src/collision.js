@@ -233,5 +233,8 @@ export function createWorld(scene){
   }
   // Preserve the actual tower outlines for the atlas, including rotated blocks.
   const blocks = boxes.filter(b=>b[12]>4 && b[14]>4 && b[13]>14 && Math.abs(b[7])>.98)
-  return {cast,blocks}
+  // r6-light: the same solids, raw, for the light bake's shadow rays (src/light-bake.js):
+  // boxes 15 floats each (centre, three unit axes, three half sizes), faces 9 (corner a, ab, ac).
+  const occluders={boxes:solids.data,faces:shells.data}
+  return {cast,blocks,occluders}
 }
