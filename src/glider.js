@@ -4,6 +4,9 @@
 import * as T from 'three';
 import {busGLSL} from './bus.js'; // r4-bus
 import {loadGLB} from './assets.js'; // Lane 1: hero meshes
+import {createGliderLight, lightGLSL, LAMPS} from './glider-light.js'; // r6-glider
+import {createMotion} from './glider-motion.js'; // r6-glider
+import {createSpray} from './glider-rain.js'; // r6-glider
 
 const HALF = 2.335; // cape half-span scale (m)
 const UMAX = 0.985; // spanwise parameter limit (keeps the tip non-degenerate)
@@ -51,32 +54,88 @@ vec3 paint(vec3 base, vec3 N, vec3 V, float n, float gloss, float r0, float gold
 
 /* ------------------------------------------------------------------ body */
 
-const bodyMaterial = () =>
+// r6-glider: the body is lit by the city's lamps (ambient cube + four point lamps, see
+// glider-light.js), darkens and shines when wet, and carries beads that run back with the air.
+const GOLD = /* glsl */ `const vec3 GOLD = vec3(1., .74, .38);`;
+// r6-glider: water on the glider (after busGLSL and lightGLSL).
+const WET = /* glsl */ `
+// a surface frame from screen derivatives: Tq, Bq are the world directions of q.x and q.y
+void qFrame(vec3 P, vec3 N, vec2 q, out vec3 Tq, out vec3 Bq){
+  vec3 dpx = dFdx(P), dpy = dFdy(P);
+  vec2 dqx = dFdx(q), dqy = dFdy(q);
+  vec3 r1 = cross(dpy, N), r2 = cross(N, dpx);
+  Tq = r1 * dqx.x + r2 * dqy.x; Bq = r1 * dqx.y + r2 * dqy.y;
+  Tq *= inversesqrt(max(dot(Tq, Tq), 1e-20)); Bq *= inversesqrt(max(dot(Bq, Bq), 1e-20));
+}
+// all the lamps at P: their summed light, and the direction most of it comes from
+vec3 lampMix(vec3 P, out vec3 Ld){
+  vec3 Ec = vec3(0.), acc = vec3(0., 1e-4, 0.);
+  for (int i = 0; i < ${LAMPS}; i++){ vec3 L; vec3 E = lampAt(i, P, L); Ec += E; acc += L * dot(E, vec3(.3, .5, .2)); }
+  Ld = normalize(acc);
+  return Ec;
+}
+// a film of water: the red night above and the lamplit street below, in a mirror
+vec3 wetSheen(vec3 N, vec3 V){
+  vec3 R = reflect(-V, N);
+  float fr = .04 + .96 * pow(1. - clamp(dot(N, V), 0., 1.), 5.);
+  vec3 env = mix(BUS_BOUNCE * .35, BUS_KEY * .5, smoothstep(-.25, .45, R.y)) + ambCube(R) * 2.5;
+  return env * (.08 + fr);
+}
+// a bead: a dark lens rim, a bright spot toward the light, a soft caustic on the far side
+vec3 beadLight(vec4 bd, vec3 V, vec3 Tq, vec3 Bq, vec3 Ec, vec3 Ld, vec3 env){
+  vec2 e = bd.yz / .7;
+  vec3 H = normalize(Ld + V);
+  vec2 h = vec2(dot(H, Tq), dot(H, Bq));
+  vec2 a = e - h * .55, b = e + h * .4;
+  float spot = exp(-dot(a, a) * 20.), caus = exp(-dot(b, b) * 5.);
+  return bd.x * (spot * (Ec * 3. + env * 2. + .025) + caus * (Ec * .5 + env * .3));
+}
+`;
+
+const bodyMaterial = (uniforms) =>
   new T.ShaderMaterial({
+    uniforms,
     vertexShader: /* glsl */ `
       attribute vec4 aInk; // gold, seam, tone, angle
+      uniform mat4 uRigInv; // r6-glider: world -> rig, so the beads run along the airflow
       varying vec4 vInk;
-      varying vec3 vN, vW, vP;
+      varying vec3 vN, vW, vP, vR;
       void main(){
         vec4 w = modelMatrix * vec4(position, 1.);
         vW = w.xyz;
         vN = mat3(modelMatrix) * normal;
         vP = position;
+        vR = (uRigInv * w).xyz;
         vInk = aInk;
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
     fragmentShader: /* glsl */ `
       varying vec4 vInk;
-      varying vec3 vN, vW, vP;
-      ${PAINT}${busGLSL}
+      varying vec3 vN, vW, vP, vR;
+      ${PAINT}${busGLSL}${lightGLSL}${GOLD}${WET}
       void main(){
         vec3 N = normalize(vN), V = normalize(cameraPosition - vW);
         float n = fbm(vP.xz * 15. + vP.y * 9.);
         float tone = vInk.z;
-        vec3 base = mix(vec3(.045, .055, .11), vec3(.028, .027, .04), tone);
+        float wet = uWet;
+        vec3 base = mix(vec3(.045, .055, .11), vec3(.028, .027, .04), tone) * mix(1., .7, wet);
         float seam = vInk.y * (1. - smoothstep(.016, .03, abs(vInk.w - .25)));
         float gold = max(smoothstep(.4, .6, vInk.x), seam);
-        gl_FragColor = vec4(bus(paint(base, N, V, n, mix(.4, .65, tone), .6, gold), vW, N), 1.); // r4-bus
+        vec3 c = paint(base, N, V, n, mix(.4, .65, tone), .6, gold);
+        // r6-glider: water on the suit and helmet, running back (+Z in the rig) with the air.
+        vec2 q = vec2(vR.x * 1.3 + vR.y * .8, vR.z) * 1.6;
+        float px = 1. / max(length(fwidth(q)), 1e-5);
+        vec4 bd = beads(q, uRainT, (.25 + .035 * uAir) * 1.6, wet, px);
+        vec3 Tq, Bq; qFrame(vW, N, q, Tq, Bq);
+        vec3 Ld, Ec = lampMix(vW, Ld);
+        vec3 dif = mix(base, vec3(.42, .3, .14), gold);
+        c += wetSheen(N, V) * wet * (1. - .5 * gold);
+        c += gliderLamps(c, dif, N, V, vW, mix(.5, .9, wet), mix(.3, 1., wet),
+                         mix(vec3(1.), GOLD, gold * .85), .5 + .4 * wet);
+        c *= 1. - .35 * bd.x * smoothstep(.45, 1., length(bd.yz / .7));
+        c += beadLight(bd, V, Tq, Bq, Ec, Ld, ambCube(reflect(-V, N)) + BUS_KEY * .12);
+        c *= 1. - .08 * bd.w * wet;
+        gl_FragColor = vec4(bus(c, vW, N), 1.); // r4-bus
       }`,
   });
 
@@ -170,20 +229,18 @@ function capeGeometry(nu = 96, nv = 26) {
   return g;
 }
 
-const capeMaterial = (uniforms) =>
-  new T.ShaderMaterial({
-    uniforms,
-    side: T.DoubleSide,
-    vertexShader: /* glsl */ `
+// The whole wing as one function of (span u, chord v), in the rig's frame. Shared by the cape
+// and (r6-glider) the rain spray, which sheds its drops from the same hem and leading edge.
+const CAPE_GLSL = /* glsl */ `
       uniform float uPh, uSpd, uBank, uPitch, uTuck;
       uniform float uFlare, uWall, uSnap; // r5-flight: air brake, wall cling, push-off snap
       uniform vec2 uD; // dihedral slope: right, left
-      varying vec2 vUv;
-      varying vec3 vN, vW;
-      varying float vCh, vFold;
+      // r6-glider: per side (right, left) tip flex (m), arm sweep (rad), wrist warp; flutter gain;
+      // a ripple down the chord after a gust (age s, amplitude)
+      uniform vec2 uFlex, uSw, uTw, uRip;
+      uniform float uBuf;
       const float HALF = ${HALF}, UMAX = ${UMAX}, PI = 3.14159265;
 
-      // The whole wing as one function of (span u, chord v).
       vec3 cape(vec2 q, out float ch, out float fold){
         float s = q.x < 0. ? -1. : 1.;
         float a = max(abs(q.x), 1e-4), v = q.y;
@@ -203,10 +260,15 @@ const capeMaterial = (uniforms) =>
                 + .30 * sin(q.x * 7. - uPh * .6);
         fold = w * free;
         y += fold * mix(.08, .045, uSpd) * (.35 + .65 * ch) * (1. - .55 * uTuck)
-           * (1. + 1.3 * uFlare + 1.8 * uSnap) * (1. - .6 * uWall); // r5-flight
+           * (1. + 1.3 * uFlare + 1.8 * uSnap) * (1. - .6 * uWall) * (1. + uBuf); // r5-flight, r6-glider
         y += free * (.04 * exp(-x * x * 8.) - uPitch * .18 * ch);
-        y += sin(uPh * .21 + a * 2.5) * .02 * a;             // slow breathing of the span
         z += free * .07 * uSpd * ch;                         // streams longer at speed
+        // r6-glider: the tips flex with the load and the air; the wrists warp the outer wing; a
+        // gust's ripple runs from the leading edge to the hem.
+        y += (s > 0. ? uFlex.x : uFlex.y) * af * af * (1. + .25 * v);
+        y += (s > 0. ? uTw.x : uTw.y) * .5 * smoothstep(.1, .9, af) * (z - le);
+        float rv = v - uRip.x * 2.3;
+        y += uRip.y * exp(-uRip.x * 2.2) * exp(-rv * rv * 40.) * .07 * ch * (.3 + .7 * a);
         // Dive tuck: span folds in, the wing sweeps back into a dart, tips wrap down, hem streams.
         y -= uTuck * (.16 * af * af + .03 * v);
         z += uTuck * (.62 * pow(af, 1.15) + .16 * free * ch);
@@ -220,9 +282,22 @@ const capeMaterial = (uniforms) =>
         // r5-flight — on a wall: pressed flat and spread, tips and hem wrapping to the stone (-Y).
         x *= 1. + .08 * uWall;
         y = mix(y, .05 + .4 * fold * free * .08 - .34 * af * af - .14 * free * ch * af, uWall * .9);
-        return vec3(s * x + free * uBank * .06, y, z);
+        // r6-glider: the half-wing turns with its arm about the shoulder (as arms[i].rotation.y).
+        float sw = (s > 0. ? uSw.x : uSw.y) * smoothstep(0., .15, af);
+        float X = s * x, cs = cos(sw), sn = sin(sw);
+        return vec3(X * cs + z * sn + free * uBank * .06, y, -X * sn + z * cs);
       }
+`;
 
+const capeMaterial = (uniforms) =>
+  new T.ShaderMaterial({
+    uniforms,
+    side: T.DoubleSide,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vN, vW;
+      varying float vCh, vFold;
+      ${CAPE_GLSL}
       void main(){
         vec2 q = position.xy;
         const float e = .006;
@@ -239,7 +314,7 @@ const capeMaterial = (uniforms) =>
       varying vec2 vUv;
       varying vec3 vN, vW;
       varying float vCh, vFold;
-      ${PAINT}${busGLSL}
+      ${PAINT}${busGLSL}${lightGLSL}${GOLD}${WET}
       void main(){
         float a = abs(vUv.x), v = vUv.y, ch = vCh;
         float front = gl_FrontFacing ? 1. : 0.;
@@ -258,12 +333,35 @@ const capeMaterial = (uniforms) =>
         float stud = 1. - smoothstep(1. - fwidth(dq), 1., dq);
         float gold = max(max(rib, stud), max(max(hem, hem2), spar));
 
+        // r6-glider: rain. The cloth darkens as it soaks; on top, beads run back along the chord
+        // with the airflow and fresh drops strike in small rings; under the hem it gathers.
+        float wet = uWet * mix(.75, 1., front);
         vec3 base = mix(mix(vec3(.022, .028, .065), vec3(.05, .062, .13), v),
                         vec3(.17, .028, .04), 1. - front);   // wine lining beneath
         base *= 1. + .35 * clamp(vFold, -1., 1.);            // ink pools in the folds
+        base *= mix(1., .62, wet);
         vec3 c = paint(base, N, V, n, .3, .74, gold * front);
         c *= 1. - .4 * rib * (1. - front);
         c += COLD * (1. - smoothstep(0., .014, (1. - v) * ch)) * .4; // cold trailing edge
+
+        vec2 q = vec2(vUv.x * ${HALF}, v * ch);                  // metres: across, along the flow
+        vec2 fq = fwidth(q);
+        float px = 1. / max(max(fq.x, fq.y), 1e-5);
+        vec4 bd = beads(q, uRainT, .3 + .04 * uAir, wet * front, px);
+        vec3 Tq, Bq; qFrame(vW, N, q, Tq, Bq);
+        vec3 Ld, Ec = lampMix(vW, Ld);
+        // the cloth's lacquer: sharper and stronger as it wets; gold is metal
+        vec3 tint = mix(vec3(1.), GOLD, gold * front);
+        vec3 dif = mix(base, vec3(.4, .28, .12), gold * front);
+        float sp = mix(.3, 1.05, wet) * mix(1., 1.5, gold * front) * mix(.6, 1., front);
+        c += wetSheen(N, V) * wet * (1. - .5 * gold * front);
+        c += gliderLamps(c, dif, N, V, vW, mix(.42, .9, wet), sp, tint, .55 + .45 * wet);
+        c *= 1. - .35 * bd.x * smoothstep(.45, 1., length(bd.yz / .7)); // a bead's dark lens rim
+        c += beadLight(bd, V, Tq, Bq, Ec, Ld, ambCube(reflect(-V, N)) + BUS_KEY * .12);
+        c *= 1. - .08 * bd.w * wet;                           // the darker wet trail behind a bead
+        // strikes: fresh drops landing on the upper surface flash in whatever light is there
+        float hit = strikes(q, uRainT, uRain * .35, px) * front;
+        c += hit * (Ec + wetSheen(N, V) * 2. + .02);
         gl_FragColor = vec4(bus(c, vW, N), 1.); // r4-bus
       }`,
   });
@@ -308,33 +406,46 @@ export const heroSwapped = (name) => globalThis.dispatchEvent?.(new CustomEvent(
 
 /* ---------------------------------------------------------------- export */
 
-export function createGlider() {
+// `u` (optional) is the shared uniform bag: with it the glider reads the baked lamp light
+// (cityLight/laneLight/roadLight), the clock and the wind. Without it (tests) it draws as before.
+export function createGlider(u) {
   const root = new T.Group();
   const rig = new T.Group();
   root.add(rig);
 
-  const mat = bodyMaterial();
-  const part = (geo, parent = rig) => {
+  // r6-glider: light and weather probe, secondary motion, rain spray.
+  const light = createGliderLight(u);
+  const LU = light.uniforms;
+  const motion = createMotion();
+  const rigInv = { value: new T.Matrix4() };
+
+  const mat = bodyMaterial({ ...LU, uRigInv: rigInv });
+  // r6-glider: the torso, head and legs hang from a spine that rolls and twists between the
+  // arms; the arms stay on the rig because they hold the cape's leading edge.
+  const spine = new T.Group();
+  rig.add(spine);
+  const part = (geo, parent = spine) => {
     const m = new T.Mesh(geo, mat);
     parent.add(m);
     return m;
   };
-  const pivot = (x, y, z) => {
+  const pivot = (x, y, z, parent = spine) => {
     const g = new T.Group();
     g.position.set(x, y, z);
-    rig.add(g);
+    parent.add(g);
     return g;
   };
 
   const torsoMesh = part(tube(TORSO, null, 16));
 
   const head = pivot(0, 0.02, -0.68);
+  head.rotation.order = 'YXZ'; // r6-glider: turn, then nod
   const headMesh = part(tube(HEAD, null, 16), head);
   const limbMeshes = [];
 
   // arms pivot on the centreline so they stay on the cape's leading edge
   const arms = [1, -1].map((s) => {
-    const g = pivot(0, 0.04, 0);
+    const g = pivot(0, 0.04, 0, rig);
     const m = aim(new T.Vector3(0.972 * s, 0, 0.2345), new T.Vector3(0.15 * s, 0, -0.578));
     limbMeshes.push(['arm', m, part(tube(ARM, m, 12), g)]);
     return g;
@@ -347,7 +458,7 @@ export function createGlider() {
     return g;
   });
 
-  const u = {
+  const cu = {
     uPh: { value: 0 },
     uSpd: { value: 0 },
     uBank: { value: 0 },
@@ -355,8 +466,13 @@ export function createGlider() {
     uTuck: { value: 0 },
     uFlare: { value: 0 }, uWall: { value: 0 }, uSnap: { value: 0 }, // r5-flight
     uD: { value: new T.Vector2(0.14, 0.14) },
+    // r6-glider
+    uFlex: { value: new T.Vector2() }, uSw: { value: new T.Vector2() }, uTw: { value: new T.Vector2() },
+    uRip: { value: new T.Vector2(9, 0) }, uBuf: { value: 0 },
+    ...LU,
   };
-  rig.add(new T.Mesh(capeGeometry(), capeMaterial(u)));
+  rig.add(new T.Mesh(capeGeometry(), capeMaterial(cu)));
+  rig.add(createSpray(CAPE_GLSL, cu)); // r6-glider: the one extra draw
 
   // Hero body (assets/models/glider.glb): the procedural tubes draw from frame 0 and stay as the
   // file:// fallback; over HTTP the lofted Deco body replaces them in the same frames, with the
@@ -383,13 +499,16 @@ export function createGlider() {
     heroSwapped('glider');
   });
 
-  let last = -1, ph = 0, b = 0, p = 0, tk = 0, fl = 0, wl = 0;
+  let last = -1, ph = 0, b = 0, p = 0, tk = 0, fl = 0, wl = 0, frame = 0, mo = null;
+  const down = new T.Vector3(), q = new T.Quaternion();
+  const lights = Array.from({ length: 4 }, () => ({ p: new T.Vector3(), e: 0 }));
 
   // `tuck` (0..1) is optional: when omitted it is read from root.userData.dive, which the
   // pilot writes each frame, so main.js keeps calling animate(t, speed, bank, pitch).
   function animate(t, speed = 30, bank = 0, pitch = 0, tuck) {
     const dt = last < 0 ? 0 : Math.min(Math.max(t - last, 0), 0.1);
     last = t;
+    frame++;
     const sp = Math.min(Math.max((speed - 10) / 50, 0), 1);
     const k = 1 - Math.exp(-dt * 5);
     b += (Math.max(-1.2, Math.min(1.2, bank)) - b) * k;
@@ -405,39 +524,72 @@ export function createGlider() {
     const snap = kt < 2 ? Math.exp(-4 * kt) * Math.min(1, kt * 30) : 0;
     ph += dt * (4 + Math.max(speed, 14 * fl + 10 * wl) * 0.22); // the cape keeps working in the wind
 
+    // r6-glider: light, rain and the secondary motion, all from where he is and what he is doing.
+    const clock = u?.clock ? u.clock.value : t;
+    light.update(root, dt, clock, speed, frame);
+    for (let i = 0; i < 4; i++) {
+      const c = LU.uLampC.value[i], l = LU.uLampP.value[i];
+      lights[i].p.set(l.x, l.y, l.z);
+      const d2 = lights[i].p.distanceToSquared(root.position), R = l.w * 1.5;
+      lights[i].e = d2 < R * R ? Math.max(c.x, c.y, c.z) * (1 - d2 / (R * R)) ** 2 : 0;
+    }
+    const m = motion.update(dt, clock, root, {
+      bank: b, speed, tuck: tk, brake: fl, wall: wl, boost: !!ud.boost, graze: !!ud.graze,
+      cover: light.cover(), drop: light.drop(), lights,
+    });
+    mo = m;
+
     // wings flatten with speed; the inner wing lifts into a turn; a tuck draws them down
     const d0 = 0.16 - 0.07 * sp - 0.1 * tk + 0.1 * fl - 0.18 * wl; // r5-flight: raised to brake, flat on a wall
-    const dR = d0 - b * 0.08, dL = d0 + b * 0.08;
-    u.uPh.value = ph;
-    u.uSpd.value = sp;
-    u.uBank.value = b;
-    u.uPitch.value = p;
-    u.uTuck.value = tk;
-    u.uFlare.value = fl * (1 - wl);
-    u.uWall.value = wl;
-    u.uSnap.value = snap;
-    u.uD.value.set(dR, dL);
+    const dR = d0 - b * 0.08 + m.dih[0], dL = d0 + b * 0.08 + m.dih[1];
+    cu.uPh.value = ph;
+    cu.uSpd.value = sp;
+    cu.uBank.value = b;
+    cu.uPitch.value = p;
+    cu.uTuck.value = tk;
+    cu.uFlare.value = fl * (1 - wl);
+    cu.uWall.value = wl;
+    cu.uSnap.value = snap;
+    cu.uD.value.set(dR, dL);
+    cu.uFlex.value.set(m.flex[0], m.flex[1]);
+    cu.uSw.value.set(m.sweep[0], -m.sweep[1]);
+    cu.uTw.value.set(m.twist[0], m.twist[1]);
+    cu.uRip.value.set(m.ripple[0], m.ripple[1]);
+    cu.uBuf.value = m.buffet;
     // arms sweep back along the leading edge; forward to brake; overhead on a wall
+    // (r6-glider: plus their own sweep and flex, which the cape follows)
     const reach = 0.38 * fl + 0.45 * wl;
-    arms[0].rotation.set(0, -0.55 * tk + reach, Math.atan(dR));
-    arms[1].rotation.set(0, 0.55 * tk - reach, -Math.atan(dL));
+    arms[0].rotation.set(0.6 * m.twist[0], -0.55 * tk + reach + m.sweep[0], Math.atan(dR));
+    arms[1].rotation.set(0.6 * m.twist[1], 0.55 * tk - reach - m.sweep[1], -Math.atan(dL));
 
-    // head stays level with the horizon and looks into the turn; tucked, it lifts to see ahead
-    // (r5-flight: lifted when braking; on a wall, turned to look out over the shoulder)
-    head.rotation.set(0.1 + p * 0.45 + 0.3 * tk + 0.25 * fl - 0.2 * wl + Math.sin(t * 0.37) * 0.02,
-      b * 0.3 + 0.7 * wl * (ud.side ?? 1), -b * 0.35);
+    // head stays level with the horizon; tucked, it lifts to see ahead (r5-flight: lifted when
+    // braking; on a wall, turned to look out over the shoulder). r6-glider: where it looks is
+    // the motion's attention (lamps, the drop, into the turn), on a quick spring.
+    head.rotation.set(0.1 + p * 0.3 + 0.3 * tk + 0.25 * fl - 0.2 * wl + m.head[0] + 0.25 * m.breath,
+      0.7 * wl * (ud.side ?? 1) + m.head[1], -b * 0.35 + m.head[2]);
 
     for (let i = 0; i < 2; i++) {
-      legs[i].rotation.x = p * 0.1 * (1 - tk) + Math.sin(ph * 0.13 + i * 2.1) * 0.012 * (1 - 0.7 * tk)
-        + 0.75 * fl * (1 - wl); // r5-flight: legs drop to brake
-      legs[i].rotation.y = b * 0.08 - (i ? -1 : 1) * (0.04 * tk - 0.12 * fl - 0.26 * wl); // close in a tuck, spread to brake or cling
+      const s = i ? -1 : 1;
+      legs[i].rotation.x = p * 0.1 * (1 - tk) + 0.75 * fl * (1 - wl) + m.legP[i] * (1 - 0.6 * tk); // r5-flight: legs drop to brake
+      legs[i].rotation.y = b * 0.08 + m.legY[i] * (1 - 0.7 * tk)
+        - s * (0.04 * tk - 0.12 * fl - 0.26 * wl - m.spread); // close in a tuck, spread to brake or cling
     }
-    rig.position.y = Math.sin(t * 0.9) * 0.015;
+    spine.rotation.set(m.spine[0], m.spine[1], m.spine[2]);
+    torsoMesh.scale.set(1 + 0.8 * m.breath, 1 + m.breath, 1);
+    rig.position.set(0, m.bob[1], 0);
+    rig.rotation.set(m.bob[0], 0, m.bob[2]);
     // r5-flight: a short squash into the wall on impact, settling with one rebound.
     rig.scale.set(1 + 0.12 * squash, 1 - 0.32 * squash, 1 + 0.08 * squash);
+
+    // r6-glider: world -> rig for the body's beads; world down in the rig frame for the spray.
+    rig.updateMatrixWorld();
+    rigInv.value.copy(rig.matrixWorld).invert();
+    rig.getWorldQuaternion(q).invert();
+    LU.uGrav.value.copy(down.set(0, -1, 0).applyQuaternion(q));
   }
 
   animate(0, 30, 0, 0, 0);
   last = -1;
-  return { root, animate, tuck: () => tk };
+  const debug = () => ({ ...light.state(), E: lights.map((l) => +l.e.toFixed(3)), nz: mo && +mo.nz.toFixed(2), turb: mo && +mo.turb.toFixed(2) });
+  return { root, animate, tuck: () => tk, debug, lampsNear: light.lampsNear, probe: light.probe };
 }

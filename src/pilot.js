@@ -74,6 +74,7 @@ export function createPilot(camera, root, world) {
   const aimAt = new T.Vector3();
 
   const cast = (a, b, r) => (world && world.cast ? world.cast(a, b, r) : null);
+  root.userData.world = world; // r6-glider: the glider casts for lamp visibility and rain cover
 
   const heading = () => {
     const c = Math.cos(pitch);
@@ -156,6 +157,7 @@ export function createPilot(camera, root, world) {
     pilot.manual = manual;
     // The glider reads its tuck from here, so main.js's animate(t, speed, bank, pitch) is unchanged.
     root.userData.dive = dive;
+    root.userData.graze = grazed; // r6-glider: brushed a surface this frame (a flinch)
   }
 
   function chase(dt, gaze) {
@@ -383,6 +385,7 @@ export function createPilot(camera, root, world) {
     let turn = turnIn, climb = axis(input.climb);
     const climbIn = climb;
     const brake = !!input.brake, boost = !brake && !!input.boost;
+    root.userData.boost = boost; // r6-glider: arms sweep back a little under boost
 
     // An untouched launch slips over the express, then dips under the promenade.
     // Hand over on the first steering input. Follow distance, independent of frame rate.
@@ -556,6 +559,7 @@ export function createPilot(camera, root, world) {
     pitch = sample.pitch;
     yaw = sample.yaw;
     bank = damp(bank, sample.bank, 4, dt);
+    grazed = false; // r6-glider: guided flight never brushes a wall
     pose();
     chase(dt, sample.gaze);
     return true;

@@ -46,7 +46,7 @@ canvas.addEventListener('webglcontextrestored',()=>{try{bakeMoon(scene,renderer,
 const heavens=sky(u);scene.add(heavens)
 const {world,south,track}=architecture(scene,u,()=>bakeMoon(scene,renderer,u))
 u.railFromWorld.value.copy(track.matrixWorld).invert()
-const bird=createGlider()
+const bird=createGlider(u) // r6-glider: lamp light volumes, clock and wind for the glider
 bird.root.visible=false
 scene.add(bird.root)
 const express=assemble(train,u,"ENGINE");track.add(express)
