@@ -33,6 +33,7 @@ import {bakeSpill,lampFilter,volumes} from './spill.js'
 import {stations as gondolaStations,gondolas} from './gondolas.js' // r5-gondola: luxury sky gondolas
 import {smoke} from './smoke.js' // r5-smoke: chimney smoke and roof steam that part around the glider
 import {roads,roadTraffic,LAMPS as ROAD_LAMPS} from './roads.js' // r5-roads: elevated motor roads and their traffic
+import {eye} from './eye.js' // r6-eye: the Belfry's watching eye, its searchlight and the Board of Hours billboards
 
 // Use the same solids for the playable district and the automated flight check.
 // Capture shadows before distant scenery and the approach behind the terrace.
@@ -107,6 +108,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   // The marquee blimp (src/blimp.js) circles 250-340 m up on the scene clock; it wraps world.cast so its hull is solid.
   blimp(scene,u,world)
   gondolas(scene,u) // r5-gondola: ropes, cabins, passengers and their lights; after collision, not solid
+  eye(scene,u,world,{track}) // r6-eye: 2 draw calls, after collision, never solid
   // The lamp-lift cage moves on the scene clock; it rides inside its rails, outside collision.
   const cage=add(liftCage,...liftAt)
   cage.children.forEach(m=>{m.frustumCulled=false;m.onBeforeRender=()=>{

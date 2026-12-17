@@ -24,6 +24,8 @@ import {createAtlas,mergePlaces,guidance,short} from './atlas.js'
 import {createWalk,AREAS,area as walkArea,nearby,clearForGlider} from './walk.js'
 import {initAssets} from './assets.js'
 import {wake} from './smoke.js' // r5-smoke: the glider's wake in the smoke
+import {busLink} from './bus.js' // r6-eye
+import {eyeWatch} from './eye.js' // r6-eye
 
 const $=id=>document.getElementById(id),canvas=$('view')
 function error(text){$('problem').hidden=false;$('problem').textContent=text}
@@ -53,6 +55,7 @@ const express=assemble(train,u,"ENGINE");track.add(express)
 steam(express,u,expressSpeed)
 weather(scene,u)
 const reflect=paving(scene,renderer,u)
+busLink(scene);eyeWatch(bird.root,()=>flying) // r6-eye: every bus() material reads the searchlight; the eye watches the glider
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 let dirty=true
 // Drawing-buffer size and MSAA come from the adaptive quality ladder (src/quality.js).
