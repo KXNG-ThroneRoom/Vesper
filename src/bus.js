@@ -38,6 +38,34 @@
 // calls c=busSurface(c,p,N) (light + glue) before its fog, and its closing c=bus(c,p,N) is then
 // a pass-through.
 // Cost: ~40 ALU ops, no textures, no passes. busGLSL is fragment-only (it uses dFdx/dFdy).
+//
+// ── r6-eye (2026-12-17): one moving spotlight, the clock-tower eye's searchlight ─────────────────
+//   busLight now ends with busSpot(): one cone test against three shared uniforms, so every surface
+//   that goes through bus()/busSurface() (stone, cloth, leaves, people, cars, the glider) is lit by the
+//   beam where it lands. Outside the cone the term is exactly zero (one dot product and a branch).
+//     uniform vec4 busSpotP  xyz the lens (world), w the reach: metres along the axis to the first
+//                            solid the beam meets (src/eye.js marches the collision world once a frame).
+//                            Light fades out just past the reach, the cheap stand-in for a shadow.
+//     uniform vec4 busSpotD  xyz unit beam direction, w cos(outer half-angle)
+//     uniform vec4 busSpotC  rgb colour x intensity (all zero = off), w cos(inner half-angle)
+//   float busSpotAt(p)       0..1 beam irradiance at p, for additive or particle shaders that do not
+//                            call bus() (rain, steam, sprites): c += busSpotC.rgb*busSpotAt(p)*k.
+//   JS: busSpotUniforms holds the three shared {value} objects (src/eye.js writes them every frame);
+//   busLink(scene) gives them to every ShaderMaterial whose fragment shader includes busGLSL. Call it
+//   once after the scene is built (src/main.js does). A material built later and never linked reads
+//   all-zero uniforms, which busSpot treats as off.
+import {Vector4} from 'three'
+export const busSpotUniforms={busSpotP:{value:new Vector4(0,0,0,0)},busSpotD:{value:new Vector4(0,-1,0,.999)},busSpotC:{value:new Vector4(0,0,0,.9995)}}
+export function busLink(root){
+ let n=0
+ root.traverse(o=>{for(const m of [].concat(o.material||[])){
+  if(!m.isShaderMaterial||!String(m.fragmentShader).includes('VESPER_BUS'))continue
+  let added=false
+  for(const k in busSpotUniforms)if(m.uniforms[k]!==busSpotUniforms[k]){m.uniforms[k]=busSpotUniforms[k];added=true}
+  if(added){m.needsUpdate=true;n++}
+ }})
+ return n
+}
 export const busGLSL=`
  #ifndef VESPER_BUS
  #define VESPER_BUS 1
@@ -52,6 +80,28 @@ export const busGLSL=`
   vec3 X=cross(dFdx(p),dFdy(p));float l=length(X);
   vec3 N=l>1e-12?X/l:vec3(0.,1.,0.);
   return dot(N,cameraPosition-p)<0.?-N:N;
+ }
+ // r6-eye: the clock-tower eye's searchlight (see the header). Zero outside the cone.
+ uniform vec4 busSpotP,busSpotD,busSpotC;
+ float busSpotAt(vec3 p){
+  if(busSpotC.r+busSpotC.g+busSpotC.b<=0.)return 0.;
+  vec3 v=p-busSpotP.xyz;float d=length(v);
+  float k=dot(v,busSpotD.xyz)/max(d,1e-3);
+  if(k<=busSpotD.w)return 0.;
+  float cone=smoothstep(busSpotD.w,busSpotC.w,k);
+  float reach=1.-smoothstep(busSpotP.w,busSpotP.w*1.08+6.,d);
+  return cone*reach/(1.+d*d*3e-6);
+ }
+ // A strong cold light on whatever the colour already is: the lit colour stands in for albedo, with a
+ // floor so black cloth and ink still show the disc.
+ vec3 busSpot(vec3 c,vec3 p,vec3 N){
+  float s=busSpotAt(p);
+  if(s<=0.)return c;
+  c=max(c,0.);
+  vec3 l=normalize(busSpotP.xyz-p);
+  float lam=.2+.8*max(dot(N,l),0.);
+  vec3 alb=c*.6/(busY(c)+.12);          // what the surface would reflect: dark stays dark, lit things saturate
+  return c+busSpotC.rgb*(s*lam)*(alb+.02);
  }
  // 1. One key, one fill, one bounce.
  vec3 busLight(vec3 c,vec3 p,vec3 N){
@@ -70,7 +120,8 @@ export const busGLSL=`
   float deck=smoothstep(440.,520.,p.y),mf=max(dot(N,vec3(-.527,.726,.441)),0.);
   T+=deck*mf*vec3(.3,.28,.38);
   vec3 A=(up*open*BUS_KEY+dn*(.45+.55*floorL)*BUS_BOUNCE+deck*mf*vec3(.68,.52,.54))*.016;
-  return mix(c,c*T+A,near*(1.-e));
+  vec3 r=mix(c,c*T+A,near*(1.-e));
+  return e<1.?mix(r,busSpot(r,p,N),1.-e):r; // r6-eye: the searchlight, where it lands
  }
  // The haze seen from the floor in a direction of elevation y: petrol-amber gloom toward the walls,
  // a dull ember straight up where the sky glows through (the sky dome's pit veil uses it too).
