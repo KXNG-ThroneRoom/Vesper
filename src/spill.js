@@ -30,6 +30,7 @@ export function bakeSpill(scene,u){
   const pos=new T.Vector3()
   for(const {key,size:[w,h,d],origin,step} of volumes){
     const bytes=new Uint8Array(w*h*d*4)
+    for(let i=3;i<bytes.length;i+=4)bytes[i]=255
     scene.traverse(o=>{
       const a=o.geometry?.attributes,lamps=a?.centerRadius
       if(!lamps||!a.radiance)return
@@ -94,7 +95,7 @@ export async function loadBakedSpill(u,base='./assets/lighting/'){
       let bytes=raw
       if(channels===3){
         bytes=new Uint8Array(count*4)
-        for(let i=0,j=0;i<count;i++,j+=3){bytes[4*i]=raw[j];bytes[4*i+1]=raw[j+1];bytes[4*i+2]=raw[j+2]}
+        for(let i=0,j=0;i<count;i++,j+=3){bytes[4*i]=raw[j];bytes[4*i+1]=raw[j+1];bytes[4*i+2]=raw[j+2];bytes[4*i+3]=255}
       }
       return [key,volumeTexture(bytes,size)]
     }))
@@ -124,5 +125,10 @@ export const spillGLSL=volumes.map(({key,size,origin,step})=>`
    vec3 light=cityLightAt(p+n*3.2);
    if(p.y < -272.)light+=laneLightAt(p+n*1.35)*1.28;
    return light/(.82+light);
+ }
+ float cityAOAt(vec3 p){
+   vec3 uvw=(p-vec3(-448,-336,-686))/vec3(896,1008,840);
+   vec3 e=min(uvw,1.-uvw);
+   return mix(1.,texture(cityLight,uvw).a,smoothstep(0.,.05,min(e.x,min(e.y,e.z))));
  }
 `

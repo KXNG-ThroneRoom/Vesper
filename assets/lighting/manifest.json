@@ -1,1 +1,69 @@
-{"baked": false}
+{
+  "baked": true,
+  "version": 2,
+  "generator": "scripts/baking/bake_vesper_lighting.ipynb",
+  "input_sha256": "8ffc4c0ef22382a53cd2c413ca03e30d3b8e84289b7abee9b2d1953a504740c9",
+  "device": "Tesla T4",
+  "settings": {
+    "samples": 32,
+    "sourceFraction": 0.12,
+    "sourceMin": 0.3,
+    "sourceMax": 1.6,
+    "albedo": [
+      0.58,
+      0.44,
+      0.31
+    ],
+    "bounceGain": 0.7,
+    "bounceDecay": 0.78,
+    "bounceReachM": 24
+  },
+  "checks": {
+    "cityLight": {
+      "exactMatch": 0.999998,
+      "maxDiff": 1,
+      "meanDiff": 0.0000016577449845679012
+    },
+    "laneLight": {
+      "exactMatch": 0.999991,
+      "maxDiff": 1,
+      "meanDiff": 0.000009203714037698412
+    }
+  },
+  "volumes": {
+    "cityLight": {
+      "file": "cityLight.bin.gz",
+      "size": [
+        128,
+        144,
+        120
+      ],
+      "origin": [
+        -448,
+        -336,
+        -686
+      ],
+      "step": 7,
+      "channels": 4,
+      "encoding": "u8 rgba (rgb=T4 occluded lamp+bounce, a=R5 3D sky AO & rain exposure), x fastest then y then z, gzip",
+      "sha256": "fdf7f4054b76db8493f075fbaa0f25a00e14aee0bd297c5971f11cbde0b02a39"
+    },
+    "laneLight": {
+      "file": "laneLight.bin.gz",
+      "size": [
+        192,
+        32,
+        224
+      ],
+      "origin": [
+        -208,
+        -336,
+        -396
+      ],
+      "step": 2,
+      "channels": 3,
+      "encoding": "u8 rgb, x fastest then y then z, gzip",
+      "sha256": "f592bbd2ce49b03e8e88a3ffa40bdc49cb168ce4dfbc797bed9fa81f479a9ea2"
+    }
+  }
+}
