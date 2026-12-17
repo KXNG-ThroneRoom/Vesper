@@ -33,6 +33,7 @@ Measure it with `node tools/airspace.mjs after/airspace 4` (about 25 s). It writ
 - Train: corners and its 216 m length hold it to 17–21 m/s, so the opening Terrace crossing runs at 18 m/s against 32 m/s before. Check it still feels fast enough.
 - Monorail: the top of the rail looks pale from above (it picks up the wet-roof shine) and reads as a faint thread in aerials. Neither the monorail nor the limousines are visible from the opening Terrace view.
 - The map (`atlas.js`) still draws the viaduct as a straight line instead of the loop.
+- Labour: floor vehicles and crane loads are too dark against the shanties, so Long Street traffic is hard to see. Crane ropes and hooks are thin at distance. Funicular trestle legs land on the Heap's collision boxes, not always on a visible roof. Drays take tight turnarounds as one rigid line.
 
 ## 3. Systems and tech
 - Moving objects (cars, trains, glider) neither shelter rain nor cast shadows.
@@ -43,3 +44,4 @@ Measure it with `node tools/airspace.mjs after/airspace 4` (about 25 s). It writ
 - Boot time: one long synchronous build task. Measure it after round 7 (light −20 ms, sky about +90…140 ms, train about +55 ms).
 - `tools/shot.mjs` renders the first posed view of a batch before the camera pose applies. Put a throwaway view first, or fix the tool.
 - Lamp shadows come only from collision boxes, so shanties, washing and figures cast none.
+- Never copy the shared uniforms with `{...u}` in code that runs inside `architecture()`. The light grids are added to `u` at its end, so a copy leaves them unbound. Use `Object.create(u)` and set extra keys on it.
