@@ -1,3 +1,6 @@
-node_modules/
+node_modules
 private-audio/
-
+.DS_Store
+.claude/
+after/
+*-inspect.html
