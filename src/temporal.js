@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {depthSpan} from './reverse-z.js'
 
 // Temporal anti-aliasing. Each frame samples the scene at a slightly different sub-pixel offset and
 // blends into the image so far, reprojected by depth, so gilt lines, far windows and fine courses
@@ -81,7 +82,7 @@ export function createTemporal(renderer,{frame,uniforms,contactGLSL,pass}){
  uniform float fresh,travel,focal,rest;
  float rangeAt(vec2 p){
    float z=texture2D(depthView,p).r;
-   return clipRange.x/mix(1.,clipRange.x/clipRange.y,z);
+   return clipRange.x/mix(${depthSpan(renderer,'clipRange')},z);
  }
  ${contactGLSL}
  vec3 toY(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),.5*(c.r-c.b),dot(c,vec3(-.25,.5,-.25)));}

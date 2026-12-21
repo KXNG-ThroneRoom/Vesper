@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {windAt} from './wind.js'
+import {standardDepth} from './reverse-z.js'
 
 // r6-rain: where the rain can reach.
 //
@@ -144,8 +145,11 @@ export function bakeRain(scene,renderer,exclude=[],reveal=[]){
  const prevTarget=renderer.getRenderTarget(),prevOverride=scene.overrideMaterial,prevBg=scene.background
  const clear=new T.Color(),alpha=renderer.getClearAlpha();renderer.getClearColor(clear)
  scene.overrideMaterial=mat;scene.background=null
- renderer.setRenderTarget(target);renderer.setClearColor(0x000000,0);renderer.clear()
- renderer.render(scene,eye)
+ // The shader places its own clip depth, -1..1 with the highest surface nearest.
+ standardDepth(renderer,()=>{
+  renderer.setRenderTarget(target);renderer.setClearColor(0x000000,0);renderer.clear()
+  renderer.render(scene,eye)
+ })
  const t1=performance.now()
  renderer.setRenderTarget(prevTarget);renderer.setClearColor(clear,alpha)
  scene.overrideMaterial=prevOverride;scene.background=prevBg

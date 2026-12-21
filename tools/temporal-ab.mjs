@@ -12,6 +12,7 @@
 // The truth is the same instant rendered 36 times over a grid of sub-pixel offsets and averaged.
 // Frames listed in 'keep' are written as PNG, for looking at. MODES picks the lenses: off, off2x
 // (2x MSAA, today's look), on, on2x, or on:<tune x/y/z/w>/<firm x/y> to try other settings.
+// DEPTH=standard runs the usual 24-bit depth instead of the reversed one (src/reverse-z.js).
 import {chromium} from 'playwright-core'
 import {build} from 'esbuild'
 import {readFileSync,writeFileSync,mkdirSync,unlinkSync} from 'node:fs'
@@ -73,7 +74,7 @@ window.__taa={
   vertexShader:'varying vec2 st;void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}',
   fragmentShader:\`varying vec2 st;uniform sampler2D now,was,mask;uniform highp sampler2D depth;uniform mat4 back;uniform vec2 size;uniform float jump;
   void main(){
-   vec4 p=back*vec4(st*2.-1.,texture2D(depth,st).r*2.-1.,1.);vec2 q=.5+.5*p.xy/p.w;
+   vec4 p=back*vec4(st*2.-1.,texture2D(depth,st).r\${renderer.state.buffers.depth.getReversed()?'':'*2.-1.'},1.);vec2 q=.5+.5*p.xy/p.w;
    vec4 a=texture2D(now,st);bool inside=min(min(q.x,q.y),min(1.-q.x,1.-q.y))>.002&&texture2D(mask,st).a>.98;
    // the nearest match in a small cross forgives resampling, not a line that vanished
    float best=9.,mean=0.;for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){float d=abs(a.g-texture2D(was,q+vec2(float(i),float(j))*.5/size).g);best=min(best,d);}
@@ -125,7 +126,7 @@ const modes=(process.env.MODES||'off,off2x,on').split(',')
 try{
  const p=await browser.newPage({viewport:{width:+W,height:+H}})
  p.on('pageerror',e=>console.log('PAGE',e.message));p.on('console',m=>{if(m.type()==='error')console.log('ERR',m.text().slice(0,600))})
- await p.goto(srv.url+'/'+name,{timeout:90000,waitUntil:'commit'});await p.waitForSelector('canvas[data-ready]',{timeout:90000})
+ await p.goto(srv.url+'/'+name+(process.env.DEPTH?'?depth='+process.env.DEPTH:''),{timeout:90000,waitUntil:'commit'});await p.waitForSelector('canvas[data-ready]',{timeout:90000})
  await p.waitForFunction(()=>window.vesperLight?.done,null,{timeout:120000}).catch(()=>{});await p.waitForTimeout(2500)
  await p.addStyleTag({content:'body>*:not(canvas){display:none!important}'})
  await p.evaluate(([w,h])=>{__taa.halt(w,h);return new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))},[+W,+H]) // the page's own last frame

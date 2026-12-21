@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import {JITTER,PHASES,jittered,markMover} from '../src/temporal.js'
 import {createDepthPass} from '../src/depth-pass.js'
+import {reverseCamera,depthSpan} from '../src/reverse-z.js'
 import {paint} from '../src/paint.js'
 import {carveTowers} from '../src/roads.js'
 
@@ -28,6 +29,27 @@ jittered(camera,.25,-.5,1920,1080,()=>{
 assert.deepEqual(camera.projectionMatrix,p);assert.deepEqual(camera.projectionMatrixInverse,q)
 assert.throws(()=>jittered(camera,.4,.4,100,100,()=>{throw Error('lost')}),/lost/)
 assert.deepEqual(camera.projectionMatrix,p);assert.deepEqual(camera.projectionMatrixInverse,q)
+
+// Reversed depth: three re-projects a camera on its first draw, which inside jittered() would drop the
+// jitter and leave the old inverse behind. reverseCamera() has done it by then.
+{
+ const reversed={state:{buffers:{depth:{getReversed:()=>true}}}},c=new T.PerspectiveCamera(59,16/9,.24,4600)
+ reverseCamera({state:{buffers:{depth:{getReversed:()=>false}}}},c);assert.equal(c.reversedDepth,false)
+ reverseCamera(reversed,c);assert.equal(c.reversedDepth,true)
+ const p=c.projectionMatrix.clone(),q=c.projectionMatrixInverse.clone(),at=z=>new T.Vector3(3,2,-z).applyMatrix4(c.projectionMatrix)
+ assert.ok(Math.abs(at(.24).z-1)<1e-9&&Math.abs(at(4600).z)<1e-9)
+ jittered(c,.25,-.5,1920,1080,()=>{
+  assert.ok(Math.abs(at(40).x-point.x/40*p.elements[0]+.25/960)<1e-9)
+  assert.ok(at(40).applyMatrix4(c.projectionMatrixInverse).distanceTo(point)<1e-6)
+ })
+ assert.deepEqual(c.projectionMatrix,p);assert.deepEqual(c.projectionMatrixInverse,q)
+ // The shaders' distance from a stored depth, in both conventions.
+ const mix=(a,b,t)=>a*(1-t)+b*t
+ for(const [renderer,z] of [[reversed,d=>at(d).z],[{},d=>.5+.5*new T.Vector3(0,0,-d).applyMatrix4(new T.PerspectiveCamera(59,16/9,.24,4600).projectionMatrix).z]]){
+  const [a,b]=depthSpan(renderer,'r').split(',').map(s=>s==='r.x/r.y'?.24/4600:Number(s))
+  for(const d of [.24,3,40,900,4600])assert.ok(Math.abs(.24/mix(a,b,z(d))-d)<d*1e-6)
+ }
+}
 
 // A mover keeps its colour blending; only alpha tells that it moves.
 const solid=new T.ShaderMaterial();markMover(solid)

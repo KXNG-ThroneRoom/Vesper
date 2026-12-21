@@ -1,5 +1,6 @@
 import {createDepthPass} from './depth-pass.js'
 import {createTemporal,jittered} from './temporal.js'
+import {depthType,depthSpan,reverseCamera} from './reverse-z.js'
 import * as T from 'three'
 import {rainU,rainGLSL} from './rain.js' // r6-rain: the rain map (wet ground only where it rains)
 
@@ -28,7 +29,7 @@ export function lens(renderer){
  const renderWithDepth=createDepthPass(renderer)
  // MSAA is decided by the quality ladder (src/quality.js); retina buffers run without it.
  const frame=new T.WebGLRenderTarget(1,1,{samples:0})
- frame.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
+ frame.depthTexture=new T.DepthTexture(1,1,depthType(renderer)) // reverse-z.js: float, 1 near to 0 far
  const lights=new T.WebGLRenderTarget(1,1,{depthBuffer:false})
  const haze=new T.WebGLRenderTarget(1,1,{depthBuffer:false})
  const cam=new T.Camera()
@@ -83,7 +84,7 @@ export function lens(renderer){
  uniform mat4 eye,project,unproject;
  float rangeAt(vec2 p){
    float z=texture2D(depthView,p).r;
-   return clipRange.x/mix(1.,clipRange.x/clipRange.y,z);
+   return clipRange.x/mix(${depthSpan(renderer,'clipRange')},z);
  }
  ${contactGLSL}
  // The lane already carries broad pools of light from off-camera lamps.
@@ -250,6 +251,7 @@ export function lens(renderer){
    temporal.resize(w,h)
   },
   render(scene,camera,useDepth=true){
+   reverseCamera(renderer,camera) // before the jitter: three would re-project it mid-draw
    camera.updateMatrixWorld() // r6-rain: this frame's pose (it was a frame stale; the wet ground needs exact world positions)
    uniforms.eye.value.copy(camera.matrixWorld)
    uniforms.clipRange.value.set(camera.near,camera.far)

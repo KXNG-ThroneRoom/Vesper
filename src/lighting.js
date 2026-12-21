@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {spillGLSL} from './spill.js'
+import {standardDepth} from './reverse-z.js'
 
 // Stone, gallery and rail stay put. Capture their shadows once from the
 // opening in the clouds. Trains and weather arrive after this pass.
@@ -16,7 +17,8 @@ export function bakeMoon(scene,renderer,u){
  const hidden=[]
  scene.traverse(o=>{if(o.isMesh&&(o.material.transparent||!o.material.depthWrite)){hidden.push(o);o.visible=false}})
  scene.overrideMaterial=depth
- renderer.setRenderTarget(target);renderer.render(scene,eye);renderer.setRenderTarget(null)
+ // exposed() reads this map as 0 near, 1 far
+ standardDepth(renderer,()=>{renderer.setRenderTarget(target);renderer.render(scene,eye);renderer.setRenderTarget(null)})
  scene.overrideMaterial=null
  hidden.forEach(o=>o.visible=true)
  u.shadowMatrix.value.multiplyMatrices(eye.projectionMatrix,eye.matrixWorldInverse)

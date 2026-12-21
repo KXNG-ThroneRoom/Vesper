@@ -4,6 +4,8 @@ import * as T from 'three'
 import {paint} from '../src/paint.js'
 import {carveTowers} from '../src/roads.js'
 import {createDepthPass} from '../src/depth-pass.js'
+import {WebGLState} from 'three/src/renderers/webgl/WebGLState.js'
+import {settleDepth,standardDepth} from '../src/reverse-z.js'
 
 const scene=new T.Scene(),camera=new T.Camera(),u={}
 function add(kind,boxes=true){
@@ -85,4 +87,31 @@ for(fail of [1,2,0]){
 // The A/B switch draws the colour pass with the scene's own materials.
 render.cutByDepth=false;colour=undefined
 {let n=0;const r2={autoClearDepth:true,setOpaqueSort(){throw Error('no twins, no sort')},render(){n++;if(n===2)restored()}};const rd=createDepthPass(r2);rd.cutByDepth=false;rd(scene,camera);assert.equal(n,2)}
+// Reversed depth (src/reverse-z.js) against three's own state: EQUAL stays EQUAL, polygon offset flips,
+// and a bake gets the usual convention and hands the reversed one back, also after a throw.
+{
+ const now={},gl=new Proxy({
+  depthFunc(f){now.func=f},clearDepth(z){now.clear=z},polygonOffset(a,b){now.offset=[a+0,b+0]},getParameter:()=>[0,0,1,1]
+ },{get:(o,k)=>k in o?o[k]:typeof k==='string'&&/^[A-Z]/.test(k)?k:()=>null})
+ const ext={LOWER_LEFT_EXT:1,ZERO_TO_ONE_EXT:2,NEGATIVE_ONE_TO_ONE_EXT:3,clipControlEXT(o,d){now.clip=d}}
+ const make=()=>({state:new WebGLState(gl,{get:()=>ext}),getContext:()=>gl,domElement:{addEventListener(){}}})
+ const usual=make();assert.equal(settleDepth(usual),false)
+ usual.state.buffers.depth.setFunc(T.EqualDepth);assert.equal(now.func,'EQUAL')
+ usual.state.setPolygonOffset(true,-1,-4);assert.deepEqual(now.offset,[-1,-4])
+ const r=make(),d=r.state.buffers.depth;d.setReversed(true);assert.equal(settleDepth(r),true)
+ const check=()=>{
+  assert.equal(now.clip,2);assert.equal(now.clear,0)
+  for(const [f,want] of [[T.EqualDepth,'EQUAL'],[T.LessEqualDepth,'GEQUAL'],[T.LessDepth,'GREATER'],[T.NotEqualDepth,'NOTEQUAL'],[T.AlwaysDepth,'ALWAYS'],[T.NeverDepth,'NEVER']]){d.setFunc(f);assert.equal(now.func,want)}
+  r.state.setPolygonOffset(true,-1,-4);assert.deepEqual(now.offset,[1,4])
+ }
+ check()
+ const bake=()=>{
+  assert.equal(now.clip,3);assert.equal(now.clear,1);d.setClear(1);assert.equal(now.clear,1)
+  d.setFunc(T.LessEqualDepth);assert.equal(now.func,'LEQUAL')
+  r.state.setPolygonOffset(true,-1,-4);assert.deepEqual(now.offset,[-1,-4])
+  return 7
+ }
+ assert.equal(standardDepth(r,bake),7);check()
+ assert.throws(()=>standardDepth(r,()=>{bake();throw Error('lost')}),/lost/);check()
+}
 console.log('Depth selection, cuts, colour twins, reuse and restoration passed')

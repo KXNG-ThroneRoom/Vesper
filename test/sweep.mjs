@@ -20,7 +20,7 @@ const srv=await startServer(process.cwd(),0)
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--mute-audio','--enable-gpu','--use-angle=metal']})
 const page=await browser.newPage({viewport:{width:640,height:400}})
 const errors=[];page.on('pageerror',e=>errors.push(e.message))
-await page.goto(srv.url+'/index.html?dev');await page.waitForSelector('canvas[data-ready]',{timeout:90000})
+await page.goto(srv.url+'/index.html?dev&depth=standard');await page.waitForSelector('canvas[data-ready]',{timeout:90000})
 await page.waitForTimeout(3000)
 const t0=Date.now()
 const result=await page.evaluate(({X0,X1,Z0,Z1,STEP,TILE})=>{

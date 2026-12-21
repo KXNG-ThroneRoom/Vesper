@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {pigmentGLSL} from './pigment.js'
 import {noise} from './paint.js'
+import {depthType,reverseCamera} from './reverse-z.js'
 import {busGLSL} from './bus.js' // r4-bus
 export const floor=-1.63
 export {terrace} from './lanterns.js'
@@ -14,8 +15,9 @@ export {terrace} from './lanterns.js'
 // The mirror pass is only refreshed while standing on the terrace. From the air the pools fall
 // back to a painted sky, so they never show a stale upside-down city.
 export function paving(scene,renderer,u){
- const reflection=new T.WebGLRenderTarget(960,540,{generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter,magFilter:T.LinearFilter})
- const mirror=new T.PerspectiveCamera()
+ const reflection=new T.WebGLRenderTarget(960,540,{generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter,magFilter:T.LinearFilter,
+  depthTexture:new T.DepthTexture(960,540,depthType(renderer))})
+ const mirror=new T.PerspectiveCamera();reverseCamera(renderer,mirror)
  const uniforms={...u,wet:{value:reflection.texture}}
  const mat=new T.ShaderMaterial({uniforms,
  vertexShader:`varying vec4 clip;varying vec3 pos;
