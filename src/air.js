@@ -16,8 +16,9 @@
 //  - camera: a smooth wake wobble, a fine high-frequency buffet in a fast dive, a small FOV kick
 //    as the nose passes, a widening with dive speed and a squeeze on the whump. Applied after the
 //    chase camera has posed (which rebuilds the camera every frame, so nothing accumulates).
-//  - lens: edge vignette with dive pressure, and at extreme dive speed from altitude the colours
-//    dance a little (edge chromatic fringe, a slow hue and saturation breathing, light smear).
+//  - lens: edge vignette with dive pressure, and at dive speed the colours blur outward and dance
+//    (a red-to-blue run toward the edges, a slow hue and saturation breathing, light smear). All of
+//    it keeps growing with the metres fallen, full only for a drop from the ceiling to the floor.
 //  - streaks and scraps: soot, grit and mist streaking past near the camera, paper scraps tumbling
 //    in a train's wake. One draw call each, hidden (and not updated) when the air is quiet.
 //  - sound: rush, whistle, whump and the train's wake shove, read by main.js's listen().
@@ -50,8 +51,16 @@ FALLOFF:11,       // e-folding distance from the body
  // dive
  DIVE_SPEED:[34,72],   // the rush builds across this airspeed
  DANCE_SPEED:[48,70],  // the colours start to dance across this
- DANCE_DROP:[70,260],  // ...scaled by how far he has fallen (m)
- PRESS_DROP:[15,120],
+ DANCE_DROP:[60,260],  // ...scaled by how far he has fallen (m): a first part that is all there after
+ PRESS_DROP:[15,120],  //    a short drop from the towers,
+ // and a second part that grows with every metre of one unbroken fall, and is full only for the
+ // whole height of the world: over the clouds (the 820 m ceiling) down to the floor (-321). The
+ // last metres of that go to levelling off, so it is full at FULL_DROP.
+ FULL_DROP:1060,
+ DANCE:[.95,1.55],     // colour blur: strength of the first part and of the second (1 was the old most)
+ PRESS:.35,            // pressure (vignette, streaks, rush of air, cape): what the second part adds
+ STREAK:.9,            // streaks: how much longer they are at the full depth
+ CALM:[.55,.3],        // prefers-reduced-motion: what is left of the pressure and of the colour
 }
 
 // smooth 1-D value noise (deterministic, no allocation)
@@ -100,8 +109,8 @@ export function createAir(scene,u,{film}={}){
  const vel=new T.Vector3(),prevP=new T.Vector3(),flow=new T.Vector3(),fwd=new T.Vector3(),flank=new T.Vector3()
  let primed=false,clock=0
  // eased outputs
- let train=0,bow=0,wake=0,press=0,dance=0,whump=0,flutter=0,fovKick=0,drop=0,prevPitch=0,diving=0,cool=0
- const out={push,flutter:0,press:0,dance:0,whump:0,train:0,bow:0,wake:0,rush:0,cost:0}
+ let train=0,bow=0,wake=0,press=0,dance=0,whump=0,flutter=0,fovKick=0,drop=0,prevPitch=0,diving=0,cool=0,deep=0,calmed=false
+ const out={push,flutter:0,press:0,dance:0,deep:0,whump:0,train:0,bow:0,wake:0,rush:0,cost:0}
 
  // ── streaks: each is a segment head..tail; tails trail along the air's motion past the camera
  // four vertices a streak: head (0,1) and tail (2,3), each side of the ribbon
@@ -178,14 +187,16 @@ export function createAir(scene,u,{film}={}){
 
  function quiet(dt){
   const k=1-Math.exp(-dt*4)
-  train+=(0-train)*k;bow+=(0-bow)*k;wake+=(0-wake)*k;press+=(0-press)*k;dance+=(0-dance)*k;whump+=(0-whump)*k;flutter+=(0-flutter)*k;fovKick+=(0-fovKick)*k
+  train+=(0-train)*k;bow+=(0-bow)*k;wake+=(0-wake)*k;press+=(0-press)*k;dance+=(0-dance)*k;whump+=(0-whump)*k;flutter+=(0-flutter)*k;deep+=(0-deep)*k;fovKick+=(0-fovKick)*k
   push.multiplyScalar(1-k);if(push.lengthSq()<1e-4)push.set(0,0,0)
-  if(press<1e-3&&dance<1e-3&&whump<1e-3&&wake<1e-3&&bow<1e-3){press=dance=whump=wake=bow=train=flutter=fovKick=0;streaks.visible=scraps.visible=false}
+  if(press<1e-3&&dance<1e-3&&whump<1e-3&&wake<1e-3&&bow<1e-3){press=dance=whump=wake=bow=train=flutter=fovKick=deep=0;streaks.visible=scraps.visible=false}
  }
 
  // dt: world dt. live: flying and not paused. pilot: speed, pitch, position. root: glider.
- function update(dt,live,pilot,root,{rain=0}={}){
+ // calm: prefers-reduced-motion.
+ function update(dt,live,pilot,root,{rain=0,calm=false}={}){
   const t0=performance.now()
+  calmed=calm
   clock+=dt
   if(!live||dt<=0){quiet(Math.max(dt,1/60));writeOut(root);return out}
   const p=pilot.position
@@ -205,16 +216,18 @@ export function createAir(scene,u,{film}={}){
   const sink=-vel.y
   if(sink>10)drop+=sink*dt;else drop=Math.max(0,drop-dt*(sink>2?20:90))
   const steep=smoothstep(-pitch,.15,.75)
-  const pW=smoothstep(speed,...AIR.DIVE_SPEED)*(.3+.7*steep)*(.4+.6*smoothstep(drop,...AIR.PRESS_DROP))
+  const far=clamp(drop/AIR.FULL_DROP,0,1),fast=smoothstep(speed,...AIR.DIVE_SPEED)
+  const pW=fast*((.3+.7*steep)*(.4+.6*smoothstep(drop,...AIR.PRESS_DROP))+steep*AIR.PRESS*far)
   press=damp(press,pW,pW>press?2.2:1.4,dt)
-  const dW=smoothstep(speed,...AIR.DANCE_SPEED)*smoothstep(-pitch,.35,.85)*smoothstep(drop,...AIR.DANCE_DROP)
+  deep=damp(deep,fast*steep*far,steep>.3?3:1.2,dt)
+  const dW=smoothstep(speed,...AIR.DANCE_SPEED)*smoothstep(-pitch,.35,.85)*(AIR.DANCE[0]*smoothstep(drop,...AIR.DANCE_DROP)+AIR.DANCE[1]*far)
   dance=damp(dance,dW,dW>dance?1.2:.9,dt)
   // the pull-out: a hard nose-up at speed after a real dive lands a whump
   const pr=(pitch-prevPitch)/dt;prevPitch=pitch
   diving=damp(diving,steep*smoothstep(speed,40,64)*smoothstep(drop,25,120),steep>.3?3:1.2,dt)
   cool=Math.max(0,cool-dt)
   const load=speed*Math.max(0,pr)
-  if(cool<=0&&diving>.25&&load>45){whump=Math.max(whump,clamp(.35+diving*.65,0,1)*smoothstep(load,45,140));cool=1.6}
+  if(cool<=0&&diving>.25&&load>45){whump=Math.max(whump,clamp(.35+diving*.65,0,1)*smoothstep(load,45,140)*(1+.25*far));cool=1.6}
   whump=damp(whump,0,1.6,dt)
   flutter=clamp(1.1*bow+1.3*wake+1.6*press*press+.8*whump,0,2.2)
   fovKick=damp(fovKick,3.5*bow,8,dt)
@@ -229,10 +242,10 @@ export function createAir(scene,u,{film}={}){
  }
 
  function writeOut(root){
-  out.flutter=flutter;out.press=press;out.dance=dance;out.whump=whump;out.train=train;out.bow=bow;out.wake=wake
+  out.flutter=flutter;out.press=press;out.dance=dance;out.deep=deep;out.whump=whump;out.train=train;out.bow=bow;out.wake=wake
   out.rush=clamp(press*1.1+.5*bow+.45*wake,0,1.4)
   if(root)root.userData.air=flutter
-  if(film?.air){film.air.lens.value.set(press,dance);film.air.time.value=clock}
+  if(film?.air){film.air.lens.value.set(press*(calmed?AIR.CALM[0]:1),dance*(calmed?AIR.CALM[1]:1));if(!calmed)film.air.time.value=clock} // calm: the colours hold still
  }
 
  // respawn ahead of the glider (inside the forward half of a sphere) so they stream past the camera
@@ -248,7 +261,7 @@ export function createAir(scene,u,{film}={}){
  }
  function stepStreaks(dt,p,speed,vis,rain){
   streaks.visible=true
-  streaks.material.uniforms.opacity.value=vis
+  streaks.material.uniforms.opacity.value=vis*(calmed?.5:1)
   streaks.material.uniforms.wet.value=rain*.6
   streaks.material.uniforms.px.value=globalThis.innerHeight??720
   const R2=SPHERE*SPHERE*1.3
@@ -265,7 +278,7 @@ export function createAir(scene,u,{film}={}){
    sV[j]+=(fx-sV[j])*Math.min(1,dt*3);sV[j+1]+=(fy-sV[j+1])*Math.min(1,dt*3);sV[j+2]+=(fz-sV[j+2])*Math.min(1,dt*3)
    sP[j]+=sV[j]*dt;sP[j+1]+=sV[j+1]*dt;sP[j+2]+=sV[j+2]*dt
    // the streak: motion relative to the camera over ~1/40 s, so it reads as a blur of speed
-   const rx=sV[j]-vel.x,ry=sV[j+1]-vel.y,rz=sV[j+2]-vel.z,L=.026
+   const rx=sV[j]-vel.x,ry=sV[j+1]-vel.y,rz=sV[j+2]-vel.z,L=.026*(1+(calmed?0:AIR.STREAK*deep))
    const o=i*12,hx=sP[j],hy=sP[j+1],hz=sP[j+2],tx=hx-rx*L,ty=hy-ry*L,tz=hz-rz*L
    sPos[o]=sPos[o+3]=hx;sPos[o+1]=sPos[o+4]=hy;sPos[o+2]=sPos[o+5]=hz
    sPos[o+6]=sPos[o+9]=tx;sPos[o+7]=sPos[o+10]=ty;sPos[o+8]=sPos[o+11]=tz
@@ -306,16 +319,17 @@ export function createAir(scene,u,{film}={}){
   let roll=w*(.03*vn(t*3.1,101)+.012*vn(t*5.3,103))
   let pitch=w*(.008*vn(t*2.7,107)+.004*vn(t*6.1,109))
   // the dive: a fine, high-frequency buffet (small angles, 9-17 Hz, smooth)
-  const b=press*press*.0042+dance*.0018
+  // The buffet stops growing where it always did: a longer fall brings more colour, not more shake.
+  const b=Math.min(1,press)**2*.0042+Math.min(1,dance*.8)*.0018
   roll+=b*(vn(t*13,211)+.5*vn(t*17.3,213))
   pitch+=b*(vn(t*11.2,217)+.5*vn(t*15.7,219))
   // the whump: the view sags a touch under the load, then settles
-  pitch-=.035*whump*whump
+  pitch-=.035*Math.min(1,whump)**2
   camera.rotateX(pitch);camera.rotateZ(roll)
   // lens: a tiny kick as the nose passes, a widening with dive pressure, a squeeze on the whump
   const df=fovKick+4.5*press+1.5*dance-5*whump
   if(Math.abs(df)>.01){camera.fov+=df;camera.updateProjectionMatrix()}
  }
 
- return {update,view,out,trainField,streaks,scraps,state:()=>({train,bow,wake,press,dance,whump,flutter,drop,push:push.toArray()})}
+ return {update,view,out,trainField,streaks,scraps,state:()=>({train,bow,wake,press,dance,whump,flutter,deep,drop,push:push.toArray()})}
 }

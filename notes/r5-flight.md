@@ -66,3 +66,36 @@ None added (uniforms on the existing cape material only). Per manual frame: one 
 
 ## Art critique
 The brake is the strongest new image: the canopy flaring into a dark wing with the legs dropped, set against the red sky (`brake-4-hover`). It reads at once as "slowing", where before it was a thin edge-on wing. The wall hold (`wall-4-hold`) has the right three-quarter composition, the glider spread on the pier-ribbed face and the canyon open to the left. The figure is small and dark against the stone, though; a rim of warm window light, or a faint scuff of rain spray at impact, would help. The push-off frames read as a kick: the slanted cape mid-turn in `push-*-1`, then a clean glide out into open air.
+
+# Flight feel, assists and dive depth (2026-12-21)
+
+Manual flight only. Auto fly, Night flight and courses give bit-identical paths (90 s, three seeds). Files: `src/assist.js` (new), `src/pilot.js`, `src/glider.js`, `src/air.js`, the air.js block of `src/lens.js`, two lines of `src/main.js`.
+
+**Response** (`FEEL`, `TURN`, `LOW` in pilot.js). Bank and turn rate reach 90 % in 0.33 s (was 0.50), pitch in 0.68 s (was 0.97). The path has no overshoot, so it is as easy to place as before. The body rides its own springs on top: it leans, nods and yaws ahead of the path (90 % in 0.23 s), runs about 6° past and settles. The camera never sees that layer. Near the floor (y −215 to −275) the wing tightens and the trim drops to 23 m/s: radius 10.6 m (was 18.7). E still climbs straight up, a little sooner (79 m in 4 s, was 74). A brush with a wall now swings the nose at no more than 5 rad/s.
+
+**Assists** (`ASSIST` in assist.js; `ASSIST.SCALE` scales them all, `?assist=off` or `?assist=0.5` for one visit). `createAssist().update()` runs once a frame and returns a sidestep, a heading rate, a turn multiplier, braking, the knife angle and the sphere to sweep; pilot.js applies them.
+- Knife edge: gaps under 7.2 m roll him up to 78° on edge, wing drawn in. Attitude only. On edge the swept sphere is 1.5 m, not 2.4, so gaps narrower than the wings are passable. It won't enter a dead end.
+- Wing dodge: the smallest parallel shift (at most 3.2 m, 1.8 while steering) that a swept path shows to be clear, with a lean and the near wing swept back.
+- Turn: tries the same turn at ×1.25 to ×2.8 and takes the first that clears, easing speed if needed.
+- Entry: road-tunnel mouths come from `voids` in collision.js. He must be pointed within 5 m of the opening. Heading, height, pitch and speed close on the bore's line. Slots between two walls get a smaller version. An opening is only ever one he is already aimed at.
+- Letting go: steering against the tunnel or slot line drops it at once for 0.6 s. E, Q, brake, a cling, a U-turn and recovery switch all of them off. Head-on strikes get no help and cling as before.
+- Cost in Node: pilot update 0.07 ms mean (0.025 before), 99 % under about 0.36 ms. The two looks take alternate frames.
+
+**Dive** (`AIR` in air.js). Colour blur and pressure are a first part, complete by 260 m as before and a little stronger, plus a second that grows with every metre of one unbroken fall and is full at `FULL_DROP`: the 820 m ceiling to the floor, less the pull-out. The lens now smears colour outward red to blue instead of only fringing it; it is nothing at the centre of the frame. The camera buffet stays at its old maximum. Reduced motion keeps 55 % of the pressure and 30 % of the colour, held still.
+
+**Measured** with `node tools/assist-survey.mjs` (`BASE=/path/pilot.js` adds an older model): before → after, without a touch.
+
+| Test at real sites | Before | After |
+|---|---|---|
+| Gaps 4.8–7 m, a little off line (72 runs) | 14 % | 94 % |
+| Gaps 3.4–4.8 m (8 runs; the city has few) | 0 % | 88 % |
+| Corners a wing would clip, cruise / boost (53) | 57 / 47 % | 98 / 98 % |
+| Late full turn at a wall under boost (126) | 29 % | 82 % |
+| Tunnel mouths, level (112) | 42 % | 100 % |
+| Tunnel mouths, dives 25–35° / 45–60° (77 / 71) | 0 / 0 % | 99 / 99 % |
+| Seeded street flights: contacts a minute | 9.8 | 5.6 |
+| Head-on strikes that cling (200) | 66 % | 66 % |
+
+The dives are flown by a simple script that pulls up late; a person does better than 0 % unaided. `test/assist.mjs` holds the limits. `test/wall.mjs` runs its shallow scrape with the assist off, because the assist now keeps him off that wall. `tools/assist-shot.mjs` renders clips.
+
+**Known limits.** Assists don't look for moving traffic beyond what `world.cast` holds (the express). Slots are only found level with him. The knife rolls the way he is already leaning, else to the right.

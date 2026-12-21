@@ -193,14 +193,23 @@ export function lens(renderer){
    return paint*(1.-.18*pool)+sheen;
  }
  // ── end r6-rain ──────────────────────────────────────────────────────────────────────────────
- // air.js: at extreme dive speed from altitude the colours dance a little: a fringe growing to the
- // edges, a slow hue and saturation breathing, city lights smeared toward the centre of the dive.
+ // air.js: at dive speed the colours blur and dance: they run outward from the way ahead, split
+ // from red to blue, the city lights smear toward the centre of the dive, and hue and saturation
+ // breathe slowly. k grows with the metres fallen, 0 to about 2.4. The blur fades to nothing at the
+ // middle of the frame, and past k = 1 only the edges take more, so where he is going stays clear.
  uniform vec2 airLens;
  uniform float airTime;
  vec3 airDance(vec3 c,float k){
    vec2 d=st-.5;float e=dot(d,d);
-   vec2 o=d*e*k*.035;
-   c.r=mix(c.r,texture2D(frame,st+o).r,.85);c.b=mix(c.b,texture2D(frame,st-o).b,.85);
+   vec2 o=d*e*k*.048;
+   vec3 run=vec3(0.),sum=vec3(0.);
+   for(int i=0;i<7;i++){
+     float s=float(i)/3.-1.;
+     vec3 w=vec3(max(0.,.3+s),1.-.8*abs(s),max(0.,.3-s)); // red runs out, blue runs in
+     run+=texture2D(frame,st+o*s*1.3).rgb*w;sum+=w;
+   }
+   c=mix(c,run/sum,vec3(.85)*smoothstep(0.,.03,e*min(k,1.)));
+   k=mix(min(k,1.),k,smoothstep(.03,.22,e));
    vec3 smear=vec3(0.);
    for(int i=1;i<=4;i++)smear+=texture2D(lights,st-d*float(i)*.035*k).rgb;
    c+=smear*(.22*k);

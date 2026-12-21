@@ -545,7 +545,7 @@ export function createGlider(u) {
     heroSwapped('glider');
   });
 
-  let last = -1, ph = 0, b = 0, p = 0, tk = 0, fl = 0, wl = 0, frame = 0, mo = null;
+  let last = -1, ph = 0, b = 0, p = 0, tk = 0, fl = 0, wl = 0, kn = 0, dg = 0, frame = 0, mo = null;
   const down = new T.Vector3(), q = new T.Quaternion();
   const lights = Array.from({ length: 4 }, () => ({ p: new T.Vector3(), e: 0 }));
 
@@ -560,8 +560,12 @@ export function createGlider(u) {
     const k = 1 - Math.exp(-dt * 5);
     b += (Math.max(-1.2, Math.min(1.2, bank)) - b) * k;
     p += (Math.max(-1, Math.min(1, pitch)) - p) * k;
-    const want = Math.max(0, Math.min(1, +(tuck ?? root.userData.dive) || 0));
-    tk += (want - tk) * (1 - Math.exp(-dt * 6));
+    // flight feel (src/assist.js): on edge through a gap the wing draws in to a blade; in a sidestep
+    // the wing nearest the wall sweeps back out of the way.
+    kn += ((+root.userData.knife || 0) - kn) * (1 - Math.exp(-dt * 12));
+    dg += ((+root.userData.dodge || 0) - dg) * (1 - Math.exp(-dt * 10));
+    const want = Math.max(0, Math.min(1, +(tuck ?? root.userData.dive) || 0), 0.5 * Math.abs(kn));
+    tk += (want - tk) * (1 - Math.exp(-dt * (Math.abs(kn) > 0.05 ? 12 : 6)));
     // r5-flight: pose weights the pilot writes (air brake, wall cling, impact, push-off).
     const ud = root.userData;
     fl += (Math.min(1, +ud.brake || 0) - fl) * (1 - Math.exp(-dt * 8));
@@ -599,21 +603,22 @@ export function createGlider(u) {
     cu.uSnap.value = snap;
     cu.uD.value.set(dR, dL);
     cu.uFlex.value.set(m.flex[0], m.flex[1]);
-    cu.uSw.value.set(m.sweep[0], -m.sweep[1]);
+    const swR = m.sweep[0] - 0.4 * Math.max(0, -dg), swL = m.sweep[1] - 0.4 * Math.max(0, dg);
+    cu.uSw.value.set(swR, -swL);
     cu.uTw.value.set(m.twist[0], m.twist[1]);
     cu.uRip.value.set(m.ripple[0], m.ripple[1]);
     cu.uBuf.value = m.buffet + (+ud.air || 0); // air.js hook: train wake and dive rush
     // arms sweep back along the leading edge; forward to brake; overhead on a wall
     // (r6-glider: plus their own sweep and flex, which the cape follows)
     const reach = 0.38 * fl + 0.45 * wl;
-    arms[0].rotation.set(0.6 * m.twist[0], -0.55 * tk + reach + m.sweep[0], Math.atan(dR));
-    arms[1].rotation.set(0.6 * m.twist[1], 0.55 * tk - reach - m.sweep[1], -Math.atan(dL));
+    arms[0].rotation.set(0.6 * m.twist[0], -0.55 * tk + reach + swR, Math.atan(dR));
+    arms[1].rotation.set(0.6 * m.twist[1], 0.55 * tk - reach - swL, -Math.atan(dL));
 
     // head stays level with the horizon; tucked, it lifts to see ahead (r5-flight: lifted when
     // braking; on a wall, turned to look out over the shoulder). r6-glider: where it looks is
     // the motion's attention (lamps, the drop, into the turn), on a quick spring.
     head.rotation.set(0.1 + p * 0.3 + 0.3 * tk + 0.25 * fl - 0.2 * wl + m.head[0] + 0.25 * m.breath,
-      0.7 * wl * (ud.side ?? 1) + m.head[1], -b * 0.35 + m.head[2]);
+      0.7 * wl * (ud.side ?? 1) + m.head[1], -(b + 1.1 * kn) * 0.35 + m.head[2]);
 
     for (let i = 0; i < 2; i++) {
       const s = i ? -1 : 1;
