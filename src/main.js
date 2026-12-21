@@ -57,9 +57,9 @@ const film=lens(renderer)
 // Allow restoration (three.js rebuilds its state and re-uploads textures from their data);
 // the baked moon shadow lives only on the GPU, so bake it again.
 canvas.addEventListener('webglcontextlost',e=>e.preventDefault())
-canvas.addEventListener('webglcontextrestored',()=>{try{bakeMoon(scene,renderer,u)}catch{}mirrors?.restart();dirty=true})
+canvas.addEventListener('webglcontextrestored',()=>{try{bakeMoon(scene,renderer,u)}catch{}film.temporal.reset();mirrors?.restart();dirty=true})
 let mirrors=null
-const heavens=sky(u);scene.add(heavens)
+const heavens=sky(u);scene.add(heavens);heavens.traverse(o=>{o.userData.still=true}) // temporal.js: it rides with the eye, but the sky it shows stays put
 const {world,south,track,light}=architecture(scene,u,()=>bakeMoon(scene,renderer,u)) // r6-light: light = lamps + solids for the bake
 const still=[...scene.children] // reflection.js: the city before the glider, train and weather join it
 u.railFromWorld.value.copy(track.matrixWorld).invert()
@@ -72,6 +72,10 @@ const express=assemble(train,u,"ENGINE");scene.add(express);articulate(express,u
 steam(express,u,expressSpeed)
 weather(scene,u,renderer,[express,bird.root],[south]) // r6-rain: bakes the rain map; the train and glider move, so they are left out; the south city is shown for the bake
 const reflect=paving(scene,renderer,u)
+// temporal.js: what moves, and the body the camera follows. ?taa=off keeps the single-frame image.
+if(/[?&]taa=off\b/.test(location.search))film.temporal.enabled=false
+film.temporal.watch(scene,[bird.root,walker.root,express])
+film.temporal.hero=()=>bird.root.visible?{root:bird.root,radius:7}:walker.root.visible?{root:walker.root,radius:2.6}:null
 busLink(scene);eyeWatch(bird.root,()=>flying) // r6-eye: every bus() material reads the searchlight; the eye keeps its beam off the glider
 eyeGentle(bird.root) // r7-polish: the searchlight is only a soft wash on the glider
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
@@ -81,9 +85,9 @@ const quality=createQuality({coarse:matchMedia('(pointer:coarse)').matches})
 function applySize(){
  const w=innerWidth,h=innerHeight,s=quality.size(w,h,devicePixelRatio||1)
  renderer.setSize(s.width,s.height,false)
- film.resize(canvas.width,canvas.height,s.samples)
+ film.resize(canvas.width,canvas.height,film.temporal.enabled?0:s.samples) // temporal.js replaces MSAA
  camera.aspect=w/h;dirty=true
- canvas.dataset.quality=s.level+' '+s.density.toFixed(2)+(s.samples?' msaa':'')
+ canvas.dataset.quality=s.level+' '+s.density.toFixed(2)+(film.temporal.enabled?' temporal':s.samples?' msaa':'')
 }
 function resize(){applySize();quality.pause(performance.now(),1000)}
 resize();addEventListener('resize',resize)
@@ -829,12 +833,13 @@ function tick(ms){
   if((walking||flying)&&!paused&&snap.update(dt,p,walking))dirty=true}
  u.sightline.value=T.MathUtils.smoothstep(-camera.rotation.x,1.05,1.41)*T.MathUtils.smoothstep(camera.zoom,1,2.35)
  if(!flying&&(floorView===2||floorView===3))reflect(camera)
+ if(dirty)film.temporal.touch()
  film.render(scene,camera)
- if(canvas.dataset.warm&&mirrors.step(ms))dirty=true
  // The rest of the skyline and the atmospheric passes were just drawn. Only
  // the hidden flight groups need an offscreen pass before their first appearance.
  if(!canvas.dataset.ready)warmQueue=[bird.root,walker.root,south]
- canvas.dataset.ready='yes';dirty=false
+ canvas.dataset.ready='yes';dirty=film.temporal.settling>0 // a still picture is drawn until the jitter settles
+ if(canvas.dataset.warm&&mirrors.step(ms))dirty=true // reflection.js: and until the city has been captured
 }
 mirrors=createReflection({renderer,draw:film.depth,still,world,sky:heavens,south,spot:busSpotUniforms.busSpotC,samples:()=>film.frame.samples,focus:()=>camera.position,ready:()=>!!window.vesperLight?.done})
 requestAnimationFrame(tick)

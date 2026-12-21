@@ -12,6 +12,8 @@ export const stone=`
  varying vec3 ext;
  #endif
  float filmWet=0.;
+ float drawK=1.;          // how much the masonry drawing changed the paint here (windows undo it)
+ vec3 bumpN=vec3(0.);     // slope of the cut stone and brick, added to the wall's normal for the light
  float rainFilm(vec3 p,vec3 N,float dist){
   #ifdef RAIN_SURFACE
    if(rainLean.z<=0.||dist>=115.||N.y<-.1)return 0.;
@@ -49,6 +51,31 @@ export const stone=`
    s=mix(s,city.rgb*2.6/max(city.a,.001)+.3*s,city.a*reflK);
   }
   return s;
+ }
+ // Sheet copper on a curved roof: standing seams up the curve, staggered laps across it, verdigris
+ // run down the sheets. uv, m: the facet's own coordinates and its size in metres; N is already
+ // bent round the curve. Nothing here depends on which way a facet faces, so the roof is one skin.
+ vec3 coppered(vec3 c,vec3 p,vec3 N,vec2 uv,vec2 m,vec2 px,float sheets){
+  float sx=uv.x*sheets,sid=floor(sx),sf=fract(sx),w=m.x/sheets;
+  float ry=uv.y*2.+.5*mod(sid,2.),lap=(fract(ry)-.5)*m.y*.5;
+  float near=1.-smoothstep(.05,.22,max(px.x,px.y));
+  float e=(sf<.5?sf:sf-1.)*w;                       // metres from the nearest seam, signed
+  float rib=exp(-pow(e/max(.05,px.x),2.))*near,side=exp(-pow((e-.085)/max(.055,px.x),2.))*near;
+  float tuck=(1.-smoothstep(0.,max(.05,px.y),abs(lap-.02)))*near;
+  float run=n(vec2(p.x*1.3+p.z*1.9,p.y*.16)+7.),cloud=gfbm(p.xz*.22+p.y*.17+3.);
+  float hair=n(vec2(p.x*5.1-p.z*6.3,p.y*.7)+19.);
+  float own=fract(sin(dot(vec2(sid,floor(ry)),vec2(127.1,311.7))+floor(p.y*.4)*7.7)*43758.5)-.5;
+  float lum=dot(c,vec3(.3,.5,.2));
+  vec3 s=c*(.8+.5*cloud+.16*own*near+.18*(hair-.5));
+  s=mix(s,lum*vec3(1.05,1.75,1.5),.5*smoothstep(.45,.75,run*.6+cloud*.5));   // fresh verdigris, chalky
+  s=mix(s,lum*vec3(.62,.5,.42),.6*smoothstep(.52,.8,hair*.45+(1.-run)*.6));   // old brown copper between
+  s*=1.-.45*side-.35*tuck;
+  s+=c*.7*rib;
+  vec3 V=normalize(cameraPosition-p);float nv=max(dot(N,V),0.);
+  reflK=.85;reflLod=3.; // weathered sheet: the city only as broad tints
+  vec3 sheen=gloom(reflect(-V,N));
+  reflK=1.;reflLod=2.;
+  return s+sheen*(.05+.3*pow(1.-nv,4.))*(.5+.6*hair);
  }
  // Gouache over carved stone. A city-wide sweep groups neighbouring walls into
  // a few masses; inside them loaded pulls run down each face, dry drag lets the
@@ -110,15 +137,28 @@ export const stone=`
   #ifndef FULL_DETAIL
   if(detail>0.)
   #endif
-  cut=ashlar(q,brick?vec2(.58,.255):mix(vec2(1.72,.82),vec2(.78,.46),up),px);
+  {
+   vec2 bond=brick?vec2(.58,.255):mix(vec2(1.72,.82),vec2(.78,.46),up);
+   cut=ashlar(q,bond,px);
+   // The joint is a groove. Follow the eye into it: the near lip hides the bed and the far
+   // side of the block shows, so the courses turn as you pass instead of lying on the wall.
+   float groove=(1.-smoothstep(.006,.022,px))*cut.z;
+   if(groove>.01){
+    vec2 slant=-vec2(dot(V,T3),dot(V,B))/max(abs(dot(V,N)),.3);
+    cut=ashlar(q+slant*groove*(brick?.02:.034),bond,px);
+   }
+  }
   // Mortar breaks where the brush is loaded. Keep the brick warmer than the cut stone.
   if(brick){
    detail*=.24+.46*smoothstep(.25,.72,hair+.4*pull);
    s*=vec3(1.22,1.05,.94);
   }
+  float before=dot(s,vec3(.34));
   s*=(1.-.42*joint)*(1.+.12*A.w);
   s*=1.+detail*(.16*cut.w-.57*cut.z+.21*cut.x-.31*cut.y);
   s+=detail*(brick?.44:1.)*vec3(.048,.063,.083)*max(0.,.58*cut.x-.82*cut.y)*(.5+.5*hair);
+  drawK=clamp(dot(s,vec3(.34))/max(before,1e-4),.35,2.2);
+  bumpN=(T3*cut.x+B*cut.y)*.5*detail+(T3*A.x+B*A.y)*.3*(1.-max(pil,fz));
   s*=(1.-.3*pil*near*(.5-.5*cos(7.854*q.x)))*(1.+.6*fz*near*saw);
   // bronze: reeded, verdigris gathering where the wash pools
   float stain=gfbm(q*mix(vec2(.3,.035),vec2(.08),up)+3.);

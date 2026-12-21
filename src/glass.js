@@ -10,6 +10,72 @@ import {wakeGLSL} from './wake.js'
 // above the cloud line they are tall, few and champagne-pale.
 export const glass=`
 ${wakeGLSL}
+// ── Openings with a depth (visual-fidelity). The wall is still one flat face; the eye's ray is
+// carried on through it in the wall's own metres, so an opening has jambs, a sill and a head that
+// turn as you pass, glass set back behind them and a room behind the glass. Everything is closed
+// form: no texture, no loop. Depth goes to nothing with distance, so the far city is unchanged.
+float cvr(float d,float w){return clamp(.5-d/w,0.,1.);}
+// Set by each caller before windowLight(): the pane in metres, the ray in its frame
+// (along, up, into the wall) and how near it is.
+vec2 winM=vec2(1.);
+vec3 winR=vec3(0.,0.,1.);
+float winK=0.;
+// l: where the ray meets the wall, from the centre of an opening of half-size hs and depth D.
+// Returns the colour of the reveal it strikes; g is where it meets the glass and cov how much of
+// the pixel is glass. base: the bare stone as lit on the wall. glowC: the light of the room.
+vec3 reveal(vec2 l,vec2 hs,float D,vec3 rr,vec3 base,vec3 T,vec3 N,vec3 glowC,vec2 px,out vec2 g,out float cov){
+ g=l+rr.xy*D/rr.z;
+ cov=cvr(abs(g.x)-hs.x,px.x)*cvr(abs(g.y)-hs.y,px.y);
+ vec2 e=max((sign(rr.xy)*hs-l)/(abs(rr.xy)+1e-4)*sign(rr.xy),0.);
+ bool flatFace=e.y<e.x;
+ float t=min(e.x,e.y),z=min(rr.z*t,D);
+ vec2 h=l+rr.xy*t;
+ vec3 n=flatFace?vec3(0.,-sign(rr.y),0.):-sign(rr.x)*T;
+ // Out through the opening toward the moon: the far jamb and the sill catch it, cut by the head.
+ vec3 m=vec3(dot(moon,T),moon.y,dot(moon,N));
+ float in0=0.;
+ if(m.z>.02){vec2 o=abs(h+m.xy*z/m.z)-hs;in0=1.-smoothstep(-.03,.03,max(o.x,o.y));}
+ float k=in0*moonSeen*max(dot(moon,n),0.);
+ float open=flatFace?(rr.y<0.?1.05:.34):.58;
+ float into=z/max(D,1e-3);
+ vec3 c=base*open*(1.-.5*into)+(base*vec3(1.1,1.4,1.7)+vec3(.02,.032,.045))*k;
+ if(flatFace&&rr.y<0.)c+=edgeTint*.35*(1.-into);
+ // The room lights its own reveals, hottest beside the glass.
+ return c+glowC*(.05+.4*exp(-(D-z)*9.))*(flatFace&&rr.y>0.?.7:1.);
+}
+// The room as a box behind the glass: back wall, side walls, floor and ceiling under one lamp.
+// q: 0..1 across the pane. Returns a multiplier on the window's paint, about 1 on average.
+vec3 roomBehind(vec2 q,vec2 m,vec3 rr,float key){
+ float a=fract(key*13.31),b=fract(key*47.7);
+ vec2 l=(q-.5)*m;
+ vec2 lo=vec2(-max(m.x*.5+.35+.9*a,1.3),-m.y*.5-.75),hi=vec2(max(m.x*.5+.35+.9*b,1.3),m.y*.5+.45);
+ float deep=2.6+1.8*b;
+ vec3 r=vec3(rr.xy,max(rr.z,.04));
+ vec2 side=mix(lo,hi,step(0.,r.xy));
+ vec2 e=(side-l)/(r.xy+(step(0.,r.xy)*2.-1.)*1e-4);
+ float tz=deep/r.z,t=min(tz,min(e.x,e.y));
+ vec3 h=vec3(l,0.)+r*t;
+ vec3 bulb=vec3(mix(lo.x,hi.x,.3+.4*a),hi.y-.55,deep*.55);
+ vec3 to=bulb-h;float d2=dot(to,to);
+ vec3 n,alb;
+ if(t==tz){
+  n=vec3(0.,0.,-1.);
+  float dado=1.-smoothstep(-.02,.02,h.y-lo.y-1.);
+  alb=vec3(1.,.96,.88)*(1.-.12*step(.5,fract(h.x*2.7+a)))*(1.-.38*dado);
+  // a picture, and a dresser or a doorway
+  vec2 pc=abs(vec2(h.x-mix(lo.x,hi.x,.25+.5*b),h.y-lo.y-1.75))-vec2(.34,.26);
+  alb*=1.-.6*(1.-smoothstep(-.02,.02,max(pc.x,pc.y)));
+  vec2 dr=vec2(abs(h.x-mix(lo.x,hi.x,.8-.6*a))-.5,h.y-lo.y-(a>.5?2.1:.95));
+  alb*=1.-.5*(1.-smoothstep(-.03,.03,max(dr.x,dr.y)));
+ }else if(e.x<e.y){n=vec3(-sign(r.x),0.,0.);alb=vec3(.98,.9,.8);}
+ else if(r.y>0.){n=vec3(0.,-1.,0.);alb=vec3(1.05,1.02,.98);}
+ else{n=vec3(0.,1.,0.);alb=vec3(.78,.63,.48)*(.9+.2*step(.5,fract(h.x*3.)));}
+ float lam=max(dot(n,to)*inversesqrt(d2+.01),0.);
+ vec3 c=alb*(.74+3.1*lam/(.9+d2*.5));
+ // the shade itself, where the ray passes it
+ vec3 bl=bulb-vec3(l,0.);float s=clamp(dot(bl,r),0.,t);vec3 off=bl-r*s;
+ return c+vec3(1.,.86,.62)*1.5*exp(-26.*dot(off,off));
+}
 // The low sky moves as a single wash across a bank. Slightly uneven panes
 // catch different amounts of it. Keep the lamp and silhouettes behind it.
 vec3 paneSky(vec3 V,vec3 N,float seed){
@@ -45,6 +111,14 @@ vec3 windowLight(vec3 paintColor,vec3 pane,vec3 p,vec3 N,out bool roomLit){
  }
  vec3 v=normalize(p-cameraPosition);
  vec2 interior=q+vec2(dot(v,vec3(N.z,0.,-N.x)),v.y)*.26;
+ // Near: every layer at its own depth. The curtain hangs just inside the glass, the sitter and
+ // the furniture stand further back.
+ vec2 cloth=interior,mid2=interior;
+ if(winK>0.){
+  vec2 slide=winR.xy/max(winR.z,.12)/winM;
+  cloth=mix(interior,q+slide*.1,winK);
+  mid2=mix(interior,q+clamp(slide*.9,-1.6,1.6),winK);
+ }
  float lit=fract(key*27.6);
  float shade=fract(key*31.03);
  float desk=fract(key*91.1);
@@ -75,8 +149,8 @@ vec3 windowLight(vec3 paintColor,vec3 pane,vec3 p,vec3 N,out bool roomLit){
  #ifndef FULL_DETAIL
  if(farK>=1.)return paintColor*mix(1.14,.12,dim);
  #endif
- float w=abs(interior.x-.51);
- float fold=.5+.5*sin(interior.x*31.+key);
+ float w=abs(cloth.x-.51);
+ float fold=.5+.5*sin(cloth.x*31.+key);
  float draw=smoothstep(.27-.18*shade,.37-.18*shade,w-.07*sin(q.y*3.14));
  // Dress: curtains on most buildings; venetian blinds on the offices; bare rooms down below.
  float venetian=smoothstep(.6,.66,bs)*(1.-poor);
@@ -97,14 +171,20 @@ vec3 windowLight(vec3 paintColor,vec3 pane,vec3 p,vec3 N,out bool roomLit){
  // A bare bulb in the corner of the room, hard and small.
  float bulb=exp(-60.*dot(interior-vec2(.12+.76*step(.5,desk),.78),interior-vec2(.12+.76*step(.5,desk),.78)))*bare;
  float floorLine=.1+.19*desk;
- float furniture=(1.-smoothstep(floorLine,floorLine+dp.y,interior.y))*step(.35,desk);
+ float furniture=(1.-smoothstep(floorLine,floorLine+dp.y,mid2.y))*step(.35,desk);
  vec3 room=paintColor*(1.43-.56*curtain-.52*blind-.6*furniture-.62*slats)*(.68+.42*q.y);
+ if(winK>0.&&dim<.5){
+  vec3 box=roomBehind(q,winM,winR,key);
+  // what the curtain covers stays curtain; the rest opens on the room
+  float covered=clamp(curtain*1.7+.75*blind+slats,0.,1.);
+  room*=mix(vec3(1.),box,winK*(1.-.8*covered));
+ }
  // the glass itself is laid in with a dragged brush, not a flat fill
  room*=.88+.24*n(vec2(q.x*7.+key*61.,q.y*1.3+key*17.));
- room+=vec3(1.,.61,.24)*windowTint*lamp*.66*glow*(1.-.5*venetian);
+ room+=vec3(1.,.61,.24)*windowTint*lamp*.66*glow*(1.-.5*venetian)*(1.-.25*winK);
  room+=vec3(1.,.82,.55)*bulb*1.4;
  // Someone is home: now and then a figure stands at the glass, head and shoulders against the lamp.
- vec2 fp=vec2(interior.x-(.32+.36*fract(key*13.7)),interior.y);
+ vec2 fp=vec2(mid2.x-(.32+.36*fract(key*13.7)),mid2.y);
  float head=length((fp-vec2(0.,.5))/vec2(.115,.07));
  float torso=length(max(abs(fp-vec2(0.,.2))-vec2(.1,.17),0.)/vec2(.1,.06));
  float soft=8.*max(dp.x,dp.y);
