@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head>
+<html lang="en" style="background:#05080f"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Vesper · City of Steps</title>
@@ -88,9 +88,36 @@ button:focus-visible{outline:2px solid var(--accent)}
 @media (max-width:490px){button,.places{padding:0 5px;font-size:12px}#glide,#play{min-width:0}nav{width:max-content}}
 @media (max-width:430px){button,.places{padding:0 3.5px;font-size:11px;letter-spacing:-.01em}#full{padding:0 4px}}
 @media (max-width:365px){nav{flex-wrap:wrap;justify-content:center}#help{bottom:105px}#stroll{bottom:170px}}
+/* Opening screen. build.mjs defers the program a frame so this paints at once and stays up
+   while the city is built; the first rendered frame (canvas[data-ready]) hides it. The
+   animations only touch transform and opacity, so the compositor keeps them moving while
+   the main thread is busy. Colours follow the night atlas: ink, ivory, amber, brass. */
+#boot{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#efe6d2;font-family:"Didot","Bodoni 72","Optima","Avenir Next",serif;background:radial-gradient(62% 54% at 50% 42%,#13213a 0%,#0a1425 40%,#05080f 74%,#03050a 100%)}
+#view[data-ready]~#boot,html[data-boot=failed] #boot{display:none}
+#boot .emblem{position:relative;width:152px;height:152px;margin-bottom:30px}
+#boot .rays{position:absolute;inset:-26px;border-radius:50%;opacity:.5;will-change:transform;animation:boot-turn 46s linear infinite;background:repeating-conic-gradient(from 0deg,rgba(232,165,75,.34) 0deg 1.1deg,transparent 1.1deg 12deg);-webkit-mask-image:radial-gradient(closest-side,transparent 54%,#000 56%,#000 92%,transparent 96%);mask-image:radial-gradient(closest-side,transparent 54%,#000 56%,#000 92%,transparent 96%)}
+#boot .ring{position:absolute;inset:8px;border:1px solid rgba(168,138,90,.5);border-radius:50%}
+#boot .ring::after{content:"";position:absolute;inset:9px;border:1px solid rgba(168,138,90,.22);border-radius:50%}
+#boot .mark{position:absolute;inset:0;display:grid;place-items:center}
+#boot .word{margin:0;font-size:clamp(30px,4.6vw,44px);font-weight:400;line-height:1;letter-spacing:.5em;text-indent:.5em;text-transform:uppercase;color:#f2e9d6;text-shadow:0 0 28px rgba(232,165,75,.18)}
+#boot .sub{margin:16px 0 0;font:400 10px/1 "Optima","Avenir Next","Gill Sans",system-ui,sans-serif;letter-spacing:.52em;text-indent:.52em;text-transform:uppercase;color:rgba(232,165,75,.88)}
+#boot .track{position:relative;width:224px;height:1px;margin-top:40px;overflow:hidden;background:rgba(168,138,90,.28)}
+#boot .track i{position:absolute;top:0;bottom:0;left:0;width:36%;background:linear-gradient(90deg,transparent,#e8a54b 42%,#ffe9c4 56%,transparent);will-change:transform;animation:boot-sweep 1.7s cubic-bezier(.45,.05,.25,1) infinite}
+#boot .note{margin:20px 0 0;font:400 10px/1 "Optima","Avenir Next","Gill Sans",system-ui,sans-serif;letter-spacing:.36em;text-indent:.36em;text-transform:uppercase;color:rgba(239,230,210,.62);animation:boot-pulse 2.6s ease-in-out infinite alternate}
+@keyframes boot-turn{to{transform:rotate(360deg)}}
+@keyframes boot-sweep{from{transform:translateX(-110%)}to{transform:translateX(390%)}}
+@keyframes boot-pulse{from{opacity:.42}to{opacity:.95}}
+@media (prefers-reduced-motion:reduce){#boot .rays,#boot .track i,#boot .note{animation:none}#boot .track i{width:100%;opacity:.55}}
 </style></head>
 <body>
 <canvas id="view" data-keep aria-label="Look across Vesper from a rain-soaked terrace. Drag or use arrow keys to look. Scroll to zoom. T toggles Auto fly. Space launches or pauses flight. K turns the rain on or off. N makes it snow. R resets."></canvas>
+<div id="boot" role="status" aria-label="Loading Vesper">
+<div class="emblem" aria-hidden="true"><i class="rays"></i><i class="ring"></i><span class="mark"><svg viewBox="0 0 64 64" width="52" height="52" fill="none" aria-hidden="true"><path d="M32 6 43 32 32 58 21 32Z" stroke="#c9a35d" stroke-width="1"/><path d="M32 19 37.4 32 32 45 26.6 32Z" fill="#e8a54b"/><path d="M9 32h7M48 32h7M32 1v4M32 59v4" stroke="#a88a5a" stroke-width="1"/></svg></span></div>
+<p class="word">Vesper</p>
+<p class="sub">City of Steps</p>
+<div class="track"><i></i></div>
+<p class="note">Lighting the lamps</p>
+</div>
 <div id="help">G for night flight with music  ·  T to auto fly  ·  Space to glide  ·  F to walk  ·  L for the map  ·  K rain  ·  N snow  ·  1–9 for places</div>
 <div id="veil" aria-hidden="true"></div>
 <div id="walkto" hidden role="dialog" aria-label="Choose where to walk"><p>No walkable street close by. Walk at</p></div>
