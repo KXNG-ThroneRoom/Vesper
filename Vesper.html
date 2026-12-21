@@ -141,11 +141,21 @@ button:focus-visible{outline:2px solid var(--accent)}
 #boot .sub{margin:16px 0 0;font:400 10px/1 "Optima","Avenir Next","Gill Sans",system-ui,sans-serif;letter-spacing:.52em;text-indent:.52em;text-transform:uppercase;color:rgba(232,165,75,.88)}
 #boot .track{position:relative;width:224px;height:1px;margin-top:40px;overflow:hidden;background:rgba(168,138,90,.28)}
 #boot .track i{position:absolute;top:0;bottom:0;left:0;width:36%;background:linear-gradient(90deg,transparent,#e8a54b 42%,#ffe9c4 56%,transparent);will-change:transform;animation:boot-sweep 1.7s cubic-bezier(.45,.05,.25,1) infinite}
-#boot .note{margin:20px 0 0;font:400 10px/1 "Optima","Avenir Next","Gill Sans",system-ui,sans-serif;letter-spacing:.36em;text-indent:.36em;text-transform:uppercase;color:rgba(239,230,210,.62);animation:boot-pulse 2.6s ease-in-out infinite alternate}
+#boot .note{display:grid;place-items:center;margin:20px 0 0;font:400 10px/1 "Optima","Avenir Next","Gill Sans",system-ui,sans-serif;letter-spacing:.36em;text-indent:.36em;text-transform:uppercase;color:rgba(239,230,210,.68)}
+/* Eight lines, 1.05 s each on an 8.4 s cycle: each fades in, holds and leaves as the next arrives. */
+#boot .note span{grid-area:1/1;opacity:0;will-change:opacity;animation:boot-note 8.4s linear infinite}
+#boot .note span:nth-child(2){animation-delay:1.05s}
+#boot .note span:nth-child(3){animation-delay:2.1s}
+#boot .note span:nth-child(4){animation-delay:3.15s}
+#boot .note span:nth-child(5){animation-delay:4.2s}
+#boot .note span:nth-child(6){animation-delay:5.25s}
+#boot .note span:nth-child(7){animation-delay:6.3s}
+#boot .note span:nth-child(8){animation-delay:7.35s}
 @keyframes boot-turn{to{transform:rotate(360deg)}}
 @keyframes boot-sweep{from{transform:translateX(-110%)}to{transform:translateX(390%)}}
-@keyframes boot-pulse{from{opacity:.42}to{opacity:.95}}
-@media (prefers-reduced-motion:reduce){#boot .rays,#boot .track i,#boot .note{animation:none}#boot .track i{width:100%;opacity:.55}}
+/* Each line's window (14% of the cycle) outlasts its 12.5% slot, so lines cross-fade into one another. */
+@keyframes boot-note{0%{opacity:0}3%{opacity:1}11%{opacity:1}14%{opacity:0}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){#boot .rays,#boot .track i,#boot .note span{animation:none}#boot .track i{width:100%;opacity:.55}#boot .note span:first-child{opacity:.72}}
 </style></head>
 <body>
 <canvas id="view" data-keep aria-label="Look across Vesper from a rain-soaked terrace. Drag or use arrow keys to look. Scroll to zoom. T toggles Auto fly. Space launches or pauses flight. K turns the rain on or off. N makes it snow. R resets."></canvas>
@@ -154,7 +164,7 @@ button:focus-visible{outline:2px solid var(--accent)}
 <p class="word">Vesper</p>
 <p class="sub">City of Steps</p>
 <div class="track"><i></i></div>
-<p class="note">Lighting the lamps</p>
+<div class="note" aria-hidden="true"><span>Lighting the lamps</span><span>Raising the skyline</span><span>Laying the rails</span><span>Opening the roads</span><span>Dressing the windows</span><span>Hanging the banners</span><span>Waking the undercity</span><span>Setting the moon</span></div>
 </div>
 <div id="help">G for night flight with music  ·  T to auto fly  ·  Space to glide  ·  F to walk  ·  L for the map  ·  K rain  ·  N snow  ·  1–9 for places</div>
 <div id="veil" aria-hidden="true"></div>
