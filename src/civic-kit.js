@@ -9,6 +9,9 @@ import {surface,finish} from './surface.js'
 import {lifeKit} from './life.js'
 
 const TAU=Math.PI*2
+// Pane code of a sheet-copper roof (paint.js coppered): the shader reads the number of sides back
+// from it, bends the light round each facet and lays the seams along the curve.
+export const SHEET=n=>.05+1/n
 const rgb=c=>[(c>>16&255)/255,(c>>8&255)/255,(c&255)/255]
 export const lcg=seed=>()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
 
@@ -67,13 +70,13 @@ export function recorder(){
         q([cx,y,cz],p(i),p(i+1),p(i+2),typeof col==='function'?col(rings.length-1,i):col,[0,1,0])}}
   }
   // Hemisphere / dome: radius r, springing at y, k rings, n sides. lo..hi is the polar band drawn.
-  K.dome=(w,cx,y,cz,r,n,k,col,{lift=1,from=0,skip=null}={})=>{
-    const q=to(w)
+  K.dome=(w,cx,y,cz,r,n,k,col,{lift=1,from=0,skip=null,sheet=false}={})=>{
+    const q=to(w),code=sheet?SHEET(n):false
     for(let j=from;j<k;j++){const t0=j/k*Math.PI/2,t1=(j+1)/k*Math.PI/2
       for(let i=0;i<n;i++){if(skip&&skip(i,j))continue
         const a=i/n*TAU,b=(i+1)/n*TAU,m=(a+b)/2,tm=(t0+t1)/2
         const P=(t,s)=>[cx+r*Math.cos(t)*Math.cos(s),y+r*lift*Math.sin(t),cz+r*Math.cos(t)*Math.sin(s)]
-        q(P(t0,a),P(t0,b),P(t1,b),P(t1,a),typeof col==='function'?col(j,i):col,[Math.cos(tm)*Math.cos(m),Math.sin(tm),Math.cos(tm)*Math.sin(m)])}}
+        q(P(t0,a),P(t0,b),P(t1,b),P(t1,a),typeof col==='function'?col(j,i):col,[Math.cos(tm)*Math.cos(m),Math.sin(tm),Math.cos(tm)*Math.sin(m)],code)}}
   }
   return K
 }

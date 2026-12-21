@@ -21,7 +21,7 @@ import {assemble} from './batch.js'
 import {paint} from './paint.js'
 import {ink} from './life.js'
 import {windGLSL} from './wind.js'
-import {recorder,lcg,column,entablature,pediment,steps,lampStandard,planter,windows,folkKit} from './civic-kit.js'
+import {SHEET,recorder,lcg,column,entablature,pediment,steps,lampStandard,planter,windows,folkKit} from './civic-kit.js'
 import {skyways} from './skyways.js'
 
 // ── Site ─────────────────────────────────────────────────────────────────────────────────────
@@ -351,8 +351,8 @@ function collegium(K,rnd){
     K.Q([lx-lw/2-.03,Y+4,z-1],[lx-lw/2-.03,Y+4,z+1],[lx-lw/2-.03,Y+15,z+1],[lx-lw/2-.03,Y+15,z-1],0xf0c486,W_,true)
     K.V(lx-lw/2-.2,Y+15.4,z,.5,.6,2.8,C.white)}
   K.lathe('i',lx,lz,[[Y+20.4,6.4],[Y+25,6.4]],20,C.white2)
-  K.dome('i',lx,Y+25,lz,6.6,20,6,C.verd2)
-  K.dome('s',lx,Y+25.02,lz,6.62,20,6,C.verd,{skip:(i,j)=>i%2===1||j>4})
+  K.dome('s',lx,Y+25,lz,6.6,20,6,C.verd2,{sheet:true})
+  K.dome('s',lx,Y+25.02,lz,6.62,20,6,C.verd,{skip:(i,j)=>i%2===1||j>4,sheet:true})
   K.lathe('s',lx,lz,[[Y+31.3,1.2],[Y+33,1.2]],8,C.lit,{lit:true});K.lathe('s',lx,lz,[[Y+33,1.6],[Y+33.3,1.6],[Y+35,.1]],8,C.gilt,{cap:true})
   K.G(lx,Y+32,lz,3,C.warm,.6)
   // West arcade (the quad's open side to the plaza): piers and round-headed openings.
@@ -439,7 +439,7 @@ function vigil(K,rnd){
   // two small domes on the hall's corners
   for(const [sx,sz] of[[hx0+6,hz1-6],[hx1-6,hz0+6]]){
     K.lathe('i',sx,sz,[[Y+14,3.6],[Y+17,3.6]],14,C.white2)
-    K.dome('s',sx,Y+17,sz,3.7,14,5,C.verd2)
+    K.dome('s',sx,Y+17,sz,3.7,14,5,C.verd2,{sheet:true})
     K.Q([sx-.35,Y+17.1,sz+3.75],[sx+.35,Y+17.1,sz+3.75],[sx+.35,Y+20.6,sz+.6],[sx-.35,Y+20.6,sz+.6],0x0c0f14,[0,.6,1])}
   // arcade passage: the Lookout bridge enters at the south, a lit vault through to the plaza
   K.Q([262-4,Y+.04,hz1],[262+4,Y+.04,hz1],[262+4,Y+.04,hz0],[262-4,Y+.04,hz0],C.pave2,UP)
@@ -573,8 +573,8 @@ function animParts(K){
   const {x,z,base,r}=VIGIL,dy=base+1.5
   const slew=[2,.6,Math.PI-.35,.021] // amplitude, phase, rate: a slow hunt across the southern sky
   S.set(slew,[x,dy,z,0])
-  K.lathe('a',x,z,[[dy,r],[dy+1.4,r]],24,C.copper)
-  K.dome('a',x,dy+1.4,z,r,24,8,(j,i)=>j>5?C.verd2:C.verd,{skip:(i,j)=>(i===0||i===23)&&j<8})
+  K.lathe('a',x,z,[[dy,r],[dy+1.4,r]],24,C.copper,{lit:SHEET(24)})
+  K.dome('a',x,dy+1.4,z,r,24,8,(j,i)=>j>5?C.verd2:C.verd,{skip:(i,j)=>(i===0||i===23)&&j<8,sheet:true})
   // slit shutter edges (gilt) and the dark interior behind the slit
   for(let j=0;j<8;j++){const t0=j/8*Math.PI/2,t1=(j+1)/8*Math.PI/2
     for(const a of[-1/24*Math.PI*2,1/24*Math.PI*2]){const R=r+.08

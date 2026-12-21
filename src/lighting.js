@@ -36,6 +36,8 @@ vec3 onTrack(vec3 p){return (railFromWorld*vec4(p,1.)).xyz;}
 uniform vec3 moon;
 float brushK=1.;          // how loaded the brush is here; set by the surface painter
 ${spillGLSL}
+float moonSeen=0.;         // does the moon reach this wall (0..1); read by the window reveals
+vec3 lampSeen=vec3(0.);    // the lamplight falling on it
 vec3 edgeTint=vec3(0.);   // the light an upturned arris would catch
 float exposed(vec3 p,vec3 N){
  // Cast shadows are brushed in: their edge wanders along the wall by under a metre.
@@ -56,6 +58,7 @@ vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist, vec3 surfaceP){
  vec3 V=normalize(cameraPosition-p);
  float skyAO=cityAOAt(p+N*3.5);
  float light=exposed(p,N);
+ moonSeen=light;
  float face=max(0.,dot(moon,N));
  #ifdef IVORY
  // Bright ivory is reflective stone even at the lightest end of the palette.
@@ -115,6 +118,7 @@ vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist, vec3 surfaceP){
    #endif
    // Warm bounce gives the real light fixtures a footprint beyond their halo.
    vec3 poolLight=spill(p,N);
+   lampSeen=poolLight;
    float absorb=.25+.75*smoothstep(.005,.15,v);
    lit+=poolLight*dark*(.34+.42*wet)*absorb;
    #ifdef IVORY

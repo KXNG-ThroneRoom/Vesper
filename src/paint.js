@@ -354,6 +354,12 @@ export function paint(uniforms,boxes,kind){
   float wy0=rh>2.5&&rh<3.5?.9:fl*.32,wyc=wy0+ph*.5;
   float open=(rh>3.5?step(.68,hb):1.)*(1.-isStair);
   float pane=open*valid*COVER(abs(dx)-pw,px.x)*COVER(abs(fy-wyc)-ph*.5,px.y);
+  // The opening, cut back into the wall (glass.js reveal).
+  float nearK=1.-smoothstep(.035,.13,max(px.x,px.y)),cov=1.,scov=1.;
+  vec3 T=fx?vec3(0.,0.,1.):vec3(1.,0.,0.),rr=vec3(-dot(V,T),-V.y,max(nv,.03)),jambC=vec3(0.),sjamb=vec3(0.);
+  vec3 bareC=c/drawK;
+  vec2 gl=vec2(dx,fy-wyc);
+  if(nearK>0.&&paired>.5&&bx<0.)rr.x=-rr.x;
   // Lit rooms: whole storeys dark; the rest lit in runs along a floor.
   float darkFloor=step(h1(vec2(fid,7.)+sd),dark);
   float runLen=2.+floor(h1(vec2(fid,3.)+sd)*6.);
@@ -381,15 +387,26 @@ export function paint(uniforms,boxes,kind){
   // Glass: dark panes hold the sky; lit panes open on a room.
   vec2 cid=vec2(bid+step(0.,bx)*.5*paired,fid);
   float hw=h1(cid+sd*1.7+3.);
-  float recess=smoothstep(0.,.27+px.x,pw-dx)*smoothstep(0.,.24+px.y,wy0+ph-fy);
-  vec3 glassC=c*.3+paneSky(V,N,hw)*(.56+.44*recess);
-  vec2 q=vec2((dx+pw)/(2.*pw),(fy-wy0)/ph);
+  winK=nearK;winR=rr;winM=vec2(2.*pw,ph);
+  vec3 roomTint=lamp*mix(vec3(.82),vec3(1.24,1.12,.94),wk)*vec3(1.,.86,.66);
+  if(nearK>0.&&pane>0.)jambC=reveal(vec2(dx,fy-wyc),vec2(pw,ph*.5),.36*nearK,rr,bareC,paired>.5&&bx<0.?-T:T,N,roomTint*on,px,gl,cov);
+  float recess=smoothstep(0.,.27+px.x,pw-gl.x)*smoothstep(0.,.24+px.y,ph*.5-gl.y);
+  vec3 glassC=mix(c,bareC*.5,nearK)*.3+paneSky(V,N,hw)*(.56+.44*recess);
+  vec2 q=vec2((gl.x+pw)/(2.*pw),gl.y/ph+.5);
   if(rh>.5&&rh<1.5)glassC*=1.-.7*COVER(abs(fract(q.x*pw/.72)-.5)*1.44-.03,px.x);
-  vec3 room=windowLight(lamp*mix(vec3(.82),vec3(1.24,1.12,.94),wk)*vec3(1.,.86,.66),vec3(q,1.+hw),world,N);
-  s=mix(s,mix(glassC,room,on),pane);
-  vec2 qs=vec2(bx/.84+.5,(sy-fl*.22)/(fl*.56));
+  vec3 room=windowLight(roomTint,vec3(q,1.+hw),world,N);
+  // dark sash bars on the unlit panes too, so an empty window is still a window
+  float bars=nearK*max(COVER(abs(gl.x)-.035,px.x),max(COVER(abs(q.y-.67)*ph-.03,px.y),max(COVER(pw-.06-abs(gl.x),px.x),COVER(ph*.5-.06-abs(gl.y),px.y))));
+  glassC=mix(glassC,bareC*.45,bars*.85);
+  s=mix(s,mix(jambC,mix(glassC,room,on),cov),pane);
+  // The sill stands proud and drops a shadow on the courses below it.
+  s*=1.-.42*nearK*open*valid*COVER(abs(dx)-pw-.15,px.x)*smoothstep(wy0-.62,wy0-.17,fy)*step(fy,wy0-.16);
+  vec2 sg=vec2(bx,sy-fl*.5);
+  winM=vec2(.84,fl*.56);winR.x=-dot(V,T);
+  if(nearK>0.&&stair>0.)sjamb=reveal(sg,vec2(.42,fl*.28),.36*nearK,winR,bareC,T,N,vec3(.72,.5,.28)*stairOn,px,sg,scov);
+  vec2 qs=vec2(sg.x/.84+.5,sg.y/(fl*.56)+.5);
   vec3 stairRoom=windowLight(vec3(.72,.5,.28),vec3(qs,2.+sid*.13),world,N);
-  s=mix(s,mix(glassC,stairRoom,stairOn),stair);
+  s=mix(s,mix(sjamb,mix(glassC,stairRoom,stairOn),scov),stair);
   // The lamp spills onto the sill and no further.
   s+=lamp*.06*on*open*valid*(1.-pane)*exp(-2.6*length(max(vec2(abs(dx)-pw,abs(fy-wyc)-ph*.5),0.)));
   return mix(s,avg,far);
@@ -455,9 +472,21 @@ export function paint(uniforms,boxes,kind){
    rw=bw*mix(.17,.3,smoothstep(-px.y,px.y,gy-2.8));dT=gy-1.6;dB=min(GH-1.-gy,bot-tb);
   }
   float R=COVER(abs(bx)-rw,px.x)*COVER(-min(dT,dB),px.y)*mix(valid,1.,max(chan,1.-open))*step(0.,tb);
+  // Near, the recess is really cut: follow the eye to its back wall, and draw everything that
+  // belongs to the bay there. Its returns are bare stone.
+  float nearK=1.-smoothstep(.035,.13,max(px.x,px.y)),rcov=1.,pcov=1.;
+  vec3 rr=vec3(-dot(V,tx),-V.y,max(nv,.03)),bareC=c/drawK,cutC=vec3(0.),paneJ=vec3(0.);
+  if(nearK>0.&&R>0.){
+   vec2 l=vec2(bx,.5*(dB-dT)),g;
+   cutC=reveal(l,vec2(rw,.5*(dT+dB)),.3*nearK,rr,bareC,tx,N,vec3(0.),px,g,rcov);
+   vec2 go=g-l;
+   bx+=go.x;u+=go.x;tb-=go.y;dT-=go.y;dB+=go.y;
+   fl=tb/FL+.5*stair;fid=floor(fl);fy=(fl-fid)*FL;
+   valid=step(stair-.5,fid)*step(fid,nf-.5);
+  }
   float jamb=1.-smoothstep(0.,.5+px.x,bx+rw),head=1.-smoothstep(0.,.6+px.y,dT);
   shade*=1.-R*(.26+.34*max(jamb,head));
-  float reveal=R*COVER(rw-bx-.12,px.x)*.12/(.12+px.x);
+  float lit0=R*COVER(rw-bx-.12,px.x)*.12/(.12+px.x)*(1.-nearK);
   // Weather runs from the belts. Sky shadows fall under them, chasm shadows above.
   float under=step(0.,gc)*(1.-smoothstep(.25,1.4+px.y,gc)),over=step(gc,0.)*(1.-smoothstep(.25,1.2+px.y,-gc));
   shade*=1.-bm*(.38*under*(1.-G)+.3*over*G+.3*smoothstep(.5,.85,sn)*step(0.,gc)*exp(-.22*gc));
@@ -467,9 +496,11 @@ export function paint(uniforms,boxes,kind){
   float inl=run*(1.-smoothstep(.5,1.,pc/iw))*.07/iw;
   float fil=chan*open*R*COVER(min(fy,FL-fy)-.05,px.y)*.1/(.1+px.y);
   shade*=1.-.4*fil*(1.-gilt);
-  vec3 s=wall*shade+edgeTint*1.2*reveal;
+  vec3 s=mix(wall,bareC+glowC*G*rel,nearK*R)*shade+edgeTint*1.2*lit0;
   // Glass. Dark panes hold the sky, each a little out of true.
-  float wx=pair>.5?abs(abs(bx)-.52*ww)-.38*ww:abs(bx)-ww,wy=abs(fy-YC)-wh;
+  float half1=pair>.5?.38*ww:ww,sgn=pair>.5&&bx<0.?-1.:1.;
+  float mx=pair>.5?abs(bx)-.52*ww:bx;
+  float wx=abs(mx)-half1,wy=abs(fy-YC)-wh;
   float pane=open*valid*COVER(wx,px.x)*COVER(wy,px.y);
   vec2 cid=vec2(bid,fid);
   float hw=h1(cid+sd*1.7+3.),hc=h1(floor(cid/vec2(3.,4.))+sd+11.);
@@ -487,6 +518,13 @@ export function paint(uniforms,boxes,kind){
   float darkF=step(h1(vec2(fid,5.)+sd),.1+.28*K.z)*(1.-stair);
   float on=step(mix(hw,hr,.75),p*1.35)*crisp*open*valid*(1.-darkF);
   float a=fract(hw/p),e=fract(a*17.7),f=fract(a*71.3);
+  vec2 pg=vec2(mx,YC-fy);
+  winR=vec3(rr.x*sgn,rr.yz);winM=2.*vec2(half1,wh);winK=nearK;
+  if(nearK>0.&&pane>0.){
+   paneJ=reveal(pg,vec2(half1,wh),.17*nearK,winR,bareC*.8,tx*sgn,N,vec3(1.,.66,.34)*on*.8,px,pg,pcov);
+   wx=abs(pg.x)-half1;wy=abs(pg.y)-wh;
+   bx=(pair>.5?(pg.x+.52*ww)*sgn:pg.x);fy=YC-pg.y;
+  }
   vec2 q=vec2(bx/ww,(YC-fy)/wh),qi=q-vec2(dot(V,tx),V.y)*.3;
   vec3 warm=mix(vec3(1.,.6,.26),vec3(1.,.82,.52),e);
   warm=mix(warm,vec3(.86,.2,.07),step(.9,f));
@@ -499,10 +537,14 @@ export function paint(uniforms,boxes,kind){
   float blind=step(.5,e)*smoothstep(-px.y,px.y,(q.y-.9+1.2*f)*wh)*(1.-stair);
   float bar=max(COVER(abs(bx)-.045,px.x)*(1.-pair),COVER(abs(q.y-.3)*wh-.045,px.y))*.09/(.09+max(px.x,px.y));
   vec3 room=warm*mix(mix(vec3(.82),vec3(1.24,1.12,.94),wk),vec3(1.),stair)*lamp*(.4+.7*a)*(1.-.5*drape)*(1.-.5*blind)*(1.-.8*bar);
+  if(nearK>0.&&on*pane>0.)room*=mix(vec3(1.),roomBehind(pg/winM+.5,winM,winR,hw+e)/max(lamp,.35),nearK*(1.-.7*max(drape,blind)));
   // Preserve the original reflection over occupied rooms.
   float recess=smoothstep(0.,.26+px.x,-wx)*smoothstep(0.,.24+px.y,-wy);
   vec3 darkGlass=s*.32+paneSky(V,N,hw)*(.56+.44*recess);
-  s=mix(s,mix(darkGlass,room+.5*glassC,on),pane);
+  float sash=nearK*max(COVER(-wx-.05,px.x),max(COVER(-wy-.05,px.y),COVER(abs(q.y-.3)*wh-.028,px.y)));
+  darkGlass=mix(darkGlass,bareC*.4,.85*sash);
+  s=mix(s,mix(paneJ,mix(darkGlass,room+.5*glassC,on),pcov),pane);
+  s=mix(s,cutC,R*(1.-rcov));
   // The lamp spills onto sill and reveal, and no further.
   float spill=on*(1.-pane)*exp(-2.4*length(max(vec2(wx,wy),0.)))
     *clamp((bw-2.*abs(bx)),0.,1.)*clamp(2.*(YC-abs(fy-YC)),0.,1.);
@@ -539,6 +581,41 @@ export function paint(uniforms,boxes,kind){
   vec3 N=normalize(worldN)*(gl_FrontFacing?1.:-1.);
   vec3 tone=hue;
   #ifdef PANES
+   // The pane in metres, from how its own 0..1 coordinates run over the wall. Every window quad
+   // in the city gets a reveal from this, with no change to the builders.
+   vec3 paneXY=pane,paneT=vec3(1.,0.,0.),paneJ=vec3(0.);
+   vec2 paneM=vec2(1.);
+   float paneCov=1.;
+   bool glassPane=false;
+   #ifdef FINISH
+    glassPane=surfaceId==${finish.glass}.&&pane.z==0.;
+   #endif
+   vec3 dpx=dFdx(world),dpy=dFdy(world);
+   vec2 dqx=dFdx(pane.xy),dqy=dFdy(pane.xy);
+   float paneDet=dqx.x*dqy.y-dqy.x*dqx.y;
+   vec3 paneU=(dpx*dqy.y-dpy*dqx.y)/(abs(paneDet)>1e-12?paneDet:1e-12),paneV=(dpy*dqx.x-dpx*dqy.x)/(abs(paneDet)>1e-12?paneDet:1e-12);
+   vec2 panePx=max(vec2(length(vec2(dqx.x,dqy.x)),length(vec2(dqx.y,dqy.y))),vec2(1e-4));
+   bool paneOpen=(glassPane||(pane.z>.5&&pane.z<100.))&&abs(N.y)<.3&&abs(paneDet)>1e-12;
+   vec2 paneL=vec2(0.);float paneD=0.;
+   if(paneOpen){
+    paneM=vec2(length(paneU),length(paneV));paneT=paneU/max(paneM.x,1e-4);
+    panePx*=paneM;
+    winK=1.-smoothstep(.035,.13,max(panePx.x,panePx.y));
+    // big panes sit deep, a lantern's glass barely behind its frame
+    paneD=min(.3,.17*min(paneM.x,paneM.y))*winK;
+    vec3 Vw=normalize(cameraPosition-world);
+    winM=paneM;winR=vec3(-dot(Vw,paneT),-dot(Vw,normalize(paneV)),max(dot(Vw,N),.03));
+    paneL=(pane.xy-.5)*paneM;
+    paneXY.xy=clamp((paneL+winR.xy*paneD/winR.z)/paneM+.5,0.,1.);
+   }
+   // Sheet copper (civic-kit SHEET): bend the light round the curve the facet stands for.
+   bool copper=pane.z>.08&&pane.z<.19&&abs(paneDet)>1e-12;
+   float sides=1./max(pane.z-.05,.01);
+   if(copper){
+    paneM=vec2(length(paneU),length(paneV));panePx*=paneM;
+    vec2 bend=(pane.xy-.5)*vec2(6.2832,abs(N.y)>.02?4.7124:0.)/sides;
+    N=normalize(N+paneU/max(paneM.x,1e-4)*tan(bend.x)+paneV/max(paneM.y,1e-4)*tan(bend.y));
+   }
    // Floodlit recesses are bare stone underneath; their tint is the lamp's colour.
    float washK=step(pane.z,-.5);
    tone=mix(hue,vec3(.034,.038,.062),washK);
@@ -551,13 +628,16 @@ export function paint(uniforms,boxes,kind){
     filmWet=rainFilm(world,N,dist);
     #if defined(FINISH) && defined(PANES)
      if(surfaceId==${finish.glass}.&&pane.z==0.){
-      vec2 inset=min(pane.xy,1.-pane.xy);
+      vec2 inset=min(paneXY.xy,1.-paneXY.xy);
       float reveal=smoothstep(0.,.09,min(inset.x,inset.y));
       float seed=dot(world,N)*.13;
-      c=(tone*(.22+.25*pane.y)+paneSky(normalize(cameraPosition-world),N,seed))*(.56+.44*reveal);
+      c=(tone*(.22+.25*paneXY.y)+paneSky(normalize(cameraPosition-world),N,seed))*(.56+.44*reveal);
      }else
     #endif
     {
+     #ifdef PANES
+      if(copper)c=coppered(tone,world,N,pane.xy,paneM,panePx,sides>18.?4.:2.);else
+     #endif
      c=material(baseColor,world,N,dist);
     }
   #else
@@ -608,7 +688,14 @@ export function paint(uniforms,boxes,kind){
    c=lightScene(c,tone*.75,world,N,dist,assetP);
    c*=vec3(1.14,1.,.84); // honed ivory keeps its warmth under the cool moon
   #else
+   #ifdef BUILDING
+    vec3 cutN=dist<140.?normalize(N+bumpN):N; // lamps and moon rake across the cut of the stone
+   #else
+    vec3 cutN=N;
+   #endif
+   vec3 flatN=N;N=cutN;
    c=lightScene(c,tone,world,N,dist,assetP);
+   N=flatN;
   #endif
   // r7-roads: the motor roads' own surfaces (pane codes from src/roads.js, all between .2 and .45):
   // .22/.25 asphalt lane (tunnel/open), .27 asphalt edge, .30 tunnel tile, .33/.39 concrete
@@ -655,7 +742,13 @@ export function paint(uniforms,boxes,kind){
   #endif
   #ifdef PANES
    bool roomLit=false;
-   if(pane.z>.5)c=windowLight(hue,pane,world,N,roomLit);
+   if(pane.z>.5)c=windowLight(hue,paneXY,world,N,roomLit);
+   if(paneD>.004){
+    vec2 g;
+    vec3 sideC=vec3(.05,.052,.064)*(.6+.8*n(world.xz*3.+world.y*2.))*(1.+1.6*lampSeen);
+    paneJ=reveal(paneL,.5*paneM,paneD,winR,sideC,paneT,N,roomLit?hue*.8:vec3(0.),panePx,g,paneCov);
+    c=mix(paneJ,c,paneCov);
+   }
    if(washK>.5){
      // Light climbs the shaft from a hidden trough, dies upward, and is cut
      // by the piers either side: a designed shape, carrying the stone's relief.
