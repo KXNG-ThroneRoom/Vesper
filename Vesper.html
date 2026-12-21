@@ -8807,5 +8807,10 @@ three/build/three.module.js:
    * SPDX-License-Identifier: MIT
    *)
 */
-}catch(e){document.documentElement.dataset.boot='failed';throw e}}if(document.visibilityState==='hidden'){setTimeout(start,0)}else{requestAnimationFrame(function(){requestAnimationFrame(function(){setTimeout(start,0)})})}})()</script>
+}catch(e){document.documentElement.dataset.boot='failed';throw e}}
+function wait(){if(document.visibilityState==='hidden'){setTimeout(start,0);return}
+var done=false;function go(){if(done)return;done=true;start()}
+try{var po=new PerformanceObserver(function(list){var es=list.getEntries();for(var i=0;i<es.length;i++){var n=es[i].name;if(n==='first-paint'||n==='first-contentful-paint'){po.disconnect();go();break}}});po.observe({type:'paint',buffered:true})}catch(e){}
+setTimeout(go,600)}
+wait()})()</script>
 </body></html>
