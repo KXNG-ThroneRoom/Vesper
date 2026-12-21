@@ -862,7 +862,7 @@ export function paint(uniforms,boxes,kind){
   // r5-air: the mist shelf hanging under the bridges stays luminous (it is what separates the
   // planes in the opening view) but petrol-steel rather than cyan, going to petrol gloom deeper down.
   vec3 vapourColor=mix(vec3(.16,.27,.32),BUS_PETROL*1.4,deep);
-  layer+=(1.-layer)*vapor*.26;
+  layer+=(1.-layer)*vapor*.06;
   // Looking into the lowest street with the long lens reveals the
   // pockets between drifting banks, keeping the wider canyon luminous.
   float opening=smoothstep(150.,320.,depth)*sightline;
@@ -900,7 +900,7 @@ export function paint(uniforms,boxes,kind){
       float streak=exp(-abs(across)*1.72-abs(along)*.32);
       float flash=exp(-abs(across)*3.1-abs(along)*.5);
       float cool=exp(-abs(road.x+.28)*.78)*smoothstep(.2,.74,wetLight);
-      c=mix(c*.52,c,.48*wetLight);
+      c=mix(c*.8,c*1.15,wetLight);
       c+=vec3(.55,.19,.044)*streak*(.25+1.6*nick)+vec3(.96,.86,.52)*flash*nick;
       c+=vec3(.08,.21,.34)*cool*(.35+dye);
       float stripe=exp(-2.2*abs(abs(world.x)-4.85));
@@ -914,7 +914,7 @@ export function paint(uniforms,boxes,kind){
       vec3 mq=vec3(world.x,-320.,world.z)+vec3(ray.x+grain.x,0.,ray.y+grain.y)*4.5;
       vec3 mirror=laneLightAt(mq)+underLightAt(mq)*(1.-laneXZ(mq)); // r6-light: the Undercity's lamps in the puddles too
       float shine=smoothstep(.25,.64,wetLight+.32*grain.x);
-      c+=mirror*vec3(1.12,.87,.73)*shine;
+      c+=mirror*vec3(1.5,1.12,.88)*shine;
     }
     c=mix(above,c,street);
     // From the floor, the high stone fades toward the same haze as the veiled sky (busStreet).
@@ -963,19 +963,21 @@ export function paint(uniforms,boxes,kind){
 
 export function halo(uniforms){
  return new T.ShaderMaterial({uniforms,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
- vertexShader:`attribute vec4 centerRadius,radiance;varying vec2 q;varying vec4 tint;varying vec3 wc;
+ vertexShader:`attribute vec4 centerRadius,radiance;varying vec2 q;varying vec4 tint;varying vec3 wc;varying float ground;
  void main(){
  vec4 pos=modelViewMatrix*vec4(centerRadius.xyz,1.);
  q=position.xy;pos.xy+=q*centerRadius.w;pos.z+=centerRadius.w*.1;
- tint=radiance;tint.a*=mix(1.,.34*exp(-max(0.,-pos.z-8.)*.036),smoothstep(210.,304.,-cameraPosition.y));tint.a*=exp(-max(0.,-pos.z-300.)*.0015);
+ tint=radiance;tint.a*=mix(1.,.5*exp(-max(0.,-pos.z-8.)*.011),smoothstep(210.,304.,-cameraPosition.y));tint.a*=exp(-max(0.,-pos.z-300.)*.0015);
+ // floor-clarity: a glow over the street dies away before its flat card meets the ground (y -325).
+ {float gy=(modelMatrix*vec4(centerRadius.xyz,1.)).y;ground=gy<-272.?(gy+325.+dot(viewMatrix[1].xyz,vec3(q,.1)*centerRadius.w))/min(centerRadius.w*.7,3.):1.;}
  wc=(modelMatrix*vec4(centerRadius.xyz,1.)).xyz; // r5-air: the halo fades through the shared air (fragment)
  // Lamps under the cloud sea are hidden from the eye above it (deck y≈428–486).
  float hy=(modelMatrix*vec4(centerRadius.xyz,1.)).y;
  tint.a*=1.-.96*smoothstep(455.,495.,cameraPosition.y)*(1.-smoothstep(440.,486.,hy));
  gl_Position=projectionMatrix*pos;
  }`,
- fragmentShader:busGLSL+`varying vec2 q;varying vec4 tint;varying vec3 wc;
+ fragmentShader:busGLSL+`varying vec2 q;varying vec4 tint;varying vec3 wc;varying float ground;
  void main(){float f=max(0.,1.-length(q));
   float air=1.-busAir(wc,distance(wc,cameraPosition)).a; // r5-air: additive light fades by the bus air
-  gl_FragColor=vec4(busLamp(tint.rgb),tint.a*f*f*f*air);}`})
+  gl_FragColor=vec4(busLamp(tint.rgb),tint.a*f*f*f*air*smoothstep(0.,1.,ground));}`})
 }

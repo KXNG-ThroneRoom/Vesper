@@ -27,10 +27,11 @@ import {Vector4} from 'three'
 const G=-325
 // Thickness of the floor air, the one knob (Dec 2026, owner: "a little bit of it", not the old wash).
 // FLOOR_HAZE: slate street haze per metre of sightline, seen with the eye on the floor, thinned by
-// the drifting pockets. .03 softens a street 60-100 m off into slate while the near 20 m stay
-// clear; raise for thicker, lower for clearer, 0 for none. The ground mist on the cobbles is .6 of
+// the drifting pockets. Nearly none now (Dec 2026, owner: the old .03 "kills all of the detail and
+// contrast"): walls keep their colour at any distance and the fires still glow in their own smoke.
+// Raise for thicker, 0 for none. The ground mist on the cobbles is .6 of
 // it. Rebuild (npm run build) after changing it.
-export const FLOOR_HAZE=.03
+export const FLOOR_HAZE=.0012
 // Heat sources: x, y, z, reach (m), colour r, g, b, strength. The places of undercity.js smog().
 const HOT=[
  [142,G+10,-404,18, 1.,.42,.13, .9],   // the pour, Crucible Works casting yard

@@ -320,7 +320,16 @@ export function motionMesh(L,u){
     float k=abs(dot(N,vLamp.xyz));
     vec3 c=vTint*(.6+.25*abs(N.y))+vTint*vLampC*vLamp.w*(.6*k+.35);
     // washing glows when the lamp is behind it
-    if(vKind>.5&&vKind<1.5){c=vTint*(.5+.2*abs(N.y))+vTint*vLampC*min(vLamp.w,1.)*(.45*k+.25);}
+    if(vKind>.5&&vKind<1.5){
+     // floor-clarity: hung cloth, not card. Soft folds run down it, the light catches their crests, the
+     // hem gathers shadow and grime, and the weave breaks up close by.
+     vec2 along=normalize(vec2(-N.z,N.x)+1e-4);float s=dot(world.xz,along);
+     float f1=sin(s*5.3+1.7*sin(world.y*.9+s*.6)),f2=sin(s*12.7+world.y*1.3);
+     float fold=.62*f1+.38*f2,near=1.-smoothstep(18.,70.,distance(world,cameraPosition));
+     float weave=(fract(sin(dot(floor(vec2(s,world.y)*38.),vec2(12.99,78.23)))*43758.5)-.5)*(1.-smoothstep(3.,14.,distance(world,cameraPosition)));
+     c=vTint*vec3(.5,.52,.58)*(.78+.34*fold*near)+vTint*vLampC*min(vLamp.w,1.)*(.62*k+.3)*(.85+.4*fold*near);
+     c*=1.+.04*weave;
+    }
     gl_FragColor=vec4(bus(c,world,N),1.);
    }`})
   const m=new T.Mesh(g,mat);m.frustumCulled=false;m.name='undercity-motion'
@@ -338,7 +347,7 @@ export function fireMesh(L,u){
    vertexShader:liftGLSL+`
    uniform float clock;
    attribute vec4 iC,iCol,iK;
-   varying vec2 q;varying vec4 tint;varying vec3 wc;varying float kind,heat,beacon,broad;
+   varying vec2 q;varying vec4 tint;varying vec3 wc;varying float kind,heat,beacon,broad,ground;
    void main(){
     vec3 c=iC.xyz;float r=iC.w,k=iK.x,seed=iK.y;kind=k;
     float a=iCol.a;vec2 stretch=vec2(1.);heat=1.;
@@ -377,12 +386,14 @@ export function fireMesh(L,u){
     if(k>6.5)broad=1.;
     if(k<.5)a*=1.+smoothstep(2.,8.,r)*2.2;
     q=position.xy;
+    // floor-clarity: a glow dies away before its flat card meets the street (it used to end in a hard line)
+    ground=(c.y+325.+dot(viewMatrix[1].xyz,vec3(q*stretch,.3)*rr))/min(rr*.7,3.);
     mv.xy+=q*rr*stretch;mv.z+=rr*.3;
     tint=vec4(iCol.rgb,a);wc=c;
     gl_Position=projectionMatrix*mv;
    }`,
    fragmentShader:busGLSL+`
-   varying vec2 q;varying vec4 tint;varying vec3 wc;varying float kind,heat,beacon,broad;
+   varying vec2 q;varying vec4 tint;varying vec3 wc;varying float kind,heat,beacon,broad,ground;
    void main(){
     float d=length(q),f=max(0.,1.-d);
     float shape=kind>1.5&&kind<3.5?max(0.,1.-length(q*vec2(1.,.8)))*(kind>2.5?smoothstep(1.,-.2,q.y):1.):f*f*f;
@@ -392,7 +403,7 @@ export function fireMesh(L,u){
     vec3 c=tint.rgb*mix(vec3(1.,.55,.3),vec3(1.2,1.05,.85),heat*f);
     // far, small lights cut through the floor gloom a little more than the air would allow
     float air=1.-busAir(wc,distance(wc,cameraPosition)).a;air=kind>6.5?pow(air,.12):mix(air,pow(air,.35),clamp(beacon,0.,1.));
-    gl_FragColor=vec4(busLamp(c),tint.a*shape*air);
+    gl_FragColor=vec4(busLamp(c),tint.a*shape*air*smoothstep(0.,1.,ground));
    }`})
   const m=new T.Mesh(g,mat);m.frustumCulled=false;m.name='undercity-fire'
   return m

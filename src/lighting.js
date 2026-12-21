@@ -85,6 +85,10 @@ vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist, vec3 surfaceP){
  float lowK=1.-smoothstep(-200.,40.,p.y);
  vec3 ink=mix(c,v*mix(vec3(.66,.82,1.2),vec3(.86,.88,1.02),lowK),.45)*mix(vec3(.5,.58,.8),vec3(.55,.56,.64),lowK);
  ink=mix(ink,vec3(.013,.017,.036),.3*(1.-pool))*mix(.28,1.,skyAO);
+ // floor-clarity: no moon and no sky reach the street, so its shadow is not ink. The stone keeps its
+ // own colour, under a cool light from the slot overhead and a warm one coming up off the street.
+ float fl=1.-smoothstep(-305.,-205.,p.y);
+ ink=mix(ink,c*vec3(.8,.84,.98)*mix(.55,1.,skyAO),.8*fl);
  vec3 surface=mix(ink,c*vec3(1.22,1.34,1.46)*mix(.55,1.,skyAO),key);
  vec3 cool=vec3(.38,.74,.93)*(1.-.55*lowK)*mix(.3,1.,skyAO); // r5-air + T4 skyAO
  float edge=light*face*((.4+.9*wet)*(.5+.5*pool)+.3*rim);
@@ -93,12 +97,13 @@ vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist, vec3 surfaceP){
  // The abyss breathes up the walls; its shafts carry luminous cool much higher.
  // r4-bus: low down that breath is the floor's lamplight, amber, and the petrol above it is dimmer.
  vec3 breath=mix(vec3(.04,.11,.14),vec3(.12,.07,.03),1.-smoothstep(-320.,-170.,p.y));
+ surface+=fl*c*(max(N.y,0.)*vec3(.7,.95,1.35)+(1.-abs(N.y))*vec3(.8,.55,.36)*exp(-max(p.y+325.,0.)/11.));
  surface+=breath*(abyss*(.2+.6*max(0.,-N.y))+sh.x*(.55+.45*wet))*(1.-.5*key);
  // Ember from the sky: on the crowns where the sweep allows, lower inside its shafts.
  float em=max(high*(.25+.75*pool),sh.y*smoothstep(-140.,40.,p.y))*mix(.08,1.,skyAO);
  surface+=vec3(.32,.072,.03)*(.19+.81*wet)*em*max(0.,.48+.52*N.x);
  // How strongly this light carries the paint under it: windows use it to take the masonry back off.
- paintGain=mix(vec3(1.),mix(mix(vec3(.5,.58,.8),vec3(.55,.56,.64),lowK)*(1.-.3*(1.-pool))*mix(.28,1.,skyAO),vec3(1.22,1.34,1.46)*mix(.55,1.,skyAO),key),dark);
+ paintGain=mix(vec3(1.),mix(mix(mix(vec3(.5,.58,.8),vec3(.55,.56,.64),lowK)*(1.-.3*(1.-pool))*mix(.28,1.,skyAO),vec3(.8,.84,.98)*mix(.55,1.,skyAO),.8*fl),vec3(1.22,1.34,1.46)*mix(.55,1.,skyAO),key),dark);
  if(faceN!=vec3(0.)){
   float k0=light*max(0.,dot(moon,faceN))*(.3+.7*pool),dk=key-k0;
   cutLight=dark*((c*vec3(1.22,1.34,1.46)*mix(.55,1.,skyAO)-ink)*dk+vec3(.03,.048,.066)*dk*(.55+.8*wet)
@@ -133,7 +138,10 @@ vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist, vec3 surfaceP){
    vec3 poolLight=spill(p,N);
    lampSeen=poolLight;
    float absorb=.25+.75*smoothstep(.005,.15,v);
-   lit+=poolLight*dark*(.34+.42*wet)*absorb;
+   // floor-clarity: down there the lamps are the key light, and they show the colour of what they land on.
+   // They keep a ceiling, so a crowded market stays lit canvas and never bleaches.
+   vec3 lamplit=poolLight*mix(vec3(1.),clamp(c/max(v,.012),.45,1.45),.5*fl)*dark*(.34+.42*wet)*absorb;
+   lit+=mix(lamplit,lamplit*1.45/(1.+1.7*dot(lamplit+lit*.6,vec3(.3,.5,.2))),fl);
    #ifdef IVORY
     // Warm diffuse fill in the open, with a separate bounce near fixtures.
     lit+=c*vec3(.32,.285,.105)*mix(.18,1.,skyAO)*(1.-.65*key);

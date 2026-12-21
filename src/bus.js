@@ -201,11 +201,12 @@ export const busGLSL=`
  //    Beyond the district the air thickens into a veil (busOut), so the outskirts fall back as
  //    flat silhouette planes and the edge of the flight bounds reads as the end of the district.
  const float BUS_BY[10]=float[10](-325.,-250.,-160.,-60.,30.,120.,250.,430.,490.,820.);
+ // floor-clarity (2026-12): the floor bands nearly clear too (were .0044,.0028,.0026,.0006), like the city above.
  // floor-air: the floor bands thinner (were .0072,.006,.0036); floorPocket() varies them in place
  // and floorLight() adds a ground mist (src/floor-air.js).
  // clear-air (2026-12-21): the mid and high bands nearly clear (were .0016,.0008,.00072,.0006,.0011,
- // .0003,.00007 from -60 up), so far towers keep their own colour and detail. Floor bands unchanged.
- const float BUS_BR[10]=float[10](.0044,.0028,.0026,.0006,.00012,.0001,.0001,.0003,.00008,.00004);
+ // .0003,.00007 from -60 up), so far towers keep their own colour and detail.
+ const float BUS_BR[10]=float[10](.0004,.0003,.0003,.0002,.00012,.0001,.0001,.0003,.00008,.00004);
  // r5-air fix: the low bands lifted (warm umber-amber floor gloom, legible on a dim screen).
  // floor-air: the floor bands slate, not umber (were .3,.2,.12 / .31,.21,.13 / .15,.135,.125); warmth
  // comes from the fires and lamps (floorLight), cool from the shadowed distance.
@@ -361,7 +362,7 @@ export const busGLSL=`
    float dyn=(p.y-E.y)/max(d,1e-3);
    float up=smoothstep(.15,.6,dyn)*smoothstep(60.,300.,d)*street;
    fog=mix(fog,busPit(dyn),up);
-   layer=max(layer,(1.-exp(-.006*max(d-20.,0.)))*up);
+   layer=max(layer,(1.-exp(-.0009*max(d-60.,0.)))*up);
   }
   #ifdef BUS_SEA
   // The cloud deck between the eye and p, as paint.js lays it over the stone (busLink).

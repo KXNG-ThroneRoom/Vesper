@@ -132,6 +132,8 @@ At 1080p on an M1 Max, two alternating runs per build with the GPU idle gave med
 
 Run `node test/temporal.mjs`, `node test/surface.mjs`, `node test/depth-pass.mjs` and `node tools/temporal-ab.mjs`.
 
-**Next · Review Pass 12 in motion** in flight, on foot and in rain, then profile the air cost. Keep HDR and backend studies isolated.
+**Pass 13 — The floor in clear air.** The owner: constant fog "kills all of the detail and contrast" while the mid level and up looks right. The floor bands in `src/bus.js` are now nearly clear and `FLOOR_HAZE` in `src/floor-air.js` went from .03 to .0012. Fire glows and light shafts stay. With the haze gone the stone was near black, so `lightScene` treats y below about −205 apart (`fl`): shadow keeps the paint's own colour, a cool light falls from the slot overhead, a warm one comes up off the street, and lamps take the colour of what they land on, with a ceiling so the market does not bleach. Glow sprites die away before their card meets the ground, which removes the hard line across Long Street. Hung washing has folds. Do not bring back distance haze to hide the floor.
+
+**Next · Review Passes 12 and 13 in motion** in flight, on foot and in rain, then profile the air cost. Keep HDR and backend studies isolated.
 
 After each pass, update this note with the decision, measured evidence, limitations, location of reproducible checks and one next task. Correct stale claims where they are used. Mark rejected approaches and why, keeping historical evidence separate. Keep this note short and free of transient Git state.
