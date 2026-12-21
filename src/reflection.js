@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {depthType,depthSpan,reverseCamera} from './reverse-z.js'
 
 // The city in its own glass (visual-fidelity, Dec 2026).
 //
@@ -98,7 +99,8 @@ export function createReflection({renderer,draw,still,world,sky,south,spot,sampl
  const cast=still.filter(o=>o===sky||!MOVING.test(o.name)&&(o.isGroup||o.name)&&(o.visible||o===south))
  // A plain camera: the statues' level of detail follows the last PerspectiveCamera (src/ornament.js).
  const eye=new T.Camera(),near=.6,far=4600
- eye.projectionMatrix.copy(new T.PerspectiveCamera(90,1,near,far).projectionMatrix)
+ reverseCamera(renderer,eye)
+ {const square=new T.PerspectiveCamera(90,1,near,far);reverseCamera(renderer,square);eye.projectionMatrix.copy(square.projectionMatrix)}
  eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert()
  let atlas=null,face=null,quad=null,queue=null,job=null,skip=0,fades=[],last=0
  const flat=new T.Camera()
@@ -106,7 +108,7 @@ export function createReflection({renderer,draw,still,world,sky,south,spot,sampl
   atlas=new T.WebGLRenderTarget(SIZE,SIZE,{depthBuffer:false,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter,magFilter:T.LinearFilter})
   atlas.texture.name='city-reflections'
   face=new T.WebGLRenderTarget(FACE,FACE,{samples:samples()})
-  face.depthTexture=new T.DepthTexture(FACE,FACE,T.UnsignedIntType)
+  face.depthTexture=new T.DepthTexture(FACE,FACE,depthType(renderer)) // as the main buffer, so its pipelines are reused
   quad??=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({depthTest:false,depthWrite:false,
    uniforms:{shot:{value:null},depth:{value:null},look:{value:new T.Matrix4()},clip:{value:new T.Vector2(near,far)}},
    vertexShader:`varying vec2 st;void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}`,
@@ -123,7 +125,7 @@ export function createReflection({renderer,draw,still,world,sky,south,spot,sampl
     if(v.z>=0.||max(abs(v.x),abs(v.y))>-v.z*1.0001)discard;
     vec2 uv=.5+.5*v.xy/-v.z;
     float z=texture2D(depth,uv).r;
-    float D=clip.x/mix(1.,clip.x/clip.y,z)/-v.z;
+    float D=clip.x/mix(${depthSpan(renderer,'clip')},z)/-v.z;
     // Lamps and lit rooms keep the weight that an 8-bit frame clipped, so they survive the blur.
     vec3 c=texture2D(shot,uv).rgb;
     gl_FragColor=vec4(c*(.5+.5*dot(c,vec3(.25,.62,.13))),D/(D+80.));

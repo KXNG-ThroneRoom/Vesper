@@ -38,6 +38,7 @@ import {eyeWatch,eyeGentle} from './eye.js' // r6-eye; r7-polish: eyeGentle
 import {startLightBake} from './light-bake.js' // r6-light: progressive occluded lamp light
 import {articulate,poseTrain,trainState,trainNear} from './railway.js' // r7-train: the express on the District Loop
 import {createReflection} from './reflection.js' // the city captured once, for glass, bronze and wet stone
+import {wantReversed,settleDepth,reverseCamera} from './reverse-z.js' // far panels: depth precision at range
 import {createGrapple,GRAPPLE} from './grapple.js' // grapple: H on foot reels straight up into a glide
 
 const $=id=>document.getElementById(id),canvas=$('view')
@@ -46,11 +47,12 @@ const {speed:expressSpeed,run:routeLength}=rail
 const u={beat:()=>{try{return original?.beat?.()??null}catch{return null}},railFromWorld:{value:new T.Matrix4()},pigment:{value:startPigment()},hotelOrigin:{value:new T.Vector3(...district.hotel)},shadowMatrix:{value:new T.Matrix4()},shadowMapStatic:{value:null},texel:{value:0},
  moon:{value:new T.Vector3(-.75,1,.42).normalize()},sightline:{value:0},nose:{value:39},clock:{value:0},wind:{value:new T.Vector3(.92,-.38,.6)},paper:{value:brush()}}
 let renderer
-try{renderer=new T.WebGLRenderer({canvas,powerPreference:'high-performance'})}
+try{renderer=new T.WebGLRenderer({canvas,powerPreference:'high-performance',reversedDepthBuffer:wantReversed()})}
 catch(e){error('This view needs WebGL 2. Try opening Vesper.html in Chrome or Safari with hardware acceleration enabled.');throw e}
+settleDepth(renderer)
 initAssets(renderer)
 loadPigment(u.pigment) // Lane 2: over HTTP, swap the 1×1 stand-in for the pre-baked KTX2 sheet
-const scene=new T.Scene(),camera=new T.PerspectiveCamera(59,1,.24,4600)
+const scene=new T.Scene(),camera=new T.PerspectiveCamera(59,1,.24,4600);reverseCamera(renderer,camera)
 camera.rotation.order='YXZ'
 const film=lens(renderer)
 // QA r3 (compat 2/5): iOS drops the WebGL context of a backgrounded tab under memory pressure.
@@ -99,7 +101,7 @@ addEventListener('orientationchange',()=>setTimeout(resize,300))
 // GPU pipeline creation and geometry upload. After the first frame, one top-level group at
 // a time (glider and south first) is compiled, in parallel where KHR_parallel_shader_compile
 // exists, then drawn alone and unculled into a tiny target configured like the frame buffer.
-const warmTarget=new T.WebGLRenderTarget(8,8,{samples:film.frame.samples})
+const warmTarget=new T.WebGLRenderTarget(8,8,{samples:film.frame.samples,depthTexture:new T.DepthTexture(8,8,film.frame.depthTexture.type)})
 const parallel=renderer.extensions.has('KHR_parallel_shader_compile')
 let warmQueue=null,warmItem=null,warmReady=false,warmSince=0
 function warmStep(now){

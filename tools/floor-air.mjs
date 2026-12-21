@@ -122,7 +122,7 @@ const errors=[],rows=[]
 try{
  const p=await browser.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1})
  p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,200))})
- await p.goto(srv.url+'/'+pageName,{timeout:120000})
+ await p.goto(srv.url+'/'+pageName+'?depth=standard',{timeout:120000})
  await p.waitForSelector('canvas[data-ready]',{timeout:120000})
  await p.waitForFunction(()=>{const d=document.documentElement.dataset,pending=k=>d[k]==='placeholder'
   return !pending('pigment')&&!pending('clouds')&&!pending('spill')&&!pending('rain')&&!pending('smokeDeck')&&!pending('deck')},null,{timeout:60000}).catch(()=>{})
