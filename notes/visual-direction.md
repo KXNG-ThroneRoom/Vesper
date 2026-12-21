@@ -121,6 +121,17 @@ From i-x20, see `visual-lab/city/pass11/README.md`, `vrun.mjs`, `timing2.inc` an
 
 Pass 11 costs about 6.5% at flight50 (0.6 ms) and 2–6% at Opening. The Forge and Long Street are unchanged. Aerial and the 66-second view were too noisy under load, and isolation runs hit a load spike. One clean run puts the cost mainly in air rather than the wall field. Mean luma is within ±2 levels on all twelve poses. Source tests pass. Rain and continuous motion are not yet reviewed. From i-x20 see `visual-lab/city/pass11/merge/`: `pass11-before-after.jpg`, the patches, `revert-shaders.json` (reproduces the pre-Pass 11 image) and `timing.log`. The study folders `light/`, `air/`, `smoke/` and `rim/` hold rejected variants.
 
-**Next · Review Pass 11 in motion** on the Night Flight circuit and in rain, then profile the air cost. Keep HDR and backend studies isolated.
+**Pass 12 — Facades, copper, reflections and a steady image.** Four approved upgrades. Grounding the street was left out by the owner.
+
+- **Facades.** `reveal()` in `src/glass.js` follows the eye into each opening: jambs, sills, sash and a box room behind the glass, fading with pixel size so the far city is unchanged. Masonry has relief in the light (`bumpN` in `src/stone.js`) and is taken off the panes again (`drawD`, `paintGain`, `cutLight`). A trace of the courses remains on near dark panes.
+- **Copper.** `coppered()` in `src/stone.js` lays seams, laps and verdigris over curved roofs marked with `SHEET(n)` (`src/civic-kit.js`), so facets no longer choose their own pattern.
+- **Reflections.** `src/reflection.js` captures the still city once from 64 points into one 1024² atlas after the lamp bake. Dark glass, bronze, iron and wet stone read it through `gloom()`. Strongest on wet paving and dark panes, slight on the bronze crown and in the Undercity. Moving things and the searchlight are left out.
+- **Temporal anti-aliasing.** `src/temporal.js` replaces 2x MSAA. Pixel jumps over 24 levels fell from 2,216 to 66 per million at the opening and 3,353 to 515 in a dive. Motion is slightly softer and rain streaks fainter. `?taa=off` restores MSAA.
+
+At 1080p on an M1 Max, two alternating runs per build with the GPU idle gave median ms of 11.2 → 12.5 (chase), 7.8 → 9.6 (canyon), 11.3 → 12.2 (tower face) and 9.0 → 9.5 (Long Street). Temporal costs less than MSAA in the same build. The captures take about 3 s of main-thread work spread over about 35 s, with a longest step of 65 ms once shaders are cached and about 800 ms when they are not. Chrome only.
+
+Run `node test/temporal.mjs`, `node test/surface.mjs`, `node test/depth-pass.mjs` and `node tools/temporal-ab.mjs`.
+
+**Next · Review Pass 12 in motion** in flight, on foot and in rain, then profile the air cost. Keep HDR and backend studies isolated.
 
 After each pass, update this note with the decision, measured evidence, limitations, location of reproducible checks and one next task. Correct stale claims where they are used. Mark rejected approaches and why, keeping historical evidence separate. Keep this note short and free of transient Git state.

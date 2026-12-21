@@ -66,3 +66,10 @@ Measure it with `node tools/airspace.mjs after/airspace 4` (about 25 s). It writ
 - Re-run the full ghost survey (`tools/audit/ghosts.mjs`, both `SOUTH` states) after the r8 second pass; its after-numbers in `notes/audit-r8.md` are estimates.
 - Some audit evidence views put the eye inside a solid (jewel j5, Shift Halt inside the Belfry box). Move those eyes before using their ghost numbers.
 - Never copy the shared uniforms with `{...u}` in code that runs inside `architecture()`. The light grids are added to `u` at its end, so a copy leaves them unbound. Use `Object.create(u)` and set extra keys on it.
+
+## 4. Drawn versus solid on foot
+`node tools/eye-sweep.mjs` (about 8 min) stands at eye height on every standable surface of a 16 m grid, looks four ways, and lists collision that is nearer than anything drawn along the same ray (invisible walls and floors). `test/sweep.mjs` looks straight down, so it cannot see these under roofs.
+- Fixed: the tram avenue's tower bases (`src/avenue.js`, one arch for the paint cut, the collision void and the stone lining) and the floor north of z −740 (now drawn to z −1500). The express's clearance envelope is gone; the train is solid car by car (`src/movers.js`). The Courts stand clear of the tower.
+- Still open, largest first:
+  - Undercity and labour proxy boxes coarser than what is drawn: open steel frames walled solid (−192…−218, −320, −460…−522), the halt roof proxy (−9, −311, −427), the smithy's open front (x 82, z −394…−372), the casting hall's open gable, lift lattices. Fit each proxy to its drawn walls, or build the proxy world from the drawn boxes.
+  - The airship's hull is collision at its rest pose (116, 329, −649).
