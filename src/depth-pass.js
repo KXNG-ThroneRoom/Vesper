@@ -32,6 +32,8 @@ function colourMaterial(m,depth){
   polygonOffsetFactor:m.polygonOffsetFactor,polygonOffsetUnits:m.polygonOffsetUnits
  })
  c.extensions=m.extensions;c.userData=m.userData
+ // temporal.js: a mover writes its flag to alpha through its blending; the twin must do the same.
+ if(m.blending===T.CustomBlending)for(const k of ['blending','blendEquation','blendSrc','blendDst','blendEquationAlpha','blendSrcAlpha','blendDstAlpha'])c[k]=m[k]
  sortAs.set(c,m.id)
  return c
 }
@@ -60,9 +62,9 @@ export function createDepthPass(renderer){
   if(depth){
    o.material=depth
    if(renderWithDepth.cutByDepth){
-    // A material edited after its twins were made (needsUpdate) gets new ones.
+    // A material edited after its twins were made (needsUpdate, or marked as a mover) gets new ones.
     let c=colour.get(m)
-    if(c===undefined||(c&&c.fragmentShader!==m.fragmentShader)){c=colourMaterial(m,depth);colour.set(m,c)}
+    if(c===undefined||(c&&(c.fragmentShader!==m.fragmentShader||c.blending!==m.blending))){c=colourMaterial(m,depth);colour.set(m,c)}
     if(c){swapped.push(o);kept.push(c)}
    }
   }
