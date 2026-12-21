@@ -489,7 +489,7 @@ const FRAG=`
    if(distance(F0,GOLD_F0)<.004){
     // Gold is lit as the gilt on the towers is; burnished edges stay a little sharper.
     reflP=vW;
-    c=gold(vW,N,V,goldRough(${GOLD.rough.toFixed(3)}*(1.-.3*edge),dist,fwidth(N)),1.,moonOn(vW,N),pat)*(1.+.3*edge);
+    c=gold(vW,N,V,goldRough(${GOLD.rough.toFixed(3)}*(1.-.3*edge),dist,fwidth(N)),1.,moonOn(vW,N),pat)*(1.45+.6*edge);
    }else{
    vec3 alloy=mix(F0*(1.+.18*edge),F0*vec3(.2,.15,.11)+vec3(.012,.009,.006),pat);
    float rough=mix(.12,.7,pat);

@@ -34,7 +34,7 @@ export const goldGLSL=`
  }
  // The light it mirrors, most of the way to its own grey: the red sky and the amber lamps still warm
  // the gold but cannot turn it to copper. The gold keeps one hue; the light moves its value.
- vec3 goldTame(vec3 x){return mix(vec3(dot(x,vec3(.3,.55,.15))),x,.12);}
+ vec3 goldTame(vec3 x){return mix(vec3(dot(x,vec3(.3,.55,.15))),x,.32);}
  // The city in the polish. blur 0 near and flat .. 1 far or curved: a calmer, wider look.
  vec3 goldMirror(vec3 N,vec3 V,float blur){
   vec3 R=reflect(-V,N);
@@ -73,7 +73,7 @@ export const goldGLSL=`
  // A floodlight at the foot of the wall: metal shows it where it reflects down and out to the lamp.
  vec3 goldFlood(vec3 light,vec3 N,vec3 V){
   float seen=max(dot(reflect(-V,N),normalize(N-vec3(0.,.7,0.))),0.);
-  return GOLD_F0*dot(light,vec3(.3,.55,.15))*(.75+1.5*seen*seen*seen);
+  return GOLD_F0*dot(light,vec3(.3,.55,.15))*(1.7+1.9*seen*seen*seen);
  }
  // Gold painted into a stone face (belts and inlays): the same angle response, no lamps or moon.
  vec3 goldInlay(vec3 N,vec3 V){
