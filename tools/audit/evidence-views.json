@@ -1,0 +1,14 @@
+[
+ {"name":"01-old-quarter-vault-ghost","eye":[0,-306,-40],"at":[0,-312,-170],"overlay":true},
+ {"name":"02-hotel-east-ghost","eye":[25,-200,-300],"at":[-40,-205,-300],"overlay":true},
+ {"name":"03-arcade-ghost-near-circuit","eye":[-40,-95,-165],"at":[-90,-110,-205],"overlay":true},
+ {"name":"04-road-lining-ghost","eye":[40,-140,-282],"at":[0,-142,-300],"overlay":true},
+ {"name":"05-rail-envelope-ghost","eye":[-25,-28,-140],"at":[40,-38,-115],"overlay":true},
+ {"name":"06-crucible-proxies","eye":[150,-300,-395],"at":[185,-318,-450],"overlay":true},
+ {"name":"07-jewel-tower-roof","eye":[60,112,-250],"at":[117,78,-323]},
+ {"name":"08-jewel-tower-inside","eye":[98,75,-318],"at":[150,72,-322]},
+ {"name":"09-courts-back-row","eye":[-262,-317,-418],"at":[-275,-321,-446],"overlay":true},
+ {"name":"10-civic-paving-grazing","eye":[232,75.5,-470],"at":[350,72,-480]},
+ {"name":"11-causeway-ghost","eye":[115,50,-415],"at":[80,48,-450],"overlay":true},
+ {"name":"12-courts-from-air","eye":[-250,-280,-370],"at":[-275,-322,-445]}
+]

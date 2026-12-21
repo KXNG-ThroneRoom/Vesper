@@ -1,8 +1,8 @@
 // Vesper's first district. Positions are metres, +Y up, -Z north.
-// The same railway transform drives its model, headlight, sound and collision.
+// The same railway transform drives its model, headlight and sound. (r8: the train is solid car by
+// car while it moves, src/movers.js; the old clearance envelope over this straight is gone.)
 export const rail = {
-  origin:[0,-44,-127], turn:-.37, speed:32, run:800,
-  clearance:[480,13,7.2]
+  origin:[0,-44,-127], turn:-.37, speed:32, run:800
 }
 export const district = {
   ground:-325, lyric:[144,0,-145.6], hotel:[-85,0,-280], belfry:[31,0,-386],

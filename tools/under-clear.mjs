@@ -10,7 +10,8 @@ import {circuit,arrival} from '../src/district.js'
 import {AREAS} from '../src/walk.js'
 const COLUMNS=JSON.parse(readFileSync(new URL('../src/auto-fly.js',import.meta.url),'utf8').match(/const COLUMNS=(\[\[.*?\]\])/)[1])
 const u={clock:{value:0},wind:{value:new T.Vector3()}}
-const {solids}=undercity(new T.Scene(),u,null)
+// r8: collision is built from the drawn Undercity; the proxies remain as lattice hulls and light occluders.
+const own={cast:()=>null},{solids}=undercity(new T.Scene(),u,own)
 // distance from point p to an axis-aligned box [x,y,z,w,h,d]
 const boxD=(p,b)=>Math.hypot(Math.max(0,Math.abs(p[0]-b[0])-b[3]/2),Math.max(0,Math.abs(p[1]-b[1])-b[4]/2),Math.max(0,Math.abs(p[2]-b[2])-b[5]/2))
 // segment-box distance by dense sampling (legs are short relative to 0.5 m steps)
@@ -36,6 +37,12 @@ for(const b of solids){
     if(h[0]<x0-m||l[0]>x1+m||h[2]<z0-m||l[2]>z1+m)continue
     bad.push(['walk',A.id,null,'-',b])}
 }
+// r8: the drawn collision world itself, swept at the same margins (spheres of the margin's radius).
+{const V=p=>new T.Vector3(...p),c=(a,b,r)=>own.undercity(V(a),V(b),r)
+ for(const n of N){if(c(n.p,[n.p[0],n.p[1]+.01,n.p[2]],6))bad.push(['node (drawn)',n.i,n.p,'<6',[]])}
+ for(const U of N)for(const j of U.links){if(j<U.i&&N[j].links.includes(U.i))continue;if(c(U.p,N[j].p,4.5))bad.push(['leg (drawn)',U.i+'-'+j,null,'<4.5',[]])}
+ const path=[...arrival,...circuit,circuit[0]]
+ for(let i=0;i+1<path.length;i++)if(c(path[i],path[i+1],8))bad.push(['circuit (drawn)',i,null,'<8',[]])}
 console.log('proxies',solids.length,'auto nodes',N.length,'columns',COLUMNS.length,'circuit legs',arrival.length+circuit.length)
 for(const r of bad)console.log(r[0],JSON.stringify(r[1]),'d',r[3],'box',JSON.stringify(r[4].map(v=>+v.toFixed(1))))
 console.log('nearest (m): '+Object.entries(near).map(([k,v])=>k+' '+(v>1e8?'(none within 5 m of a box bound)':v.toFixed(1))).join(', '))

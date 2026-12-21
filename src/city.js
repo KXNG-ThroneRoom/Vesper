@@ -5,7 +5,25 @@ import {wakeAt,blazes} from './wake.js'
 const ROOMS=[0xf5ae65,0xbb6e45,0x835042,0xffda90,0x695047,0xffc875,0xc77e4a],BRIGHT=[0xffda90,0xffc875,0xf5ae65]
 
 // Recesses and cornices have depth. Each pane of glass only needs two triangles.
-export function skyline({box,quad,glow},south=false){
+export function skyline(draw,south=false){
+ const {glow}=draw
+ // r8: the Crown's lower deck (y 62-80, src/crown.js) is moored inside the jewel tower's base tier.
+ // While that tier is drawn, everything of it south of z -334 stops at y 62, so the deck is the
+ // storey between the base tier and the next one instead of a lit room sealed inside the stone.
+ let clip=null
+ const box=(x,y,z,w,h,d,c)=>{
+  // corner piers and pinnacles rising past the tier's top stay whole
+  if(!clip||y+h/2<=clip.y||y+h/2>clip.top+.3)return draw.box(x,y,z,w,h,d,c)
+  const z0=z-d/2,z1=z+d/2
+  if(z1<=clip.z)return draw.box(x,y,z,w,h,d,c)
+  if(z0<clip.z)draw.box(x,y,(z0+clip.z)/2,w,h,clip.z-z0,c)
+  const b=y-h/2,zs=Math.max(z0,clip.z)
+  if(b<clip.y)draw.box(x,(b+clip.y)/2,(zs+z1)/2,w,clip.y-b,z1-zs,c)
+ }
+ const quad=(...p)=>{
+  if(clip&&p.slice(0,4).some(v=>v[1]>clip.y)&&p.slice(0,4).every(v=>v[1]<=clip.top+.3)&&p.slice(0,4).some(v=>v[2]>clip.z))return
+  draw.quad(...p)
+ }
  const rand=randomSequence(south?837:4083),pick=a=>a[Math.floor(rand()*a.length)]
  // Ornament draws from its own stream so the massing below never shifts.
  const orn=randomSequence(9157),any=a=>a[Math.floor(orn()*a.length)]
@@ -143,6 +161,7 @@ export function skyline({box,quad,glow},south=false){
    const lot=Math.abs(Math.sin(x*12.9898+z*78.233)*43758.5453)%1
    const flood=mid&&(jewel||lot<.4),beam=lot*7%1<.24?0xdc9a5c:0xa6bbdc
    for(let i=tiers-1;i>=0;i--){
+     clip=jewel&&!south&&i===0?{y:62,z:-334,top:y}:null
      const seg=i===0?y-base:Math.min(30,w*profiles[i]*(1+rand()))
      const width=w*(1-.69*i/tiers),depth=d*(1-.64*i/tiers)
      const fy=y-seg/2,fz=z+depth/2
@@ -239,6 +258,13 @@ export function skyline({box,quad,glow},south=false){
        }
      }
      y-=seg
+   }
+   if(clip){
+     // a cornice under the deck where the tier now stops
+     const width=w,depth=d,zs=clip.z,z1=z+depth/2
+     clip=null
+     box(x,62-.66,(zs+z1)/2,width+.77,1.5,z1-zs+.77,0x080913)
+     box(x,62-.12,(zs+z1)/2,width+.98,.24,z1-zs+.98,edge)
    }
    const cap=w*(.31+.69/tiers),capD=d*(1-.64*(tiers-1)/tiers),lod=near?2:mid?1:0,tones=[stone,edge,trim]
    // Crowns stay low across the central sky and around the hero; the flanks soar.

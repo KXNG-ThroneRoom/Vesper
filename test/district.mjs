@@ -10,7 +10,7 @@ import {stops} from '../src/stops.js'
 import {WICK,MARKET_END,MARKET_PATH} from '../src/spine.js'
 
 const scene=new T.Scene()
-const {world}=architecture(scene,{})
+const {world,south}=architecture(scene,{})
 scene.updateMatrixWorld(true)
 
 // 1. Tallest modelled point: every box top and painted-quad vertex, outskirts and south included.
@@ -107,4 +107,26 @@ for(let L=0;L<MARKET_PATH.length-1;L++){
   console.log('market end to market point',h?`meets geometry after ${(h.t*e.distanceTo(new T.Vector3(-48,-117,-181))).toFixed(1)} m`:'open')}
 {const e=new T.Vector3(...MARKET_END),h=world.cast(e,e.clone().setY(-325),.3)
   console.log('below market end: surface at y',h?(e.y-h.t*(e.y+325)).toFixed(1):'ground')}
+// 7. r8: the south skyline collides only while it is drawn (main.js binds world.southSolid.follow to
+// it). Behind the terrace, its foundation stops a cast while shown and lets it through while hidden.
+// It is switched on only by a launch or a walk, so nothing that starts there may sit inside it.
+{
+  const gate=world.southSolid,cast=(a,b,r)=>world.cast(new T.Vector3(...a),new T.Vector3(...b),r)
+  const shown={visible:true},hidden={visible:false}
+  gate.follow=shown;const on=cast([0,-100,20],[0,-100,8],.5)
+  gate.follow=hidden;const off=cast([0,-100,20],[0,-100,8],.5)
+  console.log('south foundation behind the terrace: shown',on?'solid':'open','; hidden',off?'solid':'open')
+  assert.ok(on&&!off,'South skyline collision does not follow its visibility')
+  assert.ok(south&&gate.follow===hidden,'no south group')
+  const {AREAS}=await import('../src/walk.js'),{district}=await import('../src/district.js')
+  const starts=[[district.launch,2.4,'launch']]
+  for(const a of AREAS){starts.push([[a.start[0],a.start[1]+1,a.start[2]],.32,a.id+' start']);if(a.takeoff)starts.push([a.takeoff,2.4,a.id+' takeoff'])}
+  const dirs=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]
+  for(const [p,r,name] of starts){
+    const hits=f=>{gate.follow={visible:f};return dirs.some(d=>cast(p,p.map((v,k)=>v+d[k]*.3),r))}
+    assert.ok(!(hits(true)&&!hits(false)),name+' lies inside the south skyline')
+  }
+  gate.follow=null
+  console.log('south skyline: clear of the launch and every walk start and takeoff')
+}
 console.log('District checks passed.')

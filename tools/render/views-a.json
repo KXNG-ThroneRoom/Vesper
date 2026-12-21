@@ -1,0 +1,8 @@
+[
+ {"name":"accord-stop","eye":[258,112,-489],"at":[292,86,-545],"clock":40},
+ {"name":"accord-approach","eye":[40,30,-430],"at":[287,75,-479],"clock":40},
+ {"name":"accord-plaza","eye":[287,76.5,-458],"at":[287,84,-540],"clock":40},
+ {"name":"accord-high","eye":[180,190,-360],"at":[287,72,-479],"clock":40},
+ {"name":"opening","eye":[0,2,-2],"at":[0,0,-40],"clock":40},
+ {"name":"chase","eye":[60,40,-120],"at":[0,20,-260],"clock":40}
+]

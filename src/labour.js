@@ -59,13 +59,16 @@ export function labour(scene,u,world){
 // The labour solids join collision as a second proxy world behind a bounds test (as undercity.js).
 function solidify(world,solids){
   if(!solids.length)return
-  const sc=new T.Scene(),m=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshBasicMaterial(),solids.length)
+  // r8: boxes flagged as hulls (7th value) count at any size; the rest pass the city's size rules.
+  const plain=solids.filter(s=>!s[6]),hulls=solids.filter(s=>s[6])
+  const sc=new T.Scene(),m=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshBasicMaterial(),plain.length)
   const mat=new T.Matrix4(),lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9]
-  solids.forEach(([x,y,z,w,h,d],i)=>{mat.makeScale(w,h,d).setPosition(x,y,z);m.setMatrixAt(i,mat)
+  plain.forEach(([x,y,z,w,h,d],i)=>{mat.makeScale(w,h,d).setPosition(x,y,z);m.setMatrixAt(i,mat)})
+  solids.forEach(([x,y,z,w,h,d])=>{
     lo[0]=Math.min(lo[0],x-w/2);lo[1]=Math.min(lo[1],y-h/2);lo[2]=Math.min(lo[2],z-d/2)
     hi[0]=Math.max(hi[0],x+w/2);hi[1]=Math.max(hi[1],y+h/2);hi[2]=Math.max(hi[2],z+d/2)})
   sc.add(m)
-  const mine=createWorld(sc).cast,prev=world.cast,still=world.still
+  const mine=createWorld(sc,{extra:hulls}).cast,prev=world.cast,still=world.still
   const near=(a,b,r)=>!(Math.max(a.x,b.x)+r<lo[0]||Math.min(a.x,b.x)-r>hi[0]||Math.max(a.y,b.y)+r<lo[1]||
     Math.min(a.y,b.y)-r>hi[1]||Math.max(a.z,b.z)+r<lo[2]||Math.min(a.z,b.z)-r>hi[2])
   const join=base=>(a,b,r)=>{const h=base(a,b,r);if(!near(a,b,r))return h
@@ -82,7 +85,7 @@ const PAINT=[0x2a3a2c,0x3a2420,0x22303a,0x4a3a22,0x2e2a30,0x5a2a22]
 
 function build(D,M,reg,solids,R,plan,ground){
   const rr=(a,b)=>a+(b-a)*R(),pick=a=>a[Math.floor(R()*a.length)],chance=p=>R()<p
-  const solid=(x,y,z,w,h,d)=>solids.push([x,y,z,w,h,d])
+  const solid=(x,y,z,w,h,d,hull=0)=>solids.push(hull?[x,y,z,w,h,d,1]:[x,y,z,w,h,d])
   const foot=(label,x,y,z,w,h,d)=>plan.foot.push([label,x,y,z,w,h,d])
   const sound=(kind,x,y,z,k=1)=>plan.sound.push([kind,x,y,z,k])
   // a lit lantern box: four lit faces and a lid
@@ -324,8 +327,12 @@ function build(D,M,reg,solids,R,plan,ground){
   // The Yard: an overhead travelling crane over the timber and crate stacks (travels along z).
   {const x0=-218,x1=-192,z0=-520,z1=-462,yr=G+12,travel=34,span=x1-x0,period=88
    for(const x of[x0,x1]){D.box(x,G+.15,(z0+z1)/2,.6,.3,z1-z0+4,0x3a3530);D.box(x,yr-.3,(z0+z1)/2,.5,.5,z1-z0+4,IRON)
-     for(let z=z0-2;z<=z1+2;z+=7.5){D.box(x,(G+yr)/2,z,.45,yr-G,.45,IRON);D.beam([x,G+.3,z],[x,yr-1,z+3.7],.14,IRON)}
-     solid(x,(G+yr)/2,(z0+z1)/2,1,yr-G,z1-z0+4)}
+     for(let z=z0-2;z<=z1+2;z+=7.5){D.box(x,(G+yr)/2,z,.45,yr-G,.45,IRON);D.beam([x,G+.3,z],[x,yr-1,z+3.7],.14,IRON)
+       // r8: collision is the trestle as drawn (post and brace), not a wall: the bays stay open
+       solid(x,(G+yr)/2,z,.6,yr-G,.6,1)
+       for(let k=0;k<6;k++){const ya=G+.3+(yr-1.3-G)*k/6,yb=G+.3+(yr-1.3-G)*(k+1)/6,za=z+3.7*k/6,zb=z+3.7*(k+1)/6
+         solid(x,(ya+yb)/2,(za+zb)/2,.4,yb-ya+.2,zb-za+.2,1)}}
+     solid(x,yr-.3,(z0+z1)/2,.7,.7,z1-z0+4,1)}
    const bz=z0+2,xm=(x0+x1)/2,ph=R(),Cc=[span*.55,9.6,1,0]
    M.object([K.GANTRY,period,ph,0],[xm,yr+.9,bz,travel],Cc)
    for(const dz of[-.8,.8])M.box(x0-.6,x1+.6,yr,yr+1.1,bz+dz-.25,bz+dz+.25,0x3a3428)
@@ -423,7 +430,7 @@ function build(D,M,reg,solids,R,plan,ground){
    const tr=reg(track(p.pts,{v:1.9,aLat:.5,dwell:[[-120,-604.6,9]]}))
    fleets.push([tr,'cut',['coal','cart','coal','cart','rickshaw','coal','cart','moto']])}
   // porters' handcarts: short out-and-back beats in the Courts, along Rag Fair
-  for(const [x0,x1,z,n] of[[-322,-252,-424.5,2],[-240,-176,-424.5,2],[-322,-252,-406.5,2],[-240,-176,-406.5,1],[-97,-22,-411.8,3]]){
+  for(const [x0,x1,z,n] of[[-322,-252,-421,2],[-240,-176,-421,2],[-322,-252,-404.5,2],[-240,-176,-404.5,1],[-97,-22,-411.8,3]]){
     const p=path(x0,G,z+.7,0);p.to(x1,z+.7).uturn(1.4,.7);p.to(x0,z-.7).uturn(1.4,.7)
     fleets.push([reg(track(p.pts,{v:1.3,aLat:.35,vMin:.2})),'beat',Array(n).fill('cart')])}
   {const p=path(-6.3,G,-412,Math.PI/2);p.to(-6.3,-343).uturn(1.4,.7);p.to(-7.7,-412).uturn(1.4,.7)

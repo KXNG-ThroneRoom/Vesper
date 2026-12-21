@@ -23,8 +23,11 @@ mkdirSync(out,{recursive:true})
 
 const hooks=`
 let __frozen=false
+// Stops the page's loop. The frame already queued still runs the old tick once (and puts the camera
+// back on the terrace); the promise resolves after it, so await window.__freeze() before posing.
+window.__freeze=()=>{if(!__frozen){__frozen=true;tick=()=>{}}return new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))}
 window.pose=(v)=>{
- if(!__frozen){__frozen=true;tick=()=>{}}
+ window.__freeze()
  flying=false;walking=false;bird.root.visible=false;south.visible=true
  if(v.clock!=null)u.clock.value=v.clock
  updateWind(u,u.clock.value)
@@ -42,7 +45,7 @@ window.trace=(steps=0)=>{
  return {flying,paused,x:bird.root.position.x,y:bird.root.position.y,z:bird.root.position.z,yaw:pilot.yaw,pitch:pilot.pitch,speed:pilot.speed,eye:camera.position.toArray()}
 }
 window.flyScript=(f)=>{
- if(!__frozen){__frozen=true;tick=()=>{}}
+ window.__freeze()
  if(!flying)toggleFlight()
  if(f.from)pilot.launchFrom(f.from,f.yaw??0,f.pitch??0)
  auto=null;guide=null;idle=-1e9
@@ -77,15 +80,13 @@ try{
   await p.waitForFunction(()=>window.vesperLight?.done,null,{timeout:180000})
   console.log('light',JSON.stringify(await p.evaluate(()=>{const {stop,...s}=window.vesperLight;return s})))
  }
+ await p.evaluate(()=>window.__freeze())
  for(const v of views){
   let info
   if(v.fly){
    if(v.clock!=null)await p.evaluate(c=>{window.trace(0)},v.clock)
    info=await p.evaluate(f=>window.flyScript(f),v.fly)
   }else{
-   info=await p.evaluate(v=>window.pose(v),v)
-   // r6-light: the page's own frame already queued before the freeze can still draw once; pose again after it.
-   await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
    info=await p.evaluate(v=>window.pose(v),v)
   }
   await p.screenshot({path:join(out,v.name+'.jpg'),quality:88})

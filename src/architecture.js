@@ -14,8 +14,11 @@ import {sky,rig} from "./sky.js"
 import {depths,lamplighter,lamplighterAt,kitchenPuff,kitchenPuffAt} from "./depths.js"
 import {life,traffic,ink} from './life.js'
 import {blimp} from './blimp.js'
-import {createWorld} from './collision.js'
+import {createWorld,layered} from './collision.js'
+import {movers} from './movers.js' // r8: the express is solid car by car while it moves
 import {lining} from './avenue.js' // the tram avenue's vaulted tower bases: one arch for paint, collision and lining
+import {dropHidden} from './hidden.js' // r8: boxes sealed inside other boxes are not drawn
+import {separateCoplanar} from './zfight.js'
 import {levels} from './levels.js'
 import {strata} from './strata.js'
 import {skyline,gallery} from './city.js'
@@ -49,7 +52,9 @@ const INSTANT=['cityLight']
 
 // Use the same solids for the playable district and the automated flight check.
 // Capture shadows before distant scenery and the approach behind the terrace.
-export function architecture(scene,u,captureShadows=()=>{}){
+// opts.defer: leave the r8 refinement pass (refine(), below) for the caller to run after the first
+// frame; otherwise (tests, tools) it runs before returning.
+export function architecture(scene,u,captureShadows=()=>{},{defer=false}={}){
   function add(draw,x=0,y=0,z=0,angle=0,strips=false){
    const g=assemble(draw,u,draw===terrace?"TERRACE":draw===viaduct?"RAIL":"BUILDING",strips) // strips: thin gilt lines kept a steady pixel wide (batch.js)
    g.position.set(x,y,z);g.rotation.y=angle;scene.add(g)
@@ -116,7 +121,13 @@ export function architecture(scene,u,captureShadows=()=>{}){
     if(root===south)south.attach(vault);else scene.add(vault)
   }
   south.visible=false
-  const world=createWorld(scene)
+  // r8: the south skyline is its own collision layer, solid only while it is drawn. Until the caller
+  // binds it (main.js: southSolid.follow=south) it stays solid, so everything surveyed here and every
+  // test sees it as the flight does.
+  const southSolid={on:true,follow:null}
+  const world=layered(createWorld(scene,{skip:new Set([south])}),createWorld(south),
+   ()=>southSolid.follow?southSolid.follow.visible:southSolid.on)
+  world.southSolid=southSolid
   civicVeil(scene) // r6-civic: keep the civic quarter out of the facade and roof surveys below
   // r4-facades: dress the bare walls and roofs the survey finds (src/details.js). Added after
   // collision is gathered, so it can never block a route; one batch, at most three draw calls.
@@ -152,11 +163,18 @@ export function architecture(scene,u,captureShadows=()=>{}){
     m.position.z=tramRide(u.clock?.value??0);m.updateMatrixWorld(true)}})
   const under=undercity(scene,u,world) // r6-under: terraces, shanties, market, halt, lifts, ironworks, refinery; own collision proxies wrapped into world.cast
   if(!globalThis.VESPER_NO_LABOUR)labour(scene,u,world) // r7-labour: 5 draw calls, after the Undercity and before the lamps are gathered; own collision proxies wrapped into world.cast
+  movers(world,u) // r8: the express, solid while it moves (src/movers.js); last, so no survey above sees a train
   carveTowers(scene,u) // r7-roads: cut the road tunnels out of the towers' paint (collision voids are already in world)
   // r6-light: every static lamp, now that all are in. Frame 0 gets the instant unoccluded splat;
   // main.js hands the same lamps and the solids to the progressive occluded bake (src/light-bake.js).
   const halos=gatherLamps(scene),reach=reachLamps(under?.lamps)
   const lamps=new Float32Array(halos.length+reach.length);lamps.set(halos);lamps.set(reach,halos.length)
   if(u.clock)splatLamps(lamps,u,INSTANT)
-  return {world,south,track,light:{lamps,occluders:()=>lightOccluders(world,under?.solids)}}
+  // r8: last of all, drop the drawn boxes sealed inside other boxes (src/hidden.js) and stand coplanar
+  // paint and trims just proud of what they lie on (src/zfight.js). Collision, the lamps and every
+  // survey above have already seen the full set, and neither changes what can be seen, so main.js
+  // runs it after the first frame.
+  const refine=()=>{const s=dropHidden(scene,{hides:[south]});s.coplanar=separateCoplanar(scene);return s}
+  const hidden=defer?null:refine()
+  return {world,south,track,hidden,refine:defer?refine:null,light:{lamps,occluders:()=>lightOccluders(world,under?.solids)}}
 }

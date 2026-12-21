@@ -7,7 +7,7 @@ import {surface,finish} from './surface.js'
 // Nothing here moves an existing building; it fills the open floor between them.
 //
 // Site plan (world metres, ground y -325; see notes/r6-under.md for the full map):
-//   The Courts        x -330..-168, z -440..-389  back-to-back terrace rows, courts and shanties
+//   The Courts        x -330..-168, z -441..-385  back-to-back terrace rows, courts and shanties
 //   Long Street       x -160..-55,  z -445..-413  a terrace row each side, shanties up the towers
 //   Rag Fair          x -100..-12,  z -408..-338  the market square under the Undercroft deck
 //   Shift Halt        x -22..4,     z -444..-414  the tram terminus at the head of the avenue
@@ -51,8 +51,10 @@ export function undercity(scene,u,world){
   const L=lifeCollector(),solids=[]
   UNDERCITY.lifts.length=0                   // rebuilt with each city (tests build several)
   UNDERCITY.props.length=0;UNDERCITY.lines.length=0
-  const g=assemble(d=>build(d,L,solids),u,'BUILDING')
+  const floors=[]
+  const g=assemble(d=>build(standOn(d,floors),L,solids),u,'BUILDING')
   g.name='undercity';scene.add(g)
+  grounded(L,floors)
   const moving=new T.Group();moving.name='undercity-life'
   if(L.people.length)moving.add(peopleMesh(L,u))
   if(L.motion.P.length)moving.add(motionMesh(L,u))
@@ -101,6 +103,26 @@ const SCRAP=[0x3a3430,0x4a3c30,0x2e3234,0x553a2a,0x3e3a36,0x5a4a3a]
 const LIT=[0xd8a86a,0xe8b46a,0xd09a5a,0xf0c27a,0xe2b070,0xe0a060]
 const AMBER=0xffd492,EMBER=0xff7a30,MOLTEN=0xffa040,COBBLE=0x1f1d1d,WET=0x2a2c34
 
+// r8: every level top drawn (box tops, flat quads) as [x0,x1,z0,z1,y], so figures can be checked
+// for something to stand on once the district is built.
+function standOn(d,floors){
+  return {...d,
+    box(x,y,z,w,h,dd,c){if(w>.25&&dd>.25)floors.push([x-w/2,x+w/2,z-dd/2,z+dd/2,y+h/2]);d.box(x,y,z,w,h,dd,c)},
+    quad(a,b,c,e,...r){if(a[1]===b[1]&&a[1]===c[1]&&a[1]===e[1]){const xs=[a[0],b[0],c[0],e[0]],zs=[a[2],b[2],c[2],e[2]]
+      floors.push([Math.min(...xs),Math.max(...xs),Math.min(...zs),Math.max(...zs),a[1]])}
+     d.quad(a,b,c,e,...r)}}
+}
+// A standing figure above the street (on a ledge, a walk, a platform) with nothing drawn under its
+// feet within half a metre is dropped: a ring round a fire on a heap ledge can step off the edge.
+// Walkers and lift riders keep their paths. The street itself (G) is always underfoot.
+function grounded(L,floors){
+  const CELL=8,grid=new Map(),at=(x,z)=>Math.floor(x/CELL)*4096+Math.floor(z/CELL)
+  for(const f of floors)for(let x=Math.floor(f[0]/CELL);x<=Math.floor(f[1]/CELL);x++)for(let z=Math.floor(f[2]/CELL);z<=Math.floor(f[3]/CELL);z++){
+    const k=x*4096+z;let l=grid.get(k);if(!l)grid.set(k,l=[]);l.push(f)}
+  const keep=p=>p.len||p.lift||p.y<G+.3||(grid.get(at(p.x,p.z))||[]).some(f=>p.x>f[0]&&p.x<f[1]&&p.z>f[2]&&p.z<f[3]&&f[4]<=p.y+.3&&f[4]>=p.y-.6)
+  const n=L.people.length;L.people.splice(0,n,...L.people.filter(keep))
+  return n-L.people.length
+}
 function build({box,quad,glow},L,solids){
   let seed=60613
   const R=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
@@ -446,37 +468,49 @@ function build({box,quad,glow},L,solids){
     const q=P(0,G,-.9);L.person(q[0],G,q[2],8,{yaw})
   }
   // ════════════════════════════════════════════════════════════════════════════════════════════
-  // THE COURTS — back-to-back terraces between tower A (z ≤ -445) and tower 14 (z ≥ -385).
-  // Rows E–W, 11 m deep, with 7 m streets; cross courts break them.
+  // THE COURTS — back-to-back terraces between tower A and tower 14 (north face z -384.2).
+  // Rows E–W, 9.5 m deep, with 7 m streets; cross courts break them.
+  // r8: tower A's wall is at z -441.4 (its pilasters stand out to -440.2), not -445: the back alley,
+  // its lamps and people and the shanties up the tower were built 1-5 m inside it. The shanties now
+  // climb from the pilaster fronts, a narrow back alley runs between them and the first row (about
+  // 2.8 m wide in front of the deepest ground-floor sheds), and the rows came 5.5 m south, 1.5 m
+  // shallower each so the south street keeps its width. Every random draw is the same as before.
   {
-    const rowsZ=[-439.5,-421.5,-403.5]          // front (north) faces; rows run 11 m to the south
+    const FACE=-440.2,ALLEY=[FACE+3.4,-434]      // pilaster fronts; the alley clear of the ground-floor sheds
+    const rowsZ=[-434,-417.5,-401]                // front (north) faces; rows run 9.5 m to the south
     for(const zf of rowsZ){
       for(const [x0,x1] of[[-328,-292],[-287,-246],[-241,-205],[-200,-170]]){
         const F=frame(0,zf,0,-1)                  // front faces north (-z); u runs along +x
-        row(F,x0,x1,11,{back:true,shacks:.55})
+        row(F,x0,x1,9.5,{back:true,shacks:.55})
       }
     }
-    // streets: cobbles, lamps, puddles, washing across, people
-    for(const zs of[-442.5,-424.5,-406.5,-388.5]){
-      quad([-330,G+.04,zs-3],[-166,G+.04,zs-3],[-166,G+.04,zs+3],[-330,G+.04,zs+3],COBBLE)
-      for(let x=-322;x<-170;x+=rr(16,24)){gasLamp(x,zs+(chance(.5)?2.4:-2.4))
-        if(chance(.5))puddle(x+rr(3,8),zs+rr(-1.5,1.5),rr(1.2,2.4),rr(.8,1.4),R()*3)}
-      if(zs>-440&&zs<-390)for(let x=-325;x<-172;x+=rr(2.5,5))if(chance(.85))
+    // streets: cobbles, lamps, puddles, washing across, people. at(v) places a point v metres across
+    // a 6 m street (v in -3..3); the back alley squeezes the same draws into its width.
+    const mid=(ALLEY[0]+ALLEY[1])/2,squeeze=(ALLEY[1]-ALLEY[0])/2/3*.85
+    const streets=[
+      {zs:mid,z0:-441.3,z1:-434,at:v=>mid+v*squeeze,inner:false},
+      {zs:-421,inner:true},{zs:-404.5,inner:true},
+      {zs:-388.5,z0:-391.5,z1:-385.5,inner:false}]
+    for(const {zs,z0=zs-3,z1=zs+3,at=v=>zs+v,inner} of streets){
+      quad([-330,G+.04,z0],[-166,G+.04,z0],[-166,G+.04,z1],[-330,G+.04,z1],COBBLE)
+      for(let x=-322;x<-170;x+=rr(16,24)){gasLamp(x,at(chance(.5)?2.4:-2.4))
+        if(chance(.5))puddle(x+rr(3,8),at(rr(-1.5,1.5)),rr(1.2,2.4),rr(.8,1.4),R()*3)}
+      if(inner)for(let x=-325;x<-172;x+=rr(2.5,5))if(chance(.85))
         washLine([x,G+rr(4.6,7.2),zs-3.4],[x+rr(-2.5,2.5),G+rr(4.6,7.2),zs+3.4],.35)
       // plank bridges from roof shed to roof shed over the street
-      if(zs>-440&&zs<-390)for(let x=-322;x<-174;x+=rr(14,26)){const y0=G+rr(6.8,8.4);bridge([x,y0,zs-3.4],[x+rr(-2,2),y0+rr(-.6,.6),zs+3.4],.3)}
+      if(inner)for(let x=-322;x<-174;x+=rr(14,26)){const y0=G+rr(6.8,8.4);bridge([x,y0,zs-3.4],[x+rr(-2,2),y0+rr(-.6,.6),zs+3.4],.3)}
       for(let k=0;k<9;k++){const x=rr(-320,-175),m=R()
-        L.person(x,G,zs+rr(-2,2),m<.45?1:m<.6?6:m<.8?0:5,{len:rr(6,18),dir:[1,0],yaw:m<.45?1.5708:R()*6.28})}
-      for(let k=0;k<5;k++)sleeper(rr(-322,-174),zs+(chance(.5)?2.5:-2.5),chance(.5)?0:3.14)
+        L.person(x,G,at(rr(-2,2)),m<.45?1:m<.6?6:m<.8?0:5,{len:rr(6,18),dir:[1,0],yaw:m<.45?1.5708:R()*6.28})}
+      for(let k=0;k<5;k++)sleeper(rr(-322,-174),at(chance(.5)?2.5:-2.5),chance(.5)?0:3.14)
     }
     // cross courts: braziers and handcarts where a row breaks
-    for(const [x,z] of[[-289.5,-415],[-243.5,-433],[-202.5,-397],[-289.5,-397],[-243.5,-415]]){
-      quad([x-2.5,G+.04,z-9],[x+2.5,G+.04,z-9],[x+2.5,G+.04,z+9],[x-2.5,G+.04,z+9],COBBLE)
+    for(const [x,z] of[[-289.5,-411.75],[-243.5,-428.25],[-202.5,-395.25],[-289.5,-395.25],[-243.5,-411.75]]){
+      quad([x-2.5,G+.04,z-8.25],[x+2.5,G+.04,z-8.25],[x+2.5,G+.04,z+8.25],[x-2.5,G+.04,z+8.25],COBBLE)
       brazier(x,z+rr(-3,3),G,2+Math.floor(R()*3));if(chance(.6))cart(x+rr(-1,1),z+rr(4,7),-1)
       washLine([x-2.4,G+6.5,z-6],[x+2.4,G+6.8,z-4],.3);washLine([x-2.4,G+6.4,z+3],[x+2.4,G+6.6,z+5],.3)
     }
     // shanties up tower A's south face and tower 14's north face
-    climb(frame(-280,-445.2,0,1),-48,48,7)        // face z -445, out +z: u runs toward -x... (frame u = -nz,nx)
+    climb(frame(-280,FACE,0,1),-48,48,7)          // on the pilaster fronts, out +z: u runs toward -x (frame u = -nz,nx)
     climb(frame(-250,-384.8,0,-1),-30,30,6)
   }
   // ════════════════════════════════════════════════════════════════════════════════════════════
@@ -561,16 +595,17 @@ function build({box,quad,glow},L,solids){
     box(0,G+4.2,z0+5,.1,1.6,.1,IRON);glow(0,G+2.2,z1-1,5,0xffe0a0,.4)
     for(let z=z0+5;z<z1;z+=10)L.flame(-8,G+6,z,9,0xffb060,.22,0,[R(),0,0,0])
     // shift change: a crowd down the platform, toward the lift
-    for(let k=0;k<26;k++){const m=R()
-      L.person(rr(-19,-4),G+1,rr(z0+2,z1-2),m<.55?1:m<.85?2:0,{len:rr(6,20),dir:[0,1],yaw:R()*6.28})}
-    L.person(-12,G+1,-416,6);L.person(-19.5,G+1,-420,5,{yaw:1.57})
+    // r8: on the two platforms (x -19..-13.4 and -8.3..-4), not over the 4 m between them
+    for(let k=0;k<26;k++){const m=R(),v=rr(0,9.9)
+      L.person(v<5.6?-19+v:-8.3+v-5.6,G+1,rr(z0+2,z1-2),m<.55?1:m<.85?2:0,{len:rr(6,20),dir:[0,1],yaw:R()*6.28})}
+    L.person(-14.5,G+1,-416,6);L.person(-19.5,G+1,-420,5,{yaw:1.57})
   }
   // ════════════════════════════════════════════════════════════════════════════════════════════
   // LIFTS — cage lifts carrying the shift up to the rich. [x, z, face n, top y, landing]
   function liftShaft(x,z,nx,nz,top,P,name){
     const w=3.6,d=3.6,y0=G,ax=x+nx*(d/2+.4),az=z+nz*(d/2+.4)
-    lattice(ax,az,w,d,y0,top+4,IRON,5)
-    solid(ax,(y0+top+4)/2,az,w+.4,top+4-y0,d+.4)
+    lattice(ax,az,w,d,y0,top+4.75,IRON,5) // r8: up to the headframe's underside (it floated .75 m clear)
+    solid(ax,(y0+top+4)/2,az,w+.4,top+4-y0,d+.4,1) // the lattice's hull
     // headframe and sheave wheel
     box(ax,top+5,az,w+1,.5,d+1,0x2a1e1a);box(ax,top+6.6,az,.3,3,.3,IRON)
     const wheelY=top+7.6
@@ -745,7 +780,7 @@ function build({box,quad,glow},L,solids){
       lattice(x,z,2.4,2.4,G,G+h,IRON,6,.25);cyl(x,G,z,.6,h+3,8,0x3a3a40,true,.5)
       L.flame(x,G+h+5,z,3.2,0xff8a30,1.5,3,[R(),0,0,0]);L.flame(x,G+h+3.5,z,6,0xff6a20,.6,0,[R(),0,0,0]);L.flame(x,G+h+6.5,z,1.6,0xffd080,1.3,3,[R(),0,0,0])
       glow(x,G+h+4,z,14,0xff6a20,.4);L.fume(x,G+h+7,z,2.4,2,.5);for(let k=0;k<10;k++)L.flame(x,G+h+5,z,.1,0xffb060,1.5,6,[R(),6,0,0])
-      solid(x,G+h/2,z,2.8,h,2.8)}
+      solid(x,G+h/2,z,2.8,h,2.8,1)} // the lattice's hull
     // storage tanks and the pipe racks that tie it to the foundry
     for(const [x,z,r] of[[240,-420,7],[262,-418,6],[283,-428,6.5]]){cyl(x,G,z,r,9,16,0x3a3634,false,r,[[3,.3,0x5a4a3a],[6,.3,0x5a4a3a]]);dome(x,G+9,z,r,1.5,16,0x46423e);solid(x,G+4.5,z,r*2,9,r*2)}
     for(const y of[G+5,G+6.2])for(const z of[-436,-437.2])box(252,y,z,64,.5,.5,0x3a3632)

@@ -1,0 +1,8 @@
+[
+ {"name":"rain-street","eye":[1,-323.4,-24],"at":[1,-322.5,-60],"clock":40},
+ {"name":"rain-courts","eye":[-101,-323.4,-138],"at":[-101,-323,-170],"clock":40},
+ {"name":"rain-chase","eye":[60,40,-120],"at":[0,20,-260],"clock":40},
+ {"name":"rain-plaza","eye":[287,76.5,-458],"at":[287,84,-540],"clock":40},
+ {"name":"rain-beam","eye":[70,80,-170],"at":[-18,72,-223],"clock":60},
+ {"name":"rain-opening","eye":[0,2,-2],"at":[0,0,-40],"clock":40}
+]

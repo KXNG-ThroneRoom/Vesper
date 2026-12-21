@@ -119,7 +119,8 @@ export function links({box,quad,glow}){
     for(let y=G+6,k=0;y<top-2;y+=12,k++){
       box(X,y,LZ-half,half*2+.4,.22,.22,k%2?brass:iron);box(X,y,LZ+half,half*2+.4,.22,.22,k%2?brass:iron)
       box(X-half,y,LZ,.22,.22,half*2+.4,iron);box(X+half,y,LZ,.22,.22,half*2+.4,iron)
-      if(k%2===0)for(const s of [-1,1])box(X+s*half,y,(LZ+half+T)/2,.3,.3,T-(LZ+half)+.6,iron)
+      // r8: the length was negative (T lies behind the shaft), which drew these 28 braces inside out
+      if(k%2===0)for(const s of [-1,1])box(X+s*half,y,(LZ+half+T)/2,.3,.3,Math.abs(T-(LZ+half))+.6,iron)
     }
     // winding house: a small stepped Deco pavilion over the shaft, its back in the tower face
     box(X,top+2,LZ-.6,6.6,4,7.6,stone)

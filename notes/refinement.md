@@ -21,6 +21,9 @@ Measure it with `node tools/airspace.mjs after/airspace 4` (about 25 s). It writ
 - Auto-fly paths that skim walls, and the abrupt recovery turn (TECH-NOTES "Auto fly").
 - Tunnels (r7 roads): scripted flights pass straight through Hotel, E1, T3 upper and T2. Check camera clearance by hand.
 - Road decks along Long Street must stay below y −50 or above −20, clear of the train loop at y −44…−36.
+- The express is solid wherever it is (`src/movers.js`), so a train can now stop the glider anywhere on the loop. The guided Night flight keeps at least 10.4 m from it at any train position (`test/flight.mjs` checks this); any new guided route near the loop needs the same check. There is no clearance envelope over the rails any more.
+- The monorail cars are not solid. Their swing and bank are computed only in the vertex shader (`src/monorail.js`), so a box placed on the CPU would sit up to about a metre off the drawn car. Making them solid means moving that pose to a shared function first.
+- The train's collision boxes are a little coarser than its drawn shape: their top corners stand over the rounded roof edges, and they bridge the 1–2 m gaps between cars (about 4% of the frame shows as invisible solid in a view along the train).
 
 ## 2. Look of the city
 - Undercity: blocky figures up close, washing reads as rectangles from 30 m, the Heap's outer edge is too regular, and it lacks grime and smog (soot brick, smoke from every chimney, haze), which the Birmingham reference depends on.
@@ -42,6 +45,10 @@ Measure it with `node tools/airspace.mjs after/airspace 4` (about 25 s). It writ
   - There are no bus stops, so coaches only drive through.
   - Open roads lost their light pools (they showed as dark rectangles) and rely on the light bake.
   - Cars turn round only out of sight, at hidden far tunnel mouths.
+- Old Quarter avenue vault (`src/vault.js`): the lining (soffit, mouth ribs, side walls) is one plain stone, lighter than the tower stone around it. Narrow towers over the avenue now stand on the arch with no pier showing below the springing line. Both want an art pass.
+- Courts back alley (r8): the shanties now climb tower A's pilasters with a narrow alley in front of them. The walks in front of each shanty tier are planks 0.12 m thick, under collision's 0.14 m minimum, so the glider passes through them; the same holds on tower 14's side. Check the alley at street level for crowding (figures, lamps, ladders) in an art pass.
+- Lattice shafts (paternosters, lift shafts, conveyor legs) collide as one solid hull, so the glider stops at an open lattice it can see through. Honest for the moving cars inside, but it reads as an invisible wall in the ghost survey. Decide per shaft: members only, or hull.
+- The Crown's lower deck now shows through a glazed storey where the jewel tower's base tier stops at y 62. Check it at circuit distance.
 - Labour: floor vehicles and crane loads are too dark against the shanties, so Long Street traffic is hard to see. Crane ropes and hooks are thin at distance. Funicular trestle legs land on the Heap's collision boxes, not always on a visible roof. Drays take tight turnarounds as one rigid line.
 
 ## 3. Systems and tech
@@ -51,6 +58,11 @@ Measure it with `node tools/airspace.mjs after/airspace 4` (about 25 s). It writ
 - Rain patches paint materials at a fixed anchor line in `paint.js`. If that line changes, wet ground silently turns off (`dataset.rainDry` reads 0).
 - The Colab light bake is off (`baked:false`) until geometry locks.
 - Boot time: one long synchronous build task. Measure it after round 7 (light −20 ms, sky about +90…140 ms, train about +55 ms, labour about +120 ms, roads about +300 ms, over its 250 ms budget). Roads also adds about 2 ms per frame in the spiral and inside the Hotel tunnel.
-- `tools/shot.mjs` renders the first posed view of a batch before the camera pose applies. Put a throwaway view first, or fix the tool.
 - Lamp shadows come only from collision boxes, so shanties, washing and figures cast none.
+- Two passes run after the first frame (`refine()` from `architecture()`, called by `main.js`): drop drawn boxes sealed inside other boxes (`src/hidden.js`) and stand coplanar paint and trims just proud of what they lie on (`src/zfight.js`). Tests and tools that call `architecture()` directly get both before it returns. Anything that reads box instance counts or positions must run before them.
+- Coplanar faces are parted by 2 cm (paint) and 1 cm steps (box trims). That holds to about 200 m; beyond that the depth buffer is coarser than the offset, and very distant coplanar faces can still shimmer.
+- Undercity figures standing above the street with nothing drawn under their feet are left out at build (`grounded` in `src/undercity.js`). New ledge or roof figures: check with `tools/audit/floating.mjs`.
+- The south skyline collides only while it is drawn: a second collision world layered on the city's (`layered` in `src/collision.js`), switched by `main.js` binding `world.southSolid.follow` to the south group. Anything that shows or hides the south skyline while a body is inside its footprint must keep the launch and walk starts clear of it (`test/district.mjs`). On the terrace, with it hidden, the floor plane at y −325 is still solid though its drawn floor (the south slab) is hidden; nothing flies or walks there in that state.
+- Re-run the full ghost survey (`tools/audit/ghosts.mjs`, both `SOUTH` states) after the r8 second pass; its after-numbers in `notes/audit-r8.md` are estimates.
+- Some audit evidence views put the eye inside a solid (jewel j5, Shift Halt inside the Belfry box). Move those eyes before using their ghost numbers.
 - Never copy the shared uniforms with `{...u}` in code that runs inside `architecture()`. The light grids are added to `u` at its end, so a copy leaves them unbound. Use `Object.create(u)` and set extra keys on it.

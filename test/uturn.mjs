@@ -1,7 +1,7 @@
 // U-turn (flight tune 2026-12). node test/uturn.mjs
 // In the Old Quarter tram avenue (a 12 m canyon), in open air and in the launch canal: pilot.uturn()
-// must start, turn the heading 180°, touch no wall, and hand back at the entry speed. Under a low
-// street's dead end, with no room ahead or to the sides, it must refuse rather than fly into anything.
+// must start, turn the heading 180°, touch no wall, and hand back at the entry speed. In a tight slot
+// between towers, with no room ahead or to the sides, it must refuse rather than fly into anything.
 import {strict as assert} from 'node:assert'
 import * as T from 'three'
 import {architecture} from '../src/architecture.js'
@@ -30,14 +30,14 @@ for (const [label, at, pre, boost] of [['quarter avenue, cruise', [-1, -320, -36
   console.log(`${label}: ${kind} in ${t.toFixed(2)} s, heading ${(d * 57.3).toFixed(0)}°, climb ${climb.toFixed(1)} m, wall frames ${graze}, speed ${v0.toFixed(1)} -> ${p.speed.toFixed(1)}`)
   assert.ok(Math.abs(d - Math.PI) < 0.02 && graze === 0 && Math.abs(p.speed - Math.max(v0, 10)) < 0.01, label)
 }
-// No room: just short of the avenue's dead end there is too little street ahead to pull up into, and
-// no room to the sides. The request is refused and flight carries on untouched.
+// No room: in this slot between towers there is too little ahead to pull up into, and no room to the
+// sides. (The avenue's old dead end is open now: src/avenue.js carries the vault on through it.) The request is refused and flight carries on untouched.
 {
   const cam = new T.PerspectiveCamera(), root = new T.Group(), p = createPilot(cam, root, world)
-  assert.ok(p.launchFrom([-1, -319, -174], 0, 0), 'dead-end launch')
+  assert.ok(p.launchFrom([106, -259, -262], Math.PI, 0), 'tight-slot launch')
   const at = p.position.clone(), yaw = p.yaw
-  assert.equal(p.uturn(), false, 'U-turn should be refused at the dead end')
+  assert.equal(p.uturn(), false, 'U-turn should be refused in the tight slot')
   assert.ok(p.position.equals(at) && p.yaw === yaw && !p.turnabout)
-  console.log('dead end: refused')
+  console.log('tight slot: refused')
 }
 console.log('U-turn ok')

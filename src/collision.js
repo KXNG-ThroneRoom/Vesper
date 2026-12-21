@@ -3,7 +3,7 @@
 // Both are convex, so one routine sweeps either: step to the plane facing the nearest point, repeat.
 import * as T from 'three'
 
-import {rail,district} from './district.js'
+import {district} from './district.js'
 const GROUND=district.ground
 // Boxes need this much body to count: longest, middle and thinnest side in metres.
 const LONG=2.5,MID=1.2,THIN=.14
@@ -13,9 +13,8 @@ const FACE=1.5,WIDTH=.6
 const SKIN=.75
 // Nothing may crowd the opening shot: chase camera (0,2,-2) to pilot (0,0,-10).
 const CLEAR=2.4
-// The express will run the viaduct's rails. Keep its whole envelope shut: local y -1..12, z ±3.6.
-const [rx,ry,rz]=rail.origin
-const TRACK={at:[rx,ry+5.5,rz],turn:rail.turn,size:rail.clearance}
+// r8: the old straight's clearance envelope (a 480 m solid box over the rails, there whether or not
+// a train was) is gone. The express is solid itself, car by car, while it moves (src/movers.js).
 
 // r7-roads: tunnel bores. Oriented boxes the roads cut through towers (src/roads.js fills the list):
 // {c, dir:[x,z], hl, hw, slope, lo, hi}. A solid that meets a bore is ignored while the sphere's
@@ -92,8 +91,7 @@ function nearTri(f,i,px,py,pz){
 // A convex shape lies wholly behind the plane through its nearest point, so the sphere may run
 // straight to that plane. Flat faces land in one step, edges and corners in a few.
 // Heading away from the plane can never hit, which is also what lets a glider leave an overlap.
-function sweep(near,data,i){
-  let t=0
+function sweep(near,data,i,t=0){
   for(let step=0;;step++){
     const px=ox+ux*t,py=oy+uy*t,pz=oz+uz*t
     near(data,i,px,py,pz)
@@ -258,6 +256,8 @@ function open(near,item){
   return true
 }
 
+// opts.skip: objects whose subtrees are left out (r8: the south skyline gets its own world, so its
+// collision can switch with its visibility; architecture.js).
 // opts.all: keep boxes of any size (proxy worlds, src/undercity.js: every proxy is meant to be solid).
 export function createWorld(scene,opts={}){
   scene.updateMatrixWorld(true)
@@ -276,7 +276,8 @@ export function createWorld(scene,opts={}){
       s0/2,s1/2,s2/2])
     tags.push(tag)
   }
-  scene.traverse(o=>{
+  const visit=(o,f)=>{if(opts.skip?.has(o))return;f(o);for(const c of o.children)visit(c,f)}
+  visit(scene,o=>{
     if(o.isInstancedMesh){
       if(o.geometry.type!=='BoxGeometry')return
       const tag=o.material?.defines?.AVENUE?'AVENUE':''
@@ -320,7 +321,6 @@ export function createWorld(scene,opts={}){
       }
     }
   })
-  block(m.compose(a.fromArray(TRACK.at),new T.Quaternion().setFromAxisAngle(b.set(0,1,0),TRACK.turn),c.fromArray(TRACK.size)).elements)
 
   // Windows, cornices, floodlight washes, light pools: whatever hugs a larger solid goes.
   const rough=packBoxes(boxes)
@@ -353,34 +353,88 @@ export function createWorld(scene,opts={}){
   const carved=Uint8Array.from(solidList,(b,i)=>meetsVoid(b,solidTags[i]))
   const intoBox=i=>{
     if(!carved[i])return sweep(nearBox,solids.data,i*15)
-    const b0=best,h0=hit,n0=[hx,hy,hz]
-    sweep(nearBox,solids.data,i*15)
-    if(best!==b0&&inVoid(ox+ux*best,oy+uy*best,oz+uz*best,0,solidTags[i])){best=b0;hit=h0;[hx,hy,hz]=n0}
+    // A contact inside a bore is dropped, and the sweep goes on from where the sphere leaves the bore.
+    const b0=best,h0=hit,n0=[hx,hy,hz],tag=solidTags[i]
+    let from=0
+    for(;;){
+      sweep(nearBox,solids.data,i*15,from)
+      if(best===b0)return
+      let t=best
+      if(!inVoid(ox+ux*t,oy+uy*t,oz+uz*t,0,tag))return
+      best=b0;hit=h0;[hx,hy,hz]=n0
+      do t+=.25;while(t<b0&&inVoid(ox+ux*t,oy+uy*t,oz+uz*t,0,tag))
+      if(t>=b0)return
+      from=t
+    }
   }
   const intoTri=i=>sweep(nearTri,shells.data,i*9)
 
   // Earliest contact of a sphere swept from start to end: {t, normal}, or null if the way is clear.
-  function cast(start,end,radius){
+  // Contacts between from and to metres along the ray (the whole ray by default). The sweep always
+  // starts at the ray's own origin, so a piece finds exactly the contact the whole ray would.
+  function castOne(start,end,radius,from=0,to=Infinity){
     ox=start.x;oy=start.y;oz=start.z
     ux=end.x-ox;uy=end.y-oy;uz=end.z-oz
     const len=Math.hypot(ux,uy,uz)
     if(!(len>0))return null
     ux/=len;uy/=len;uz/=len
-    rad=radius;best=len;hit=false
+    rad=radius;best=Math.min(len,to);hit=false
     if(uy<0){
       const t=Math.max(0,(GROUND+rad-oy)/uy)
       if(t<=best){best=t;hit=true;hx=0;hy=1;hz=0}
     }
-    const x0=Math.min(ox,end.x)-rad,y0=Math.min(oy,end.y)-rad,z0=Math.min(oz,end.z)-rad
-    const x1=Math.max(ox,end.x)+rad,y1=Math.max(oy,end.y)+rad,z1=Math.max(oz,end.z)+rad
+    const ax=ox+ux*from,ay=oy+uy*from,az=oz+uz*from,bx=ox+ux*best,by=oy+uy*best,bz=oz+uz*best
+    const x0=Math.min(ax,bx)-rad,y0=Math.min(ay,by)-rad,z0=Math.min(az,bz)-rad
+    const x1=Math.max(ax,bx)+rad,y1=Math.max(ay,by)+rad,z1=Math.max(az,bz)+rad
     solids.query(x0,y0,z0,x1,y1,z1,intoBox)
     shells.query(x0,y0,z0,x1,y1,z1,intoTri)
     return hit?{t:best/len,normal:new T.Vector3(hx,hy,hz)}:null
+  }
+  // r8: a long cast's bounding box takes in far more of the tree (10 us at 20 m, 200 us at 300 m),
+  // so rays longer than SEG metres are swept in SEG-metre pieces, stopping at the first contact.
+  // A contact lies within the radius of its own piece, so the first piece with one holds the
+  // earliest contact of the whole ray.
+  const SEG=30
+  function cast(start,end,radius){
+    const len=Math.hypot(end.x-start.x,end.y-start.y,end.z-start.z) // callers pass plain {x,y,z} too
+    if(!(len>SEG))return castOne(start,end,radius)
+    for(let s=0;s<len;s+=SEG){const h=castOne(start,end,radius,s,s+SEG);if(h)return h}
+    return null
   }
   // Preserve the actual tower outlines for the atlas, including rotated blocks.
   const blocks = boxes.filter(b=>b[12]>4 && b[14]>4 && b[13]>14 && Math.abs(b[7])>.98)
   // r6-light: the same solids, raw, for the light bake's shadow rays (src/light-bake.js):
   // boxes 15 floats each (centre, three unit axes, three half sizes), faces 9 (corner a, ab, ac).
   const occluders={boxes:solids.data,faces:shells.data}
-  return {cast,blocks,occluders}
+  return {cast,castBase:cast,castWhole:castOne,blocks,occluders} // castBase, castWhole: the city alone, in pieces or whole (tests)
+}
+
+// r8: one swept sphere against a few oriented boxes that move (src/movers.js), with the same sweep
+// and contact as the static solids. data: 15 floats a box (centre, three unit axes, three half
+// sizes); use(i) picks the boxes worth sweeping. Contacts beyond `limit` (a fraction of the ray)
+// are not looked for. Returns {t, normal} or null, like cast.
+export function sweepBoxes(data,count,start,end,radius,use=()=>true,limit=1){
+  ox=start.x;oy=start.y;oz=start.z
+  ux=end.x-ox;uy=end.y-oy;uz=end.z-oz
+  const len=Math.hypot(ux,uy,uz)
+  if(!(len>0))return null
+  ux/=len;uy/=len;uz/=len
+  rad=radius;best=len*Math.min(1,limit);hit=false
+  for(let i=0;i<count;i++)if(use(i))sweep(nearBox,data,i*15)
+  return hit?{t:best/len,normal:new T.Vector3(hx,hy,hz)}:null
+}
+
+// r8: a collision world with a second world layered on it that only counts while on() is true (the
+// south skyline, solid only while it is drawn; architecture.js). Same interface as createWorld.
+export function layered(base,layer,on){
+  const join=(f,g)=>(a,b,r,...rest)=>{
+    const h=f(a,b,r,...rest)
+    if(!on())return h
+    const k=g(a,b,r,...rest)
+    return k&&(!h||k.t<h.t)?k:h
+  }
+  const cat=(p,q)=>{const o=new Float32Array(p.length+q.length);o.set(p);o.set(q,p.length);return o}
+  return {cast:join(base.cast,layer.cast),castBase:join(base.castBase,layer.castBase),castWhole:join(base.castWhole,layer.castWhole),
+    blocks:base.blocks.concat(layer.blocks),
+    occluders:{boxes:cat(base.occluders.boxes,layer.occluders.boxes),faces:cat(base.occluders.faces,layer.occluders.faces)}}
 }

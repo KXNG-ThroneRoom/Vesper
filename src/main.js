@@ -60,9 +60,10 @@ canvas.addEventListener('webglcontextlost',e=>e.preventDefault())
 canvas.addEventListener('webglcontextrestored',()=>{try{bakeMoon(scene,renderer,u)}catch{}film.temporal.reset();mirrors?.restart();dirty=true})
 let mirrors=null
 const heavens=sky(u);scene.add(heavens);heavens.traverse(o=>{o.userData.still=true}) // temporal.js: it rides with the eye, but the sky it shows stays put
-const {world,south,track,light}=architecture(scene,u,()=>bakeMoon(scene,renderer,u)) // r6-light: light = lamps + solids for the bake
+const {world,south,track,light,refine}=architecture(scene,u,()=>bakeMoon(scene,renderer,u),{defer:true}) // r6-light: light = lamps + solids for the bake
 const still=[...scene.children] // reflection.js: the city before the glider, train and weather join it
 u.railFromWorld.value.copy(track.matrixWorld).invert()
+world.southSolid.follow=south // r8: the south skyline collides only while it is drawn (hidden on the Terrace, shown in flight and on foot)
 const bird=createGlider(u) // r6-glider: lamp light volumes, clock and wind for the glider
 bird.root.visible=false
 scene.add(bird.root)
@@ -848,3 +849,5 @@ if(/[?&]dev\b/.test(location.search))globalThis.__vesper={T,scene,camera,rendere
 // r6-light: once the first frame is up, re-bake the lamp light with shadow rays in a worker,
 // nearest the player first, fading each finished brick in (src/light-bake.js).
 requestAnimationFrame(()=>setTimeout(()=>startLightBake(u,renderer,light.lamps,light.occluders(),{focus:()=>camera.position,onChange:()=>{dirty=true}}),0))
+// r8: then drop the sealed boxes and part coplanar faces (src/hidden.js, src/zfight.js); nothing visible moves.
+requestAnimationFrame(()=>setTimeout(()=>{window.vesperRefine=refine?.();dirty=true},60))
