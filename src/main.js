@@ -472,12 +472,18 @@ $('full').onclick=full
 if(!(document.fullscreenEnabled||document.webkitFullscreenEnabled))$('full').hidden=true
 const play=$('play')
 let original,playing=false,lastListen=-Infinity
-// Prepare only the silent output device before takeoff. Device negotiation on
-// desktop can block for hundreds of milliseconds. Browsers requiring a gesture
-// for construction get a second attempt in start(). No samples play on load.
-if (!matchMedia('(pointer:coarse)').matches) {
-  try { original=createScore();original?.setBlimp?.(blimpPosition) } catch { /* retry on the first music request */ }
+let soundTried=false // sound setup runs on the first gesture (below), not at boot
+const coarsePointer=matchMedia('(pointer:coarse)').matches
+// Prepare the silent output device on the first gesture rather than at boot. Device
+// negotiation on desktop can block for hundreds of milliseconds and no samples play
+// until the visitor asks for music anyway; start() still creates it on demand, and
+// browsers requiring a gesture get the second attempt there.
+function prepareSound(){
+ if(soundTried||coarsePointer)return
+ soundTried=true
+ try { original=createScore();original?.setBlimp?.(blimpPosition) } catch { soundTried=false /* retry on the first music request */ }
 }
+for(const type of ['pointerdown','keydown','touchstart'])addEventListener(type,prepareSound,{capture:true,passive:true})
 const right=new T.Vector3(),engine=new T.Vector3(),overhead=new T.Vector3()
 const [clubX,clubY,clubZ]=district.club,[marketX,marketY,marketZ]=district.market
 const tracks=$('tracks')

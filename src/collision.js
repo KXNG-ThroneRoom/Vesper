@@ -143,15 +143,27 @@ function tree(bounds){
 }
 
 // Flatten equal-length records and index them by their bounds.
-function pack(items,stride,bound){
-  const data=new Float32Array(items.length*stride),bounds=new Float32Array(items.length*6)
-  items.forEach((item,i)=>{
-    data.set(item,i*stride)
+function packBoxes(items){
+  const count=items.length,data=new Float32Array(count*15),bounds=new Float32Array(count*6)
+  for(let i=0;i<count;i++){
+    const b=items[i];data.set(b,i*15)
     for(let k=0;k<3;k++){
-      const [lo,hi]=bound(item,k)
-      bounds[i*6+k]=lo-.01;bounds[i*6+k+3]=hi+.01
+      const r=Math.abs(b[3+k])*b[12]+Math.abs(b[6+k])*b[13]+Math.abs(b[9+k])*b[14]
+      bounds[i*6+k]=b[k]-r-.01;bounds[i*6+k+3]=b[k]+r+.01
     }
-  })
+  }
+  return {data,query:tree(bounds)}
+}
+// Faces hold a corner and two edges: bounds as triBound computed them.
+function packFaces(items){
+  const count=items.length,data=new Float32Array(count*9),bounds=new Float32Array(count*6)
+  for(let i=0;i<count;i++){
+    const f=items[i];data.set(f,i*9)
+    for(let k=0;k<3;k++){
+      bounds[i*6+k]=f[k]+Math.min(0,f[3+k],f[6+k])-.01
+      bounds[i*6+k+3]=f[k]+Math.max(0,f[3+k],f[6+k])+.01
+    }
+  }
   return {data,query:tree(bounds)}
 }
 const boxBound=(b,k)=>{
@@ -161,22 +173,74 @@ const boxBound=(b,k)=>{
 const triBound=(f,k)=>[f[k]+Math.min(0,f[3+k],f[6+k]),f[k]+Math.max(0,f[3+k],f[6+k])]
 
 const volume=b=>b[12]*b[13]*b[14]
-// Is the point inside box b grown by the skin?
+// Is the point inside box b grown by the skin? (explicit axes: the sweep's hot test)
 function holds(b,x,y,z){
   const dx=x-b[0],dy=y-b[1],dz=z-b[2]
-  for(let k=0;k<3;k++){
-    if(Math.abs(dx*b[3+k*3]+dy*b[4+k*3]+dz*b[5+k*3])>b[12+k]+SKIN)return false
-  }
+  if(Math.abs(dx*b[3]+dy*b[4]+dz*b[5])>b[12]+SKIN)return false
+  if(Math.abs(dx*b[6]+dy*b[7]+dz*b[8])>b[13]+SKIN)return false
+  if(Math.abs(dx*b[9]+dy*b[10]+dz*b[11])>b[14]+SKIN)return false
   return true
 }
-function corners(b){
-  const out=[]
-  for(let s=0;s<8;s++)for(let k=0;k<3;k++){
-    out.push(b[k]+(s&1?1:-1)*b[12]*b[3+k]+(s&2?1:-1)*b[13]*b[6+k]+(s&4?1:-1)*b[14]*b[9+k])
-  }
-  return out
-}
 const points=f=>[f[0],f[1],f[2],f[0]+f[3],f[1]+f[4],f[2]+f[5],f[0]+f[6],f[1]+f[7],f[2]+f[8]]
+// sqrt(3)*SKIN rounded up: the farthest a point inside the skin-grown oriented box can sit
+// from the plain axis-aligned bounds.
+const CULL=1.31
+function bqFaceCull(f,bo,A){
+  return f[0]<A[bo]-CULL||f[0]>A[bo+3]+CULL||f[1]<A[bo+1]-CULL||f[1]>A[bo+4]+CULL||f[2]<A[bo+2]-CULL||f[2]>A[bo+5]+CULL
+}
+
+// The buried test runs once per box and once per painted triangle (hundreds of thousands),
+// so it reads the boxes from one flat double array and keeps its state in module scratch:
+// no per-shape allocation and no pointer chase through one small array per box.
+let bqData=null,bqBoxes=null,bqSelf=-1,bqSize=0,bqFace=null,bqInside=false
+function buriedVisit(j){
+  if(bqInside)return
+  const o=j*15,D=bqData
+  if(bqFace){
+    // A painted quad: its corners a, a+ab, a+ac must all lie inside candidate j.
+    // (Self is -1 and size is 0, so every candidate whose bounds overlap is tested.)
+    const f=bqFace
+    // Cheap axis-aligned reject first: a corner inside the skin-grown oriented box is always
+    // within sqrt(3)*SKIN of the plain AABB, so this can only skip candidates that would fail.
+    const bo=j*6,A=bqBoxes
+    if(bqFaceCull(f,bo,A))return
+    const qx0=D[o],qy0=D[o+1],qz0=D[o+2]
+    const x0=D[o+3],x1=D[o+4],x2=D[o+5],y0=D[o+6],y1=D[o+7],y2=D[o+8],z0=D[o+9],z1=D[o+10],z2=D[o+11]
+    const hx=D[o+12]+SKIN,hy=D[o+13]+SKIN,hz=D[o+14]+SKIN
+    let dx=f[0]-qx0,dy=f[1]-qy0,dz=f[2]-qz0
+    if(Math.abs(dx*x0+dy*x1+dz*x2)>hx)return
+    if(Math.abs(dx*y0+dy*y1+dz*y2)>hy)return
+    if(Math.abs(dx*z0+dy*z1+dz*z2)>hz)return
+    dx=f[0]+f[3]-qx0;dy=f[1]+f[4]-qy0;dz=f[2]+f[5]-qz0
+    if(Math.abs(dx*x0+dy*x1+dz*x2)>hx)return
+    if(Math.abs(dx*y0+dy*y1+dz*y2)>hy)return
+    if(Math.abs(dx*z0+dy*z1+dz*z2)>hz)return
+    dx=f[0]+f[6]-qx0;dy=f[1]+f[7]-qy0;dz=f[2]+f[8]-qz0
+    if(Math.abs(dx*x0+dy*x1+dz*x2)>hx)return
+    if(Math.abs(dx*y0+dy*y1+dz*y2)>hy)return
+    if(Math.abs(dx*z0+dy*z1+dz*z2)>hz)return
+    bqInside=true
+    return
+  }
+  // A box being tested: only larger candidates (or equal volume with a lower index) count.
+  if(j===bqSelf)return
+  const v=(D[o+12]*D[o+13])*D[o+14]
+  if(v<bqSize||(v===bqSize&&j>bqSelf))return
+  const s=bqSelf*15
+  const c0=D[s],c1=D[s+1],c2=D[s+2],x0=D[s+3],x1=D[s+4],x2=D[s+5],y0=D[s+6],y1=D[s+7],y2=D[s+8],z0=D[s+9],z1=D[s+10],z2=D[s+11],h0=D[s+12],h1=D[s+13],h2=D[s+14]
+  const qx0=D[o],qy0=D[o+1],qz0=D[o+2]
+  const ax=D[o+3],ay=D[o+4],az=D[o+5],bx=D[o+6],by=D[o+7],bz=D[o+8],cx=D[o+9],cy=D[o+10],cz=D[o+11]
+  const hx=D[o+12]+SKIN,hy=D[o+13]+SKIN,hz=D[o+14]+SKIN
+  for(let m=0;m<8;m++){
+    const a=m&1?1:-1,b=m&2?1:-1,c=m&4?1:-1
+    const px=c0+a*h0*x0+b*h1*y0+c*h2*z0,py=c1+a*h0*x1+b*h1*y1+c*h2*z1,pz=c2+a*h0*x2+b*h1*y2+c*h2*z2
+    const dx=px-qx0,dy=py-qy0,dz=pz-qz0
+    if(Math.abs(dx*ax+dy*ay+dz*az)>hx)return
+    if(Math.abs(dx*bx+dy*by+dz*bz)>hy)return
+    if(Math.abs(dx*cx+dy*cy+dz*cz)>hz)return
+  }
+  bqInside=true
+}
 
 // Does the shape keep clear of the opening shot?
 function open(near,item){
@@ -191,58 +255,90 @@ function open(near,item){
 export function createWorld(scene){
   scene.updateMatrixWorld(true)
   const boxes=[],faces=[],kept=[]
-  const m=new T.Matrix4(),a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),n=new T.Vector3()
+  const m=new T.Matrix4(),a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3()
   // A unit cube under m is an oriented box. Rails, posts, trims and ornaments are too slight to keep.
-  function block(m){
-    const e=m.elements,size=[0,4,8].map(k=>Math.hypot(e[k],e[k+1],e[k+2]))
-    const [thin,mid,long]=[...size].sort((p,q)=>p-q)
+  function block(e){
+    const s0=Math.hypot(e[0],e[1],e[2]),s1=Math.hypot(e[4],e[5],e[6]),s2=Math.hypot(e[8],e[9],e[10])
+    let thin=s0,mid=s1,long=s2
+    if(thin>mid){const t=thin;thin=mid;mid=t}
+    if(mid>long){const t=mid;mid=long;long=t}
+    if(thin>mid){const t=thin;thin=mid;mid=t}
     if(long<LONG||mid<MID||thin<THIN)return
-    const box=[e[12],e[13],e[14]]
-    size.forEach((s,k)=>box.push(e[k*4]/s,e[k*4+1]/s,e[k*4+2]/s))
-    boxes.push(box.concat(size.map(s=>s/2)))
+    boxes.push([e[12],e[13],e[14],
+      e[0]/s0,e[1]/s0,e[2]/s0,e[4]/s1,e[5]/s1,e[6]/s1,e[8]/s2,e[9]/s2,e[10]/s2,
+      s0/2,s1/2,s2/2])
   }
   scene.traverse(o=>{
     if(o.isInstancedMesh){
       if(o.geometry.type!=='BoxGeometry')return
       for(let i=0;i<o.count;i++){
         o.getMatrixAt(i,m)
-        block(m.premultiply(o.matrixWorld))
+        block(m.premultiply(o.matrixWorld).elements)
       }
     }else if(o.isMesh&&o.geometry.getAttribute('tint')){
       // Painted quads. The sky, the paving and the halos carry no tint and are passed over.
       // r7-roads: tunnel lining (userData.lining) lies inside the towers: never buried, finer kept.
-      const at=o.geometry.getAttribute('position'),lining=!!o.parent?.userData.lining||!!o.userData.lining
-      const area=lining?.4:FACE
-      for(let i=0;i<at.count;i+=3){
-        a.fromBufferAttribute(at,i).applyMatrix4(o.matrixWorld)
-        b.fromBufferAttribute(at,i+1).applyMatrix4(o.matrixWorld).sub(a)
-        c.fromBufferAttribute(at,i+2).applyMatrix4(o.matrixWorld).sub(a)
-        const twice=n.crossVectors(b,c).length()
-        if(twice<area*2||twice<WIDTH*Math.max(b.length(),c.length(),b.distanceTo(c)))continue
-        const tri=[a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z]
-        if(lining&&inVoid(a.x+(b.x+c.x)/3,a.y+(b.y+c.y)/3,a.z+(b.z+c.z)/3,2))kept.push(tri)
+      // Inlined world transform, edges and cross product: this reads every painted vertex once.
+      const at=o.geometry.getAttribute('position'),arr=at.array,count=at.count
+      const e=o.matrixWorld.elements,lining=!!o.parent?.userData.lining||!!o.userData.lining
+      const area=lining?.4:FACE,e3=e[3],e7=e[7],e11=e[11],e15=e[15]
+      for(let i=0;i<count;i+=3){
+        const j=i*3
+        const p0=arr[j],p1=arr[j+1],p2=arr[j+2]
+        const q0=arr[j+3],q1=arr[j+4],q2=arr[j+5]
+        const r0=arr[j+6],r1=arr[j+7],r2=arr[j+8]
+        const w0=1/(e3*p0+e7*p1+e11*p2+e15)
+        const ax=(e[0]*p0+e[4]*p1+e[8]*p2+e[12])*w0
+        const ay=(e[1]*p0+e[5]*p1+e[9]*p2+e[13])*w0
+        const az=(e[2]*p0+e[6]*p1+e[10]*p2+e[14])*w0
+        const w1=1/(e3*q0+e7*q1+e11*q2+e15)
+        const bx=(e[0]*q0+e[4]*q1+e[8]*q2+e[12])*w1-ax
+        const by=(e[1]*q0+e[5]*q1+e[9]*q2+e[13])*w1-ay
+        const bz=(e[2]*q0+e[6]*q1+e[10]*q2+e[14])*w1-az
+        const w2=1/(e3*r0+e7*r1+e11*r2+e15)
+        const cx=(e[0]*r0+e[4]*r1+e[8]*r2+e[12])*w2-ax
+        const cy=(e[1]*r0+e[5]*r1+e[9]*r2+e[13])*w2-ay
+        const cz=(e[2]*r0+e[6]*r1+e[10]*r2+e[14])*w2-az
+        const nx=by*cz-bz*cy,ny=bz*cx-bx*cz,nz=bx*cy-by*cx
+        const twice=Math.sqrt(nx*nx+ny*ny+nz*nz)
+        if(twice<area*2)continue
+        const bl=Math.sqrt(bx*bx+by*by+bz*bz),cl=Math.sqrt(cx*cx+cy*cy+cz*cz)
+        const dx=bx-cx,dy=by-cy,dz=bz-cz
+        if(twice<WIDTH*Math.max(bl,cl,Math.sqrt(dx*dx+dy*dy+dz*dz)))continue
+        const tri=[ax,ay,az,bx,by,bz,cx,cy,cz]
+        if(lining&&inVoid(ax+(bx+cx)/3,ay+(by+cy)/3,az+(bz+cz)/3,2))kept.push(tri)
         else if(twice>=FACE*2)faces.push(tri)
       }
     }
   })
-  block(m.compose(a.fromArray(TRACK.at),new T.Quaternion().setFromAxisAngle(b.set(0,1,0),TRACK.turn),c.fromArray(TRACK.size)))
+  block(m.compose(a.fromArray(TRACK.at),new T.Quaternion().setFromAxisAngle(b.set(0,1,0),TRACK.turn),c.fromArray(TRACK.size)).elements)
 
   // Windows, cornices, floodlight washes, light pools: whatever hugs a larger solid goes.
-  const rough=pack(boxes,15,boxBound)
-  function buried(pts,self){
-    const size=self<0?0:volume(boxes[self])
-    let inside=false
-    rough.query(pts[0]-SKIN,pts[1]-SKIN,pts[2]-SKIN,pts[0]+SKIN,pts[1]+SKIN,pts[2]+SKIN,j=>{
-      const q=boxes[j],v=volume(q)
-      if(inside||j===self||v<size||(v===size&&j>self))return
-      for(let i=0;i<pts.length;i+=3)if(!holds(q,pts[i],pts[i+1],pts[i+2]))return
-      inside=true
-    })
-    return inside
+  const rough=packBoxes(boxes)
+  const flat=new Float64Array(boxes.length*15),aabbs=new Float64Array(boxes.length*6)
+  for(let i=0;i<boxes.length;i++){
+    const b=boxes[i];flat.set(b,i*15)
+    for(let k=0;k<3;k++){
+      const r=Math.abs(b[3+k])*b[12]+Math.abs(b[6+k])*b[13]+Math.abs(b[9+k])*b[14]
+      aabbs[i*6+k]=b[k]-r;aabbs[i*6+k+3]=b[k]+r
+    }
   }
-  const solidList=boxes.filter((q,i)=>!buried(corners(q),i)&&open(nearBox,q))
-  const solids=pack(solidList,15,boxBound)
-  const shells=pack(faces.filter(f=>!buried(points(f),-1)&&open(nearTri,f)).concat(kept.filter(f=>open(nearTri,f))),9,triBound)
+  bqData=flat;bqBoxes=aabbs
+  function buriedBox(q,self){
+    bqFace=null;bqSelf=self;bqSize=volume(boxes[self]);bqInside=false
+    // The query stands on the tested box's -1,-1,-1 corner (the first of corners()), as before.
+    const x=q[0]-q[12]*q[3]-q[13]*q[6]-q[14]*q[9],y=q[1]-q[12]*q[4]-q[13]*q[7]-q[14]*q[10],z=q[2]-q[12]*q[5]-q[13]*q[8]-q[14]*q[11]
+    rough.query(x-SKIN,y-SKIN,z-SKIN,x+SKIN,y+SKIN,z+SKIN,buriedVisit)
+    return bqInside
+  }
+  function buriedFace(f){
+    bqFace=f;bqSelf=-1;bqSize=0;bqInside=false
+    rough.query(f[0]-SKIN,f[1]-SKIN,f[2]-SKIN,f[0]+SKIN,f[1]+SKIN,f[2]+SKIN,buriedVisit)
+    return bqInside
+  }
+  const solidList=boxes.filter((q,i)=>!buriedBox(q,i)&&open(nearBox,q))
+  const solids=packBoxes(solidList)
+  const shells=packFaces(faces.filter(f=>!buriedFace(f)&&open(nearTri,f)).concat(kept.filter(f=>open(nearTri,f))))
   // r7-roads: solids a bore passes through; a contact with one is dropped inside the bore.
   const carved=voids.length?Uint8Array.from(solidList,meetsVoid):new Uint8Array(solidList.length)
   const intoBox=i=>{
