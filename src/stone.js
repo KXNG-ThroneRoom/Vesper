@@ -33,11 +33,22 @@ export const stone=`
   float j=1.-smoothstep(0.,.4,min(e.x,e.y));
   return vec4(sign(f)*4.*e*(1.-e),j,tone)*(1.-smoothstep(.1,.5,px/s.y));
  }
+ // Brushed, not polished: the ray wavers in upright pulls, so a lit crown breaks into strokes.
+ vec4 cityBrushed(vec3 r){
+  float pull=n(vec2((reflP.x+reflP.z*.83)*1.9,reflP.y*.13)+19.)-.5,fleck=n(reflP.xz*3.1+reflP.y*.9)-.5;
+  return cityMirror(reflP,normalize(r+vec3(pull,.5*fleck,pull)*.07*reflLod),reflLod);
+ }
+ // The gradient stands in until the city has been captured (src/reflection.js), and keeps a share after.
  // What a wet surface mirrors: ember horizon, bruised zenith, low mist, petrol-blue moon lobe.
  vec3 gloom(vec3 r){
   vec3 s=mix(vec3(.52,.13,.065),vec3(.05,.03,.07),smoothstep(-.1,.7,r.y));
   s=mix(vec3(.16,.2,.26),s,smoothstep(-.45,0.,r.y));
-  return s+vec3(.1,.38,.5)*pow(max(dot(r,MOON),0.),18.);
+  s+=vec3(.1,.38,.5)*pow(max(dot(r,MOON),0.),18.);
+  if(reflOn>0.&&reflK>.01){
+   vec4 city=cityBrushed(r);
+   s=mix(s,city.rgb*2.6/max(city.a,.001)+.3*s,city.a*reflK);
+  }
+  return s;
  }
  // Gouache over carved stone. A city-wide sweep groups neighbouring walls into
  // a few masses; inside them loaded pulls run down each face, dry drag lets the
@@ -133,7 +144,11 @@ export const stone=`
   s*=1.-(.28+soak*filmWet)*wet;
   float fres=.03+.97*pow(1.-nv,5.);
   float sheen=smoothstep(-.1,.25,pull+.6*scum)*(1.-dry);
+  // Which surfaces show the captured city: metal, a wet film, and any face seen along its length.
+  reflK=max(max(metal,iron?.85:0.),max(.8*filmWet,.7*smoothstep(.06,.4,fres)));
+  reflLod=mix(3.,2.2,filmWet);
   vec3 sky=gloom(reflect(-V,N));
+  reflK=1.;reflLod=2.;
   if(iron){
    s*=vec3(.73,.82,.93)*(.88+.24*hair);
    s+=amb*mix(sky,vec3(.15,.26,.35),.62)*(.055+.62*fres)*(.32+.68*sheen);

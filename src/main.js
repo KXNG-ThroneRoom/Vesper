@@ -33,10 +33,11 @@ import {createAir} from './air.js' // air.js: train wake and dive pressure
 import {createCourier,JOBS} from './courier.js' // feat/courier: the delivery jobs // feat/courier: third-person on foot, land and take off anywhere
 import {initAssets} from './assets.js'
 import {wake} from './smoke.js' // r5-smoke: the glider's wake in the smoke
-import {busLink} from './bus.js' // r6-eye
+import {busLink,busSpotUniforms} from './bus.js' // r6-eye
 import {eyeWatch,eyeGentle} from './eye.js' // r6-eye; r7-polish: eyeGentle
 import {startLightBake} from './light-bake.js' // r6-light: progressive occluded lamp light
 import {articulate,poseTrain,trainState,trainNear} from './railway.js' // r7-train: the express on the District Loop
+import {createReflection} from './reflection.js' // the city captured once, for glass, bronze and wet stone
 import {createGrapple,GRAPPLE} from './grapple.js' // grapple: H on foot reels straight up into a glide
 
 const $=id=>document.getElementById(id),canvas=$('view')
@@ -56,9 +57,11 @@ const film=lens(renderer)
 // Allow restoration (three.js rebuilds its state and re-uploads textures from their data);
 // the baked moon shadow lives only on the GPU, so bake it again.
 canvas.addEventListener('webglcontextlost',e=>e.preventDefault())
-canvas.addEventListener('webglcontextrestored',()=>{try{bakeMoon(scene,renderer,u)}catch{}dirty=true})
+canvas.addEventListener('webglcontextrestored',()=>{try{bakeMoon(scene,renderer,u)}catch{}mirrors?.restart();dirty=true})
+let mirrors=null
 const heavens=sky(u);scene.add(heavens)
 const {world,south,track,light}=architecture(scene,u,()=>bakeMoon(scene,renderer,u)) // r6-light: light = lamps + solids for the bake
+const still=[...scene.children] // reflection.js: the city before the glider, train and weather join it
 u.railFromWorld.value.copy(track.matrixWorld).invert()
 const bird=createGlider(u) // r6-glider: lamp light volumes, clock and wind for the glider
 bird.root.visible=false
@@ -827,11 +830,13 @@ function tick(ms){
  u.sightline.value=T.MathUtils.smoothstep(-camera.rotation.x,1.05,1.41)*T.MathUtils.smoothstep(camera.zoom,1,2.35)
  if(!flying&&(floorView===2||floorView===3))reflect(camera)
  film.render(scene,camera)
+ if(canvas.dataset.warm&&mirrors.step(ms))dirty=true
  // The rest of the skyline and the atmospheric passes were just drawn. Only
  // the hidden flight groups need an offscreen pass before their first appearance.
  if(!canvas.dataset.ready)warmQueue=[bird.root,walker.root,south]
  canvas.dataset.ready='yes';dirty=false
 }
+mirrors=createReflection({renderer,draw:film.depth,still,world,sky:heavens,south,spot:busSpotUniforms.busSpotC,samples:()=>film.frame.samples,focus:()=>camera.position,ready:()=>!!window.vesperLight?.done})
 requestAnimationFrame(tick)
 // Dev hook for tools (test/sweep.mjs): only with ?dev in the address.
 if(/[?&]dev\b/.test(location.search))globalThis.__vesper={T,scene,camera,renderer,world,south,heavens,bird,walker,foot,bump,snap,u,courier,reveal:revealCam}

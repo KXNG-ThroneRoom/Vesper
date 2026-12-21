@@ -8,6 +8,7 @@ import {stone} from './stone.js'
 import * as T from 'three'
 import {randomSequence} from './batch.js'
 import {busGLSL,busSeaShare} from './bus.js'
+import {reflectU,reflectGLSL} from './reflection.js' // the captured city, for gloom()
 import {archGLSL} from './avenue.js'
 
 export function brush(){
@@ -182,6 +183,7 @@ export function sky(uniforms){
 
 export function paint(uniforms,boxes,kind){
  busSeaShare(uniforms) // far-field: the shared deck for every other bus() module
+ for(const k in reflectU)if(!(k in uniforms))uniforms[k]=reflectU[k]
  return new T.ShaderMaterial({uniforms,defines:{[kind]:1,...(boxes?{BOXES:1}:{}),...(!boxes&&kind==="BUILDING"?{PANES:1}:{})},side:boxes?T.FrontSide:T.DoubleSide,
  vertexShader:`
  // far-field: the depth prepass and the colour pass are separate programs built from this one
@@ -239,7 +241,7 @@ export function paint(uniforms,boxes,kind){
    #endif
    gl_Position=projectionMatrix*viewMatrix*pos;
  }`,
- fragmentShader:'#define BUS_PAINT 1\n'+busGLSL+noise+seaGLSL+illumination+stone+glass+hotel+pigmentGLSL+archGLSL+`
+ fragmentShader:'#define BUS_PAINT 1\n'+busGLSL+noise+seaGLSL+illumination+reflectGLSL+stone+glass+hotel+pigmentGLSL+archGLSL+`
  varying vec3 world,hue,assetP;
  flat varying vec3 assetN,worldN;
  varying float glassy;
@@ -518,6 +520,7 @@ export function paint(uniforms,boxes,kind){
  }
  #endif
  void main(){
+  reflP=world;
   #if defined(AVENUE)&&!defined(CUT_BY_DEPTH)
     // The tram avenue runs through the vaulted bases of the tower blocks (src/avenue.js: the same
     // arch is a collision void and is lined with stone, so the cut is a vault, not a missing base).

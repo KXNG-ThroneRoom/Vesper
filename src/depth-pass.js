@@ -68,12 +68,13 @@ export function createDepthPass(renderer){
   }
   else o.layers.mask=0
  }
- function renderWithDepth(scene,camera){
+ // pass: what to do with the scene once each set of twins is in place (src/reflection.js compiles).
+ function renderWithDepth(scene,camera,pass=renderer.render){
   const clearDepth=renderer.autoClearDepth
   swapped.length=kept.length=own.length=0 // a failed prepass leaves none behind
   try{
    scene.traverseVisible(prepare)
-   renderer.render(scene,camera)
+   pass.call(renderer,scene,camera)
   }finally{
    for(let i=0;i<objects.length;i++){
     objects[i].material=materials[i]
@@ -85,7 +86,7 @@ export function createDepthPass(renderer){
    renderer.autoClearDepth=false
    for(let i=0;i<swapped.length;i++){own[i]=swapped[i].material;swapped[i].material=kept[i]}
    if(swapped.length)renderer.setOpaqueSort(colourSort)
-   renderer.render(scene,camera)
+   pass.call(renderer,scene,camera)
   }finally{
    for(let i=0;i<swapped.length;i++)swapped[i].material=own[i]
    if(swapped.length)renderer.setOpaqueSort?.(null)

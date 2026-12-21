@@ -17,9 +17,18 @@ vec3 paneSky(vec3 V,vec3 N,float seed){
  vec3 ray=reflect(-V,N);
  // A blue strip of haze below the ember horizon, softer than the sky on metal.
  float bank=1.-smoothstep(.04,.48,abs(ray.y+.36+.12*ray.x));
+ // The captured city lies over that wash (src/reflection.js). Each pane sits a little out of true,
+ // so a bank of windows breaks the skyline into facets instead of one flat mirror.
+ vec4 city=vec4(0.);
+ if(reflOn>0.){
+  reflLod=1.2;city=cityBrushed(normalize(ray+(fract(seed*vec3(17.3,91.7,43.1))-.5)*vec3(.16,.1,.16)));reflLod=2.;
+  reflK=0.; // the wash below stays the plain gradient
+ }
  vec3 sky=mix(gloom(ray),vec3(.1,.19,.28),.38)+vec3(.04,.12,.19)*bank;
+ reflK=1.;
  float catchLight=.085+.11*bank+.32*grazing*grazing+filmWet*(.09+.26*grazing);
- return sky*catchLight*(.78+.44*fract(seed*7.3));
+ float uneven=.78+.44*fract(seed*7.3);
+ return sky*catchLight*uneven*(1.-.45*city.a)+city.rgb*(.34+.7*grazing*grazing+.12*filmWet)*uneven;
 }
 vec3 windowLight(vec3 paintColor,vec3 pane,vec3 p,vec3 N,out bool roomLit){
  roomLit=false;
