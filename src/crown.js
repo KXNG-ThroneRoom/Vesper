@@ -3,12 +3,13 @@
 // A streamline liner in the sky: stepped hull, two-storey curved glass,
 // tiered terraces, a sunburst crest, and one long arch flung east.
 // life: guests of the high rooms, refilled on every build and read by src/life.js.
+import {GILT} from './gold.js' // the one city gold
 export const crownFolk = [];
 
 export function crown({ box, quad, glow }) {
   crownFolk.length = 0;
   const INK = 0x0a1024, NAVY = 0x141d3a, SLATE = 0x232b4a, STONE = 0x343a55,
-    CREAM = 0xcdbf9c, GOLD = 0xd0a04a, BRASS = 0x7d5f28, GILT = 0xb9822c,
+    CREAM = 0xcdbf9c, GOLD = GILT, BRASS = 0x7d5f28, GLOSS = 0xb9822c,
     AMBER = 0xffb24d, HONEY = 0xffd58a, EMBER = 0xd9772a, COVE = 0xa85a22,
     SPILL = 0x6a3a1a, GARNET = 0x5a0f1c, VELVET = 0x8a1626, WINE = 0x9a1a2b,
     VERM = 0xff4326, AQUA = 0x35c4cc, FOAM = 0xa8f2ea, SHADE = 0x04060d,
@@ -271,7 +272,7 @@ export function crown({ box, quad, glow }) {
       const len = Math.min(8.6, 5.2 / s) * (j % 2 ? 0.7 : 1), w = 0.3;
       const A = [CX - s * w, cy + c * w, zr], B = [CX + s * w, cy - c * w, zr];
       const C = [CX + c * len + s * 0.04, cy + s * len - c * 0.04, zr], D = [CX + c * len - s * 0.04, cy + s * len + c * 0.04, zr];
-      quad(B, C, D, A, GILT, true); quad(A, D, C, B, GILT, true);
+      quad(B, C, D, A, GLOSS, true); quad(A, D, C, B, GLOSS, true);
     }
     halo(CX, 91.4, zr + 0.4, 8, AMBER);
   }

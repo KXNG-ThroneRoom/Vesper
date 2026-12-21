@@ -18,6 +18,7 @@ import {assemble} from './batch.js'
 import {busGLSL} from './bus.js'
 import {windAt,windGust} from './wind.js'
 import {HALCYON,SOLACE} from './sky.js'
+import {GILT} from './gold.js' // the one city gold
 
 // Tier footprints of a needle, mirrored from heights.js hall(): [lo,hi,width,depth] per tier.
 function tiers(width,depth,roof,index){
@@ -204,7 +205,7 @@ export function cabinPoses(t,out=[]){
 }
 
 // ── station drawing (quads only: one draw call, solid) ────────────────────────────────────────
-const C={ivory:0x857c70,ivory2:0x8d8478,bone:0x968c7f,brass:0x7d5f2c,gold:0xa8854c,slate:0x1f2333,
+const C={ivory:0x857c70,ivory2:0x8d8478,bone:0x968c7f,brass:0x7d5f2c,gold:GILT,slate:0x1f2333,
   night:0x151a28,champ:0xc8904e,ink:0x0b0e17,wine:0x5a1622,iron:0x16141a,moon:0xe4ecff,red:0xff5535}
 const moonHalo=0xcfdcff,champHalo=0xffc27a
 

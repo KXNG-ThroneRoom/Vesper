@@ -1,8 +1,9 @@
 // Meridian interchange. The paving at the lookout is the roof of a public lift hall.
 // Passengers cross the gorge at -53. The last car continues down to the old quarter.
+import {GILT} from './gold.js' // the one city gold
 export function station({box,quad,glow}){
  const ink=0x090b14,stone=0x1e2332,blue=0x313e50,verdigris=0x1c3844
- const brass=0xa16539,gilt=0xf0af59,opal=0xffdb89,wine=0x601925,neon=0xe84523
+ const brass=0xa16539,gilt=GILT,opal=0xffdb89,wine=0x601925,neon=0xe84523
  const pi=Math.PI
  const face=(x,y,z,w,h,c,light=false)=>quad([x-w/2,y-h/2,z],[x+w/2,y-h/2,z],
      [x+w/2,y+h/2,z],[x-w/2,y+h/2,z],c,light)

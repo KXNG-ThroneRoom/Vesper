@@ -4,6 +4,9 @@
 // over-painted blue slate, left arrises catch a thin copper glance, gilding is champagne.
 
 import {sentinels} from './sentinels.js'
+import {GILT} from './gold.js'
+// gold (2026-12-21): the gilding is the one city gold, lit by angle (src/gold.js). The old champagne
+// ramps painted the light in by height; the metal now takes it from the moon, sky and lamps.
 
 export function landmark({ box, quad, glow }) {
   sentinels({box, quad, glow})
@@ -25,7 +28,7 @@ export function landmark({ box, quad, glow }) {
 
   const frontC = ramp([[-370, 0x1e2636], [-210, 0x171a26], [-70, 0x14111a], [30, 0x17110f], [80, 0x20161a]]);
   const sideC = ramp([[-370, 0x18212f], [-210, 0x111a2a], [-70, 0x0c121e], [40, 0x0d131f], [90, 0x12151f]]);
-  const gilt = ramp([[-370, 0x3d3426], [-100, 0x6a5634], [36, 0xa88a52], [80, 0xe2c383], [137, 0xf5dea6]]);
+  const gilt = () => GILT;
   const copper = ramp([[-370, 0x2a1c16], [-100, 0x4a2a1c], [36, 0x7a4426], [90, 0xa86034]]);
 
   const hash = (a, b) => {
@@ -69,26 +72,25 @@ export function landmark({ box, quad, glow }) {
     const P = (r, t, off) =>
       o === 'z' ? [r * Math.cos(t), cy + r * Math.sin(t), F + off] : [F + off, cy + r * Math.sin(t), r * Math.cos(t)];
     const d = Math.PI / n, rr = [0.2, 0.42, 0.64, 0.84, 1];
-    const A = [0xffe2a0, 0xffc866, 0xf0a23c, 0xc9772a], B = [0xffd484, 0xf4b04a, 0xd98a30, 0xa85e22];
     const rl = R * Math.sin(d / 2) * 0.92;
     for (let i = 0; i < n; i++) {
       const t0 = i * d, t1 = t0 + d, tm = t0 + d / 2;
       quad(P(0, 0, 0), P(R, t0, 0), P(R, tm, 0), P(R, t1, 0), 0x1c0f0a);
-      const ta = t0 + 0.15 * d, tb = t1 - 0.15 * d, pal = i % 2 ? B : A;
+      const ta = t0 + 0.15 * d, tb = t1 - 0.15 * d;
       for (let s = 0; s < 4; s++)
-        quad(P(R * rr[s], ta, 0.2), P(R * rr[s + 1], ta, 0.2), P(R * rr[s + 1], tb, 0.2), P(R * rr[s], tb, 0.2), mul(pal[s], k));
+        quad(P(R * rr[s], ta, 0.2), P(R * rr[s + 1], ta, 0.2), P(R * rr[s + 1], tb, 0.2), P(R * rr[s], tb, 0.2), GILT);
       // champagne rim line
-      quad(P(R - 0.32, t0, 0.4), P(R, t0, 0.4), P(R, t1, 0.4), P(R - 0.32, t1, 0.4), mul(0xf3dca6, k));
+      quad(P(R - 0.32, t0, 0.4), P(R, t0, 0.4), P(R, t1, 0.4), P(R - 0.32, t1, 0.4), GILT);
       // golden scallop lobe with dark heart
       const u = R * Math.cos(tm), v = cy + R * Math.sin(tm);
-      semi(o, u, v, F + 0.2, rl, tm - Math.PI / 2, tm + Math.PI / 2, mul(0xedc983, k), 6);
+      semi(o, u, v, F + 0.2, rl, tm - Math.PI / 2, tm + Math.PI / 2, GILT, 6);
       semi(o, u, v, F + 0.4, rl * 0.48, tm - Math.PI / 2, tm + Math.PI / 2, 0x2a160c, 4);
     }
-    semi(o, 0, cy, F + 0.2, R * 0.13, 0, Math.PI, mul(0xfff0c0, k), 10);
+    semi(o, 0, cy, F + 0.2, R * 0.13, 0, Math.PI, GILT, 10);
     const m = 12;
     for (let i = 0; i < m; i++) {
       const t0 = (Math.PI * i) / m, t1 = (Math.PI * (i + 1)) / m, r0 = R * 0.2, r1 = R * 0.2 + 0.34;
-      quad(P(r0, t0, 0.4), P(r1, t0, 0.4), P(r1, t1, 0.4), P(r0, t1, 0.4), mul(0xf3dca6, k));
+      quad(P(r0, t0, 0.4), P(r1, t0, 0.4), P(r1, t1, 0.4), P(r0, t1, 0.4), GILT);
     }
   };
 
@@ -323,19 +325,19 @@ export function landmark({ box, quad, glow }) {
       // front rank (includes both corners)
       box(a, (low + t) / 2, s, 2.2, t - low, 2.2, 0x241913);
       slot('z', a, lo, hi, s + 1.25, kk);
-      semi('z', a, t, s + 1.25, 1.1, 0, Math.PI, mul(0xe8c47e, kk), 6);
+      semi('z', a, t, s + 1.25, 1.1, 0, Math.PI, GILT, 6);
       rect('z', a - 1.06, a - 0.8, low, t, s + 1.25, 0x8a4e2a);
       // slate-side rank
       if (i < k) box(s, (low + t) / 2, a, 2.2, t - low, 2.2, div65(0x161c2a));
       slot('x', a, lo, hi, s + 1.25, kk * 0.66);
-      semi('x', a, t, s + 1.25, 1.1, 0, Math.PI, mul(0xe8c47e, kk * 0.68), 6);
+      semi('x', a, t, s + 1.25, 1.1, 0, Math.PI, GILT, 6);
     }
   }
 
   /* ───────────── spire, needle, beacon ───────────── */
   const SP = [[112.6, 119, 4.4], [119, 124.5, 2.6], [124.5, 129.5, 1.5], [129.5, 133.5, 0.8], [133.5, 137, 0.3]];
   SP.forEach(([a, b, w], i) => {
-    const col = i === 4 ? 0xd9c08a : i === 3 ? 0x8a7448 : 0x2a1c14;
+    const col = i >= 3 ? GILT : 0x2a1c14;
     box(0, (a + b) / 2, 0, w, b - a, w, col);
     if (i < 3) {
       box(0, b + 0.2, 0, w + 0.7, 0.4, w + 0.7, G2);
@@ -344,10 +346,10 @@ export function landmark({ box, quad, glow }) {
     }
   });
   // gilded star-fins at the spire's root
-  box(0, 114.9, 0, 7.6, 2.6, 0.4, 0xcfae6a);
-  box(0, 114.9, 0, 0.4, 2.6, 7.6, 0xcfae6a);
-  box(0, 117.1, 0, 5.8, 1.4, 0.36, 0xdcbd7c);
-  box(0, 117.1, 0, 0.36, 1.4, 5.8, 0xdcbd7c);
+  box(0, 114.9, 0, 7.6, 2.6, 0.4, GILT);
+  box(0, 114.9, 0, 0.4, 2.6, 7.6, GILT);
+  box(0, 117.1, 0, 5.8, 1.4, 0.36, GILT);
+  box(0, 117.1, 0, 0.36, 1.4, 5.8, GILT);
 
   box(0, 137.2, 0, 0.7, 0.7, 0.7, 0xff2a1a);
   glow(0, 137.2, 0, 3.2, 0xff3a22, 0.95);

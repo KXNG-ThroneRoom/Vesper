@@ -23,6 +23,7 @@ import {ink} from './life.js'
 import {windGLSL} from './wind.js'
 import {SHEET,recorder,lcg,column,entablature,pediment,steps,lampStandard,planter,windows,folkKit} from './civic-kit.js'
 import {skyways} from './skyways.js'
+import {GILT} from './gold.js' // the one city gold
 
 // ── Site ─────────────────────────────────────────────────────────────────────────────────────
 export const Y=72                                   // the paving: Accord Square's "ground"
@@ -38,7 +39,7 @@ export const C={
   white:0xa59d8f,white2:0x9c9486,shade:0x8b8376,base:0x958c7e,lead:0x3f454c,
   pave:surface(0x262a31,finish.masonry),pave2:surface(0x2e323a,finish.masonry),sett:surface(0x1f2228,finish.masonry),kerb:0x6f685e,band:0x77705f,
   ink:0x0b0d13,stone:surface(0x1d222b,finish.masonry),stone2:surface(0x272c36,finish.masonry),dark:0x14171e,bronze:surface(0x3d2f1d,finish.bronze),bronze2:surface(0x5a4426,finish.bronze),
-  gilt:0xa8854c,brass:0x7d5f2c,glass:surface(0x1d2733,finish.glass),lit:0xd9b07a,litCool:0xc9d2d8,
+  gilt:GILT,brass:0x7d5f2c,glass:surface(0x1d2733,finish.glass),lit:0xd9b07a,litCool:0xc9d2d8,
   verd:0x2f5a50,verd2:0x3d6b5e,copper:0x6b4a2e,water:0x8fb6c4,oxblood:0x5e1620,navy:0x18223a,
   lamp:0xffe4b0,moon:0xdfe6ff,warm:0xffd492,leaf:0x1d4234
 }
@@ -535,6 +536,7 @@ const ANCHOR='vec4 pos=modelMatrix*vec4(assetP,1.);'
 function moving(u,geo,inked){
   const mat=paint(u,false,'BUILDING')
   if(mat.vertexShader.includes(ANCHOR)){
+    if(geo.attributes.finishId)mat.defines.FINISH=1
     mat.vertexShader=MOVE+mat.vertexShader.replace(ANCHOR,
       'vec3 civP=assetP,civN=normal;civicMove(civP,civN);worldN=mat3(modelMatrix)*civN;vec4 pos=modelMatrix*vec4(civP,1.);')
   }
@@ -549,6 +551,7 @@ function geometry(s){
   g.setAttribute('normal',new T.Float32BufferAttribute(s.N,3))
   g.setAttribute('paneId',new T.Float32BufferAttribute(s.I,3))
   g.setAttribute('tint',new T.Float32BufferAttribute(s.C,3))
+  if(s.F.some(Boolean))g.setAttribute('finishId',new T.Uint8BufferAttribute(s.F,1))
   g.setAttribute('anim',new T.Float32BufferAttribute(s.A,4))
   g.setAttribute('pivot',new T.Float32BufferAttribute(s.V,4))
   g.computeBoundingSphere()
@@ -624,7 +627,7 @@ function flagQuads(K){
     const V=(a,b)=>[x+a/nu*L,y-b/nv*L*.6,z]
     const push=(a,b)=>{S.set([3,a/nu,b/nv,seed],[x,y,z,L])}
     for(let i=0;i<nu;i++)for(let j=0;j<nv;j++){
-      const c=(j===0&&i===nu-1)?C.gilt:col
+      const c=(j===0&&i===nu-1)?0xa8854c:col
       // emit the two triangles manually so each vertex gets its own anim
       const corners=[[i,j],[i+1,j],[i+1,j+1],[i,j],[i+1,j+1],[i,j+1]]
       for(const side of[1,-1]){
@@ -635,7 +638,7 @@ function flagQuads(K){
   S.set([0,0,0,0],[0,0,0,0])
 }
 function vertex(S,p,n,col){
-  S.P.push(...p);S.N.push(...n);S.C.push((col>>16&255)/255,(col>>8&255)/255,(col&255)/255);S.I.push(0,0,0)
+  S.P.push(...p);S.N.push(...n);S.C.push((col>>16&255)/255,(col>>8&255)/255,(col&255)/255);S.I.push(0,0,0);S.F.push(0)
   S.A.push(...S.cur());S.V.push(...S.curPivot())
 }
 export const LIFT={y0:Y+28,y1:299,z:EXCHANGE_FACE+2.2,period:150,dwell:14}

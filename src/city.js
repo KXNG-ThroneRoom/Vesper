@@ -1,4 +1,5 @@
 import {surface,finish} from './surface.js'
+import {GILT} from './gold.js' // the one city gold, lit by angle
 import {randomSequence} from './batch.js'
 import {wakeAt,blazes} from './wake.js'
 
@@ -153,7 +154,8 @@ export function skyline(draw,south=false){
    let above=0
    const stone=surface(pick([0x10101c,0x171421,0x110f19,0x0a0b14,0x151925,0x201821]),finish.masonry)
    const edge=pick([0x473035,0x2c2838,0x262638,0x2e2b3c,0x553733])
-   const trim=pick([0xe69145,0xd25429,0xffb361,0x9eafcf,0x935944])
+   const halo=pick([0xe69145,0xd25429,0xffb361,0x9eafcf,0x935944])
+   const trim=halo===0xd25429||halo===0x9eafcf?halo:GILT // vermilion and steel stay painted; the rest are gold
    const tiers=style===2?2:3+Math.floor(rand()*3)
    const profiles=[.38,.21,.21,.12,.08]
    let y=top,d=w*(.71+rand()*.22)
@@ -272,15 +274,15 @@ export function skyline(draw,south=false){
    let foot=top,r=Math.min(cap,capD)*(.26+orn()*.14)
    if(jewel){
      // Jewel crown: tiara, corner turrets, lantern at y~131-136 for the searchlights, needle to 164.
-     const gold=[0x241a22,0x6a4038,0xffc875],q=Math.min(cap,capD)
+     const gold=[0x241a22,0x6a4038,GILT],q=Math.min(cap,capD)
      corners((a,b)=>crown(x+a*cap*.41,z+b*capD*.41,top,q*.07,15,'tS',gold,1))
      for(let k=-3;k<=3;k++)for(const s of [-1,1]){
-       const fh=6.6-Math.abs(k)*1.5,c=k%2?0x6a4038:0xffc875
+       const fh=6.6-Math.abs(k)*1.5,c=k%2?0x6a4038:GILT
        box(x+k*cap*.09,top+fh/2,z+s*capD*.47,cap*.04,fh,capD*.05,c)
        box(x+s*cap*.47,top+fh/2,z+k*capD*.09,cap*.05,fh,capD*.04,c)
      }
      crown(x,z,top,q*.25,38,'pbcS',gold,2,[5,5.5,8,19.5])
-     for(const [dy,s] of [[10.6,q*.4],[18.6,q*.2],[24,3.4],[29,2.2],[34.5,1.1]])prism(x,top+dy,z,s,.35,0xffc875)
+     for(const [dy,s] of [[10.6,q*.4],[18.6,q*.2],[24,3.4],[29,2.2],[34.5,1.1]])prism(x,top+dy,z,s,.35,GILT)
      glow(x,top+6,z,14,0xffc875,.5)
    }else{
      if(style===1||style===3){
@@ -301,7 +303,7 @@ export function skyline(draw,south=false){
      }
      crown(x,z,foot,r,Math.min(r*(4.4+orn()*6),lod?96:72)*(quiet?.45:1),any(recipes),tones,lod)
    }
-   if(mid)glow(x,top-4,z+d*.5,cap*1.5,trim,.18)
+   if(mid)glow(x,top-4,z+d*.5,cap*1.5,halo,.18)
  }
  // Looking back across the departure terrace. This district is rotated by half a turn.
  if(south){

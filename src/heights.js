@@ -1,15 +1,18 @@
 import {randomSequence} from './batch.js'
+import {GILT} from './gold.js'
+// gold (2026-12-21): the cornices and gilt lines were one shade per tower, copper to champagne. They are
+// all the one city gold now (src/gold.js), lit by angle; only the silver tower keeps its own metal.
 
 // Long, shallow parcels on the uphill side of each cross street. Heights
 // refer to the top occupied floor. Lanterns and aerials rise beyond it.
 const exchange=[
  // x, z, width, depth, height, stone, cornice, floodlight
- [-365,-577,96,45,386,0x0a101a,0xc28b56,0xac644c],
- [-241,-576,55,44,113,0x17141e,0xc79151,0xa9c7fb],
- [-84,-576,91,46,401,0x0b1020,0xd9ad66,0x6e98bd],
- [136,-575,69,44,236,0x191220,0xf5b754,0xff5038],
+ [-365,-577,96,45,386,0x0a101a,GILT,0xac644c],
+ [-241,-576,55,44,113,0x17141e,GILT,0xa9c7fb],
+ [-84,-576,91,46,401,0x0b1020,GILT,0x6e98bd],
+ [136,-575,69,44,236,0x191220,GILT,0xff5038],
  [276,-575,107,43,488,0x101628,0xb6c0cc,0xaccfff],
- [397,-576,73,45,196,0x1c1c28,0xf1b362,0xfd8342],
+ [397,-576,73,45,196,0x1c1c28,GILT,0xfd8342],
 ]
 const ridge=[
  [-449,-753,78,42,379],[-302,-755,70,42,225],[-165,-754,74,43,225],
@@ -23,22 +26,22 @@ const ridge=[
 // The exchange rises abruptly along the east bound of the Crescent.
 // Keep the west market open. Its skyline steps down toward the viaduct.
 const needles=[
- [-66,-481,25,56,302,0x0e121e,0x996543,0xb08774],
- [194,-481,37,63,452,0x121522,0xf4b470,0x99bbfa],
- [55,-489,34,68,97,0x101624,0x84543b,0xff843c],
- [266,-224,50,53,306,0x161421,0xe9b76b,0xb7baff],
- [318,-163,44,49,491,0x0a0e18,0x986b43,0xf38246],
- [236,-110,68,60,376,0x101725,0xeabc76,0x719fc2],
- [384,-226,63,58,564,0x101426,0xb9875a,0xc7725c],
- [387,-118,46,54,267,0x161524,0xd3a36d,0xa48881],
- [332,-60,56,46,427,0x15111c,0xa37d5b,0x769cbf]
+ [-66,-481,25,56,302,0x0e121e,GILT,0xb08774],
+ [194,-481,37,63,452,0x121522,GILT,0x99bbfa],
+ [55,-489,34,68,97,0x101624,GILT,0xff843c],
+ [266,-224,50,53,306,0x161421,GILT,0xb7baff],
+ [318,-163,44,49,491,0x0a0e18,GILT,0xf38246],
+ [236,-110,68,60,376,0x101725,GILT,0x719fc2],
+ [384,-226,63,58,564,0x101426,GILT,0xc7725c],
+ [387,-118,46,54,267,0x161524,GILT,0xa48881],
+ [332,-60,56,46,427,0x15111c,GILT,0x769cbf]
 ]
 
 export function heights({box,quad,glow}){
  const dark=0x080a12,slate=0x27293a
  const random=randomSequence(29731)
  const lamps=[0xffd694,0xf8aa55,0xd88149,0x99afcc]
- function hall([x,z,width,depth,roof,stone=0x13141e,trim=0x8d6952,beam],index){
+ function hall([x,z,width,depth,roof,stone=0x13141e,trim=GILT,beam],index){
    const ornate=!!beam
    // The side piers end at different floors. Leave long, quiet uprights
    // between the active bands of offices and the illuminated penthouses.
@@ -116,7 +119,7 @@ export function heights({box,quad,glow}){
        box(cx,roof+6,cz,4,15,4,slate)
        box(cx,roof+13,cz,4.6,1,4.6,trim)
        taper(cx,cz,roof+13,19,2.5,2.5,.03)
-       box(cx,roof+8,cz+2.1,1.34,6,.3,0xffbe65)
+       box(cx,roof+8,cz+2.1,1.34,6,.3,GILT)
      }
    }else if(index%3===1){
      for(let k=-4;k<=4;k++){
@@ -129,7 +132,7 @@ export function heights({box,quad,glow}){
      for(let k=0;k<4;k++){
        const r=1-k*.21
        box(x,roof+3+k*6,z,w*r,6,d*r,stone)
-       box(x,roof+5+k*6,z,w*r+1,.76,d*r+1,k===2?0xffbe69:trim)
+       box(x,roof+5+k*6,z,w*r+1,.76,d*r+1,trim)
      }
    }
    const mast=roof+(index%3===0?77:48)
