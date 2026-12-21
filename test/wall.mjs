@@ -160,7 +160,7 @@ for(const fps of [10,30,60]){
    const from=at.clone().addScaledVector(n,2).addScaledVector(d,-10)
    let best=null
    for(const turn of [-.6,.6]){
-    const g=rig(fps,from.toArray(),Math.atan2(-d.x,-d.z))
+    const g=rig(fps,from.toArray(),Math.atan2(-d.x,-d.z));g.pilot.assist=0 // the assist would keep him off the wall; this is about the contact itself
     let touched=false
     g.run(3,t=>({turn:touched||t>.35?0:turn}),()=>{const h=world.cast(g.pilot.position,g.pilot.position.clone().addScaledVector(n,-(R+.3)),.01);if(h&&h.t*(R+.3)<R+.1)touched=true})
     g.run(1.5,{})

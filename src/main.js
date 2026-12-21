@@ -136,6 +136,7 @@ const help=$('help'), glide=$('glide'),keys=new Set(),liftPad=$('lift')
 if(matchMedia('(pointer:coarse)').matches)help.textContent='Auto fly to explore  ·  Night flight for a tour with music  ·  Walk to stroll  ·  Map to find your way'
 const terraceHint=help.textContent
 const pilot=createPilot(camera,bird.root,world)
+{const a=/[?&]assist=([\w.]+)/.exec(location.search)?.[1];if(a)pilot.assist=a==='off'?0:Math.max(0,Math.min(1.5,+a||0))} // flight feel: ?assist=off (or 0.5) for comparison
 const air=createAir(scene,u,{film});pilot.air=air.out.push // air.js hook
 let atlas=null
 const coursePath=createCourse(world)
@@ -812,7 +813,7 @@ function tick(ms){
    // A longer lens as the gaze tips up or down keeps verticals from splaying at the frame edge.
    camera.fov=camera.aspect<.85?72:59-6*T.MathUtils.smoothstep(Math.abs(camera.rotation.x),.3,1.1);camera.updateProjectionMatrix()
  }
- {const live=flying&&!paused&&!revealCam.active;air.update(dt,live,pilot,bird.root,{rain:rainLevel()});if(live&&!reduced.matches)air.view(camera)} // air.js hook
+ {const live=flying&&!paused&&!revealCam.active;air.update(dt,live,pilot,bird.root,{rain:rainLevel(),calm:reduced.matches});if(live&&!reduced.matches)air.view(camera)} // air.js hook
  if(soft){
    soft.t+=real/.9
    const e=T.MathUtils.smootherstep(Math.min(1,soft.t),0,1),at=subject()
