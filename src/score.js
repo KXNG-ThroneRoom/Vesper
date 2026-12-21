@@ -402,6 +402,20 @@ function connectScore(ctx, samples) {
   lfo(0.017, 0.6, galePan.pan);
   galeSrc.connect(galeBp); galeBp.connect(galeGain); galeGain.connect(galePan); galePan.connect(envBus);
 
+  // air.js: air pressure. The rush of a fast dive (a roar that brightens with speed, and a thin
+  // whistle over it), the low whump of a hard pull-out, and the shove of a passing train's air.
+  const rushSrc = loopSrc(airBuf); rushSrc.playbackRate.value = 1.31;
+  const rushBp = biquad('bandpass', 420, 0.6), rushG = ctx.createGain(); rushG.gain.value = 0;
+  const whistleBp = biquad('bandpass', 1700, 11), whistleG = ctx.createGain(); whistleG.gain.value = 0;
+  lfo(0.23, 140, whistleBp.frequency);
+  const whumpLp = biquad('lowpass', 95, 0.9), whumpG = ctx.createGain(); whumpG.gain.value = 0;
+  rushSrc.connect(rushBp); rushBp.connect(rushG); rushG.connect(envBus);
+  rushSrc.connect(whistleBp); whistleBp.connect(whistleG); whistleG.connect(envBus);
+  rushSrc.connect(whumpLp); whumpLp.connect(whumpG); whumpG.connect(envBus);
+  rushSrc.start();
+  const airK = { rush: knob(rushG.gain, 0.0008), rushF: knob(rushBp.frequency, 10), whistle: knob(whistleG.gain, 0.0005),
+    whistleQ: knob(whistleBp.Q, 0.2), whump: knob(whumpG.gain, 0.002) };
+
   // A held high G (in every chord of the tune), two voices a slow beat apart.
   const noteLp = biquad('lowpass', 2400, 0.5);
   for (const [f, p, a] of [[mtof(79) * 0.9997, -0.55, 0.5], [mtof(79) * 1.0004, 0.55, 0.5], [mtof(91), 0.1, 0.06]]) {
@@ -785,6 +799,13 @@ function connectScore(ctx, samples) {
     steer(K.windF, 230 + 160 * alt, 0.8);
     steer(K.air, 0.16 * Math.pow(s, 1.6) * (0.75 + 0.25 * alt), 0.25);
     steer(K.airF, 380 + 2400 * Math.pow(s, 1.3), 0.3);
+    { // air.js: rush, whistle and whump (o.rush 0..1.4, o.whump 0..1, o.wake: a train's air shoving past)
+      const rush = clamp(num(o.rush, 0), 0, 1.4), wk = clamp(num(o.wake, 0), 0, 1.5), wh = clamp(num(o.whump, 0), 0, 1);
+      steer(airK.rush, 0.3 * Math.pow(rush, 1.4) + 0.12 * wk, rush > airK.rush.v ? 0.12 : 0.3);
+      steer(airK.rushF, 320 + 1500 * Math.min(1, rush) + 260 * wk, 0.15);
+      steer(airK.whistle, 0.05 * smooth(0.5, 1.2, rush), 0.25);
+      steer(airK.whump, 0.9 * wh * wh, wh > 0.05 ? 0.04 : 0.25);
+    }
     roads(o, tun);
   }
 

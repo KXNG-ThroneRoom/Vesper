@@ -7,6 +7,7 @@ import {loadGLB} from './assets.js'; // Lane 1: hero meshes
 import {createGliderLight, lightGLSL, LAMPS} from './glider-light.js'; // r6-glider
 import {createMotion} from './glider-motion.js'; // r6-glider
 import {createSpray} from './glider-rain.js'; // r6-glider
+import {createCourierBody} from './courier-body.js'; // feat/courier-model: the same courier flies
 
 const HALF = 2.335; // cape half-span scale (m)
 const UMAX = 0.985; // spanwise parameter limit (keeps the tip non-degenerate)
@@ -173,6 +174,7 @@ function tube(rings, matrix, seg = 14) {
 }
 
 // Matrix taking +Z to direction d, translated to p.
+const SEGS = 9; // feat/courier-fidelity: body capsules under the cape (see CAPE_GLSL)
 const ORIGIN = new T.Vector3(), UP = new T.Vector3(0, 1, 0);
 const aim = (d, p = ORIGIN) => new T.Matrix4().lookAt(d, ORIGIN, UP).setPosition(p);
 
@@ -239,6 +241,10 @@ const CAPE_GLSL = /* glsl */ `
       // a ripple down the chord after a gust (age s, amplitude)
       uniform vec2 uFlex, uSw, uTw, uRip;
       uniform float uBuf;
+      uniform float uUnf; // feat/courier-model: 0 furled (the roll on his back) .. 1 the open wing
+      // feat/courier-fidelity: the body under the wing as capsules (rig space, xyz + radius): the
+      // cloth lies over them and drapes off, so no pose (legs, boots, satchel) can pierce it.
+      uniform vec4 uSegA[${SEGS}], uSegB[${SEGS}];
       const float HALF = ${HALF}, UMAX = ${UMAX}, PI = 3.14159265;
 
       vec3 cape(vec2 q, out float ch, out float fold){
@@ -284,8 +290,25 @@ const CAPE_GLSL = /* glsl */ `
         y = mix(y, .05 + .4 * fold * free * .08 - .34 * af * af - .14 * free * ch * af, uWall * .9);
         // r6-glider: the half-wing turns with its arm about the shoulder (as arms[i].rotation.y).
         float sw = (s > 0. ? uSw.x : uSw.y) * smoothstep(0., .15, af);
+        // feat/courier-model: unfurling out of the roll on his back: the span and chord grow from
+        // the shoulders, the cloth gathered and lifted while it is still short
+        float uf = uUnf * uUnf * (3. - 2. * uUnf);
+        // (feat/courier-fidelity: it grows out of the roll across his shoulder blades, rig z -.48)
+        x *= .12 + .88 * uf; z = mix(-.48 + .25 * (z + .48), z, uf); y += (1. - uf) * (.1 - .05 * v);
         float X = s * x, cs = cos(sw), sn = sin(sw);
-        return vec3(X * cs + z * sn + free * uBank * .06, y, -X * sn + z * cs);
+        vec3 o = vec3(X * cs + z * sn + free * uBank * .06, y, -X * sn + z * cs);
+        // feat/courier-fidelity: over the body: on a capsule the cloth sits on its top; off it, it
+        // falls away at a drape slope. A max, so the wing is untouched where it is clear.
+        for (int i = 0; i < ${SEGS}; i++){
+          vec4 A = uSegA[i], B = uSegB[i];
+          vec2 ab = B.xz - A.xz;
+          float t = clamp(dot(o.xz - A.xz, ab) / max(dot(ab, ab), 1e-6), 0., 1.);
+          float d = length(o.xz - A.xz - ab * t), r = mix(A.w, B.w, t) + .035, yc = mix(A.y, B.y, t);
+          float env = yc + (d < r ? sqrt(r * r - d * d) : -.9 * (d - r));
+          float h = max(.03 - abs(o.y - env), 0.) / .03;
+          o.y = max(o.y, env) + h * h * .0075;
+        }
+        return o;
       }
 `;
 
@@ -314,6 +337,7 @@ const capeMaterial = (uniforms) =>
       varying vec2 vUv;
       varying vec3 vN, vW;
       varying float vCh, vFold;
+      uniform float uUnf;
       ${PAINT}${busGLSL}${lightGLSL}${GOLD}${WET}
       void main(){
         float a = abs(vUv.x), v = vUv.y, ch = vCh;
@@ -332,6 +356,7 @@ const capeMaterial = (uniforms) =>
         float dq = dr * ${(HALF / 6 / 0.034).toFixed(3)} + abs(v - .885) * ch / .06;
         float stud = 1. - smoothstep(1. - fwidth(dq), 1., dq);
         float gold = max(max(rib, stud), max(max(hem, hem2), spar));
+        gold *= smoothstep(.45, .95, uUnf); // feat/courier-fidelity: no gold crush while it unrolls
 
         // r6-glider: rain. The cloth darkens as it soaks; on top, beads run back along the chord
         // with the airflow and fresh drops strike in small rings; under the hem it gathers.
@@ -342,7 +367,8 @@ const capeMaterial = (uniforms) =>
         base *= mix(1., .62, wet);
         vec3 c = paint(base, N, V, n, .3, .74, gold * front);
         c *= 1. - .4 * rib * (1. - front);
-        c += COLD * (1. - smoothstep(0., .014, (1. - v) * ch)) * .4; // cold trailing edge
+        float unr = smoothstep(.35, 1., uUnf); // feat/courier-fidelity: still bunched in the roll
+        c += COLD * (1. - smoothstep(0., .014, (1. - v) * ch)) * .4 * unr; // cold trailing edge
 
         vec2 q = vec2(vUv.x * ${HALF}, v * ch);                  // metres: across, along the flow
         vec2 fq = fwidth(q);
@@ -362,6 +388,7 @@ const capeMaterial = (uniforms) =>
         // strikes: fresh drops landing on the upper surface flash in whatever light is there
         float hit = strikes(q, uRainT, uRain * .35, px) * front;
         c += hit * (Ec + wetSheen(N, V) * 2. + .02);
+        c *= mix(.45, 1., unr); // bunched cloth: no bright rims or lining glow while it unrolls
         gl_FragColor = vec4(bus(c, vW, N), 1.); // r4-bus
       }`,
   });
@@ -437,10 +464,12 @@ export function createGlider(u) {
   };
 
   const torsoMesh = part(tube(TORSO, null, 16));
+  torsoMesh.visible = false; // feat/courier-model
 
   const head = pivot(0, 0.02, -0.68);
   head.rotation.order = 'YXZ'; // r6-glider: turn, then nod
   const headMesh = part(tube(HEAD, null, 16), head);
+  headMesh.visible = false; // feat/courier-model
   const limbMeshes = [];
 
   // arms pivot on the centreline so they stay on the cape's leading edge
@@ -448,6 +477,7 @@ export function createGlider(u) {
     const g = pivot(0, 0.04, 0, rig);
     const m = aim(new T.Vector3(0.972 * s, 0, 0.2345), new T.Vector3(0.15 * s, 0, -0.578));
     limbMeshes.push(['arm', m, part(tube(ARM, m, 12), g)]);
+    limbMeshes[limbMeshes.length - 1][2].visible = false; // feat/courier-model
     return g;
   });
 
@@ -455,6 +485,7 @@ export function createGlider(u) {
     const g = pivot(0.075 * s, -0.01, 0.1);
     const m = aim(new T.Vector3(0.045 * s, -0.06, 0.98));
     limbMeshes.push(['leg', m, part(tube(LEG, m, 12), g)]);
+    limbMeshes[limbMeshes.length - 1][2].visible = false; // feat/courier-model
     return g;
   });
 
@@ -469,10 +500,25 @@ export function createGlider(u) {
     // r6-glider
     uFlex: { value: new T.Vector2() }, uSw: { value: new T.Vector2() }, uTw: { value: new T.Vector2() },
     uRip: { value: new T.Vector2(9, 0) }, uBuf: { value: 0 },
+    uUnf: { value: 1 }, // feat/courier-model
+    uSegA: { value: Array.from({ length: SEGS }, () => new T.Vector4(0, -9, 0, 0)) }, // feat/courier-fidelity
+    uSegB: { value: Array.from({ length: SEGS }, () => new T.Vector4(0, -9, 0, 0)) },
     ...LU,
   };
-  rig.add(new T.Mesh(capeGeometry(), capeMaterial(cu)));
-  rig.add(createSpray(CAPE_GLSL, cu)); // r6-glider: the one extra draw
+  // feat/courier-model: the pilot is the courier himself (src/courier-body.js), prone under the
+  // cape: body up (+Y) along the rig's -Z, his front down (-Y), shoulders where the arms meet the
+  // cape's leading edge. The old lofted pilot stays built (and hidden) as a fallback.
+  const pilotBody = createCourierBody({ uniforms: LU });
+  pilotBody.root.rotation.x = -Math.PI / 2;
+  pilotBody.root.position.set(0, -0.045, 0.85);
+  rig.add(pilotBody.root);
+  const armDir = [new T.Vector3(), new T.Vector3()], ARM0 = [1, -1].map((s) => new T.Vector3(0.972 * s, 0, 0.2345).normalize());
+  const toBody = new T.Quaternion().setFromEuler(new T.Euler(Math.PI / 2, 0, 0)); // rig -> body root
+  let unf = 1;
+  const capeMesh = new T.Mesh(capeGeometry(), capeMaterial(cu));
+  const spray = createSpray(CAPE_GLSL, cu); // r6-glider: the one extra draw
+  rig.add(capeMesh);
+  rig.add(spray);
 
   // Hero body (assets/models/glider.glb): the procedural tubes draw from frame 0 and stay as the
   // file:// fallback; over HTTP the lofted Deco body replaces them in the same frames, with the
@@ -506,6 +552,7 @@ export function createGlider(u) {
   // `tuck` (0..1) is optional: when omitted it is read from root.userData.dive, which the
   // pilot writes each frame, so main.js keeps calling animate(t, speed, bank, pitch).
   function animate(t, speed = 30, bank = 0, pitch = 0, tuck) {
+    if (standing) unstand(); // feat/courier: back in the air, the cape opens and the arms take its edge
     const dt = last < 0 ? 0 : Math.min(Math.max(t - last, 0), 0.1);
     last = t;
     frame++;
@@ -522,7 +569,7 @@ export function createGlider(u) {
     const ct = ud.clingT ?? -1, kt = ud.kick ?? 9;
     const squash = ct >= 0 ? (+ud.impact || 0) * Math.exp(-7 * ct) * Math.cos(13 * ct) : 0;
     const snap = kt < 2 ? Math.exp(-4 * kt) * Math.min(1, kt * 30) : 0;
-    ph += dt * (4 + Math.max(speed, 14 * fl + 10 * wl) * 0.22); // the cape keeps working in the wind
+    ph += dt * (4 + Math.max(speed, 14 * fl + 10 * wl) * 0.22 + 9 * (+ud.air || 0)); // the cape keeps working in the wind (air.js: faster in a rush)
 
     // r6-glider: light, rain and the secondary motion, all from where he is and what he is doing.
     const clock = u?.clock ? u.clock.value : t;
@@ -555,7 +602,7 @@ export function createGlider(u) {
     cu.uSw.value.set(m.sweep[0], -m.sweep[1]);
     cu.uTw.value.set(m.twist[0], m.twist[1]);
     cu.uRip.value.set(m.ripple[0], m.ripple[1]);
-    cu.uBuf.value = m.buffet;
+    cu.uBuf.value = m.buffet + (+ud.air || 0); // air.js hook: train wake and dive rush
     // arms sweep back along the leading edge; forward to brake; overhead on a wall
     // (r6-glider: plus their own sweep and flex, which the cape follows)
     const reach = 0.38 * fl + 0.45 * wl;
@@ -581,7 +628,66 @@ export function createGlider(u) {
     // r5-flight: a short squash into the wall on impact, settling with one rebound.
     rig.scale.set(1 + 0.12 * squash, 1 - 0.32 * squash, 1 + 0.08 * squash);
 
+    // feat/courier-model: the cape unfurls out of the roll (take-off); the courier's body follows
+    // the rig's arms, legs, spine and head.
+    unf = Math.min(1, unf + dt / 0.55);
+    cu.uUnf.value = unf;
+    for (let i = 0; i < 2; i++) armDir[i].copy(ARM0[i]).applyEuler(arms[i].rotation).applyQuaternion(toBody);
+    pilotBody.glide(dt, {
+      arms: armDir, legs: legs.map((g) => [g.rotation.x, g.rotation.y]),
+      spine: [spine.rotation.x, spine.rotation.y, spine.rotation.z], head: [head.rotation.x, head.rotation.y, head.rotation.z],
+      breath: m.breath, tuck: tk, brake: fl, wall: wl, unfurl: unf,
+    });
+
     // r6-glider: world -> rig for the body's beads; world down in the rig frame for the spray.
+    rig.updateMatrixWorld();
+    rigInv.value.copy(rig.matrixWorld).invert();
+    // feat/courier-fidelity: the body's capsules, in the rig's frame, for the cape to lie over
+    pilotBody.capsules(rigInv.value, cu.uSegA.value, cu.uSegB.value);
+    rig.getWorldQuaternion(q).invert();
+    LU.uGrav.value.copy(down.set(0, -1, 0).applyQuaternion(q));
+  }
+
+  // feat/courier: on foot. The same body stood upright (rig +Z points down, its belly forward),
+  // the cape furled away, arms hanging from the shoulders and swinging with the stride.
+  // `phase` is the stride phase in radians, `speed` m/s, `air` 0..1 while falling or jumping,
+  // `landed` 0..1 just after touching down (a short knee-give).
+  let standing = false;
+  const SHOULDER = [1, -1].map((s) => new T.Vector3(0.15 * s, 0, -0.578));
+  function unstand() {
+    standing = false;
+    capeMesh.visible = spray.visible = true;
+    arms.forEach((g) => { g.position.set(0, 0.04, 0); g.children[0].position.set(0, 0, 0); });
+    head.rotation.set(0, 0, 0); rig.scale.set(1, 1, 1);
+    last = -1;
+    unf = 0; // feat/courier-model: off the ground, the cape unfurls from the roll
+  }
+  function stand(t, { speed = 0, phase = 0, air = 0, landed = 0 } = {}) {
+    const dt = last < 0 ? 0 : Math.min(Math.max(t - last, 0), 0.1);
+    last = t;
+    frame++;
+    if (!standing) {
+      standing = true;
+      capeMesh.visible = spray.visible = false;
+      arms.forEach((g, i) => { g.position.copy(SHOULDER[i]).y += 0.04; g.children[0].position.copy(SHOULDER[i]).negate(); });
+    }
+    const clock = u?.clock ? u.clock.value : t;
+    light.update(root, dt, clock, speed, frame);
+    const stride = Math.min(1, speed / 4.4), run = Math.min(1, Math.max(0, (speed - 4.4) / 3.8));
+    const swing = Math.sin(phase) * (0.42 + 0.3 * run) * stride * (1 - air);
+    for (let i = 0; i < 2; i++) {
+      const s = i ? -1 : 1, w = i ? -swing : swing;
+      // hang: turn the arm from out along the cape edge to down at the side; air: out for balance
+      arms[i].rotation.set(-w * 0.9 + 0.25 * run - 0.5 * air, s * (-1.21 + 0.75 * air), 0);
+      legs[i].rotation.set(w + 0.35 * air * (i ? 1 : 0.4), 0, 0);
+    }
+    head.rotation.set(-0.08 * run, 0, 0);
+    spine.rotation.set(0, Math.sin(phase) * 0.06 * stride, 0);
+    torsoMesh.scale.set(1, 1, 1);
+    const lean = 0.06 * stride + 0.12 * run;
+    rig.rotation.set(Math.PI / 2 - lean, 0, 0);
+    rig.position.set(0, Math.abs(Math.cos(phase)) * 0.05 * stride - 0.12 * landed, 0);
+    rig.scale.set(1 + 0.05 * landed, 1, 1 - 0.1 * landed);
     rig.updateMatrixWorld();
     rigInv.value.copy(rig.matrixWorld).invert();
     rig.getWorldQuaternion(q).invert();
@@ -591,5 +697,5 @@ export function createGlider(u) {
   animate(0, 30, 0, 0, 0);
   last = -1;
   const debug = () => ({ ...light.state(), E: lights.map((l) => +l.e.toFixed(3)), nz: mo && +mo.nz.toFixed(2), turb: mo && +mo.turb.toFixed(2) });
-  return { root, animate, tuck: () => tk, debug, lampsNear: light.lampsNear, probe: light.probe };
+  return { root, animate, stand, tuck: () => tk, debug, lampsNear: light.lampsNear, probe: light.probe, light: LU, body: pilotBody };
 }

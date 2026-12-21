@@ -1,3 +1,4 @@
+import {surface,finish} from './surface.js'
 // r6-civic — Accord Square: the civic tier of the upper city (Claude, round 6).
 // "Ground level way up in the air." A paved square on a three-storey podium deck at y 72, slung in
 // the open shaft between the Ostrander (west), the Exchange (north) and the stepped tower to the
@@ -35,9 +36,9 @@ const PODIUM=56 // podium underside; three storeys of lit rooms under the square
 // brighter than the Upper Reach so the civic buildings read white against the dark towers.
 export const C={
   white:0xa59d8f,white2:0x9c9486,shade:0x8b8376,base:0x958c7e,lead:0x3f454c,
-  pave:0x262a31,pave2:0x2e323a,sett:0x1f2228,kerb:0x6f685e,band:0x77705f,
-  ink:0x0b0d13,stone:0x1d222b,stone2:0x272c36,dark:0x14171e,bronze:0x3d2f1d,bronze2:0x5a4426,
-  gilt:0xa8854c,brass:0x7d5f2c,glass:0x1d2733,lit:0xd9b07a,litCool:0xc9d2d8,
+  pave:surface(0x262a31,finish.masonry),pave2:surface(0x2e323a,finish.masonry),sett:surface(0x1f2228,finish.masonry),kerb:0x6f685e,band:0x77705f,
+  ink:0x0b0d13,stone:surface(0x1d222b,finish.masonry),stone2:surface(0x272c36,finish.masonry),dark:0x14171e,bronze:surface(0x3d2f1d,finish.bronze),bronze2:surface(0x5a4426,finish.bronze),
+  gilt:0xa8854c,brass:0x7d5f2c,glass:surface(0x1d2733,finish.glass),lit:0xd9b07a,litCool:0xc9d2d8,
   verd:0x2f5a50,verd2:0x3d6b5e,copper:0x6b4a2e,water:0x8fb6c4,oxblood:0x5e1620,navy:0x18223a,
   lamp:0xffe4b0,moon:0xdfe6ff,warm:0xffd492,leaf:0x1d4234
 }
@@ -74,7 +75,32 @@ export function civicIvory(draw){replay(build().ivory)(draw)}
 export function civicRig(group,u){
   group.name='civic'
   group.add(assemble(civicIvory,u,'IVORY'))
+  // The square's quads are laid on its boxes: paving flush on the deck slab (both at Y), lead
+  // roofs, windows and bands a few cm proud. A 24-bit depth buffer with a 0.24 m near plane
+  // cannot tell a few cm apart beyond ~250 m, and flush faces never, so seen from a dive they
+  // flicker in stripes and blocks. Pull every quad batch a few depth steps toward the eye (GPU
+  // state only, no geometry or shader change; the depth prepass copies the same offset).
+  group.traverse(o=>{
+    if(o.isMesh&&!o.isInstancedMesh&&o.geometry.attributes.tint){
+      const m=o.material
+      m.polygonOffset=true;m.polygonOffsetFactor=-1;m.polygonOffsetUnits=-4
+    }
+  })
+  group.add(deckSolid())
   return group
+}
+// The podium's solid top for walking and landing, drawn nowhere. The paving slab (kerb box, Y-.6..Y)
+// sits within collision.js's SKIN of the podium body under it, so the collision world counts it as
+// paint and drops it, and the square's solid top stood 0.6 m under the drawn paving: the courier
+// walked knee-deep. One invisible box per deck block, from the podium underside up to the paving,
+// is the larger solid, so collision keeps it (and drops the body inside it). Nothing drawn changes.
+function deckSolid(){
+  const {x0,x1,z0,z1}=DECK,cx=(x0+x1)/2,cz=(z0+z1)/2
+  const blocks=[[cx,cz,x1-x0,z1-z0],[322,(z1+SOUTH_FACE)/2-.1,72,z1-SOUTH_FACE-.2+.4]]
+  const m=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshBasicMaterial(),blocks.length),o=new T.Object3D()
+  blocks.forEach(([x,z,w,d],i)=>{o.position.set(x,(PODIUM+Y)/2,z);o.scale.set(w,Y-PODIUM,d);o.updateMatrix();m.setMatrixAt(i,o.matrix)})
+  m.visible=false;m.name='civic-deck-solid'
+  return m
 }
 
 // ── Podium deck: three storeys of lit rooms under the square, an inverted stepped soffit, piers ──

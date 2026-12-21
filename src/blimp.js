@@ -436,7 +436,7 @@ vec4 place(vec3 c,float r,out vec2 q,out float gain){
 function bulbMaterial(uni){
  return new T.ShaderMaterial({uniforms:uni,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
  vertexShader:`attribute vec3 at,facing;attribute vec4 cue;uniform float beat,border;uniform vec3 camLocal;${billboard}
- varying vec2 q;varying float lit,glow,fil;
+ varying vec2 q;varying float lit,glow,fil;varying vec3 wc;
  float h(float x){return fract(sin(x*78.23+1.7)*43758.5);}
  void main(){
   float gain;gl_Position=place(at,${BULB.toFixed(3)},q,gain);
@@ -462,62 +462,63 @@ function bulbMaterial(uni){
   fil=face*gain;
   vec4 v=modelViewMatrix*vec4(at,1.);
   glow=exp(-max(0.,-v.z-300.)*.0004);
+  wc=(modelMatrix*vec4(at,1.)).xyz;
  }`,
- fragmentShader:`varying vec2 q;varying float lit,glow,fil;
+ fragmentShader:busGLSL+`varying vec2 q;varying float lit,glow,fil;varying vec3 wc;
  void main(){
   float d=length(q);if(d>1.)discard;
   float core=exp(-d*d*30.),halo=exp(-d*3.6)*(1.-d);
   vec3 c=vec3(1.,.9,.7)*core*2.4+vec3(1.,.55,.2)*halo*.55;
   vec3 col=c*lit*glow+vec3(.18,.07,.02)*core*fil*.09*(1.-lit);
-  gl_FragColor=vec4(col,1.);
+  gl_FragColor=vec4(col*(1.-busSeaAt(wc).a),1.); // far-field: sinks into the cloud deck with the hull
  }`})
 }
 
 function lampMaterial(uni){
  return new T.ShaderMaterial({uniforms:uni,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
  vertexShader:`attribute vec3 at;attribute vec4 tint,blink;uniform float time;${billboard}
- varying vec2 q;varying vec4 c;
+ varying vec2 q;varying vec4 c;varying vec3 wc;
  void main(){
-  float gain;gl_Position=place(at,blink.w,q,gain);
+  float gain;gl_Position=place(at,blink.w,q,gain);wc=(modelMatrix*vec4(at,1.)).xyz;
   float on=1.;
   if(blink.x>0.){float p=fract(time/blink.x+blink.y);on=.04+exp(-p*blink.z);}
   vec4 v=modelViewMatrix*vec4(at,1.);
   c=tint;c.a*=on*gain*exp(-max(0.,-v.z-260.)*.0015);
  }`,
- fragmentShader:`varying vec2 q;varying vec4 c;
+ fragmentShader:busGLSL+`varying vec2 q;varying vec4 c;varying vec3 wc;
  void main(){float d=length(q);if(d>1.)discard;
   float f=exp(-d*d*22.)*1.6+exp(-d*4.)*(1.-d)*.5;
-  gl_FragColor=vec4(c.rgb*c.a*f,1.);}`})
+  gl_FragColor=vec4(c.rgb*c.a*f*(1.-busSeaAt(wc).a),1.);}`})
 }
 
 const BEAM=560
 function beamMaterial(){
  return new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,
- vertexShader:`varying float t;varying vec3 vn,vv;varying float far;
+ vertexShader:`varying float t;varying vec3 vn,vv,wc;varying float far;
  void main(){
-  float s=length(instanceMatrix[1].xyz);t=position.y/${BEAM}.*s;
+  float s=length(instanceMatrix[1].xyz);t=position.y/${BEAM}.*s;wc=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
   vec4 p=modelViewMatrix*instanceMatrix*vec4(position,1.);vv=-p.xyz;
   vn=normalize(mat3(modelViewMatrix)*mat3(instanceMatrix)*normal);far=-p.z;
   gl_Position=projectionMatrix*p;}`,
- fragmentShader:`varying float t;varying vec3 vn,vv;varying float far;
+ fragmentShader:busGLSL+`varying float t;varying vec3 vn,vv,wc;varying float far;
  void main(){
   float f=abs(dot(normalize(vn),normalize(vv)));
   float a=pow(f,1.6)*pow(1.-t,1.2)*smoothstep(0.,.03,t)*.13;
-  a*=exp(-max(0.,far-300.)*.0012)*smoothstep(2.,25.,far);
+  a*=exp(-max(0.,far-300.)*.0012)*smoothstep(2.,25.,far)*(1.-busSeaAt(wc).a);
   gl_FragColor=vec4(vec3(.82,.9,1.)*a,1.);
  }`})
 }
 function poolMaterial(){
  return new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,
  polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,
- vertexShader:`varying vec2 q;varying float k;
- void main(){q=position.xy;k=instanceColor.r;
+ vertexShader:`varying vec2 q;varying float k;varying vec3 wc;
+ void main(){q=position.xy;k=instanceColor.r;wc=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
   vec4 p=modelViewMatrix*instanceMatrix*vec4(position,1.);
   k*=exp(-max(0.,-p.z-300.)*.0015);gl_Position=projectionMatrix*p;}`,
- fragmentShader:`varying vec2 q;varying float k;
+ fragmentShader:busGLSL+`varying vec2 q;varying float k;varying vec3 wc;
  void main(){float d=length(q);if(d>1.)discard;
   float f=exp(-d*d*3.2)*(1.-d*d)*(.75+.25*exp(-d*d*14.));
-  gl_FragColor=vec4(vec3(.8,.88,1.)*f*k*.42,1.);}`})
+  gl_FragColor=vec4(vec3(.8,.88,1.)*f*k*.42*(1.-busSeaAt(wc).a),1.);}`})
 }
 
 // A patrol: each lamp turns in slow steps with pauses, nodding between 14 and 36 degrees.

@@ -897,7 +897,7 @@ export function carveTowers(scene,u){
   if(o.isInstancedMesh){if(!o.boundingBox)o.computeBoundingBox();box.copy(o.boundingBox).applyMatrix4(o.matrixWorld)}
   else box.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld)
   if(!boreBoxes.some(b=>b.intersectsBox(box)))return
-  m.fragmentShader=fs.replace('#define BUS_PAINT 1\n','#define BUS_PAINT 1\n'+carveGLSL).replace('void main(){','void main(){\n  if(roadCarved(world))discard;')
+  m.fragmentShader=fs.replace('#define BUS_PAINT 1\n','#define BUS_PAINT 1\n'+carveGLSL).replace('void main(){','void main(){\n  #ifndef CUT_BY_DEPTH\n  if(roadCarved(world))discard;\n  #endif') // CUT_BY_DEPTH: src/depth-pass.js
   for(const k in U)if(m.uniforms&&!(k in m.uniforms))m.uniforms[k]=U[k]
   m.userData.roadCarve=true;m.needsUpdate=true;n++
  })

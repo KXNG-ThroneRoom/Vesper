@@ -1,0 +1,42 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Courier cost</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script>
+</head><body>
+<script type="module">
+// The courier's frame cost: CPU (pose a frame) and GPU (draw him at the game's framing, 1280x760,
+// the chase camera ~4.5 m behind; and a close-up), timed with GPU timer queries when the browser
+// has them, else with gl.finish. window.__result.
+import * as T from 'three'
+import {createCourierBody,OUTFITS} from '../src/courier-body.js'
+const renderer=new T.WebGLRenderer({antialias:false});renderer.setPixelRatio(1);renderer.setSize(1280,760);document.body.appendChild(renderer.domElement)
+const gl=renderer.getContext(),ext=gl.getExtension('EXT_disjoint_timer_query_webgl2')
+const scene=new T.Scene(),body=createCourierBody({outfit:OUTFITS.floor});await body.ready;scene.add(body.root)
+const U=body.mesh.material.uniforms;[[.05,.03,.03],[.03,.03,.05],[.12,.04,.03],[.1,.06,.03],[.04,.03,.04],[.05,.035,.03]].forEach((a,k)=>U.uAmb.value[k].set(...a))
+for(let i=0;i<4;i++){U.uLampP.value[i].set(2-i,3,-2+i,6);U.uLampC.value[i].set(.8,.5,.3)}
+// CPU: pose updates
+let ph=0;const n=2000,t0=performance.now()
+for(let i=0;i<n;i++){ph+=1/60*8.2*1.55;body.update(1/60,{speed:8.2,phase:ph,t:i/60})}
+const cpu=(performance.now()-t0)/n
+async function gpu(cam,frames=120){
+ const times=[]
+ for(let i=0;i<frames;i++){
+  ph+=1/60*4.4*1.55;body.update(1/60,{speed:4.4,phase:ph,t:i/60})
+  if(ext){const q=gl.createQuery();gl.beginQuery(ext.TIME_ELAPSED_EXT,q);renderer.render(scene,cam);gl.endQuery(ext.TIME_ELAPSED_EXT);times.push(q)}
+  else{gl.finish();const a=performance.now();renderer.render(scene,cam);gl.finish();times.push(performance.now()-a)}
+  await new Promise(r=>requestAnimationFrame(r))
+ }
+ if(!ext)return times.slice(20).sort((a,b)=>a-b)[Math.floor((frames-20)/2)]
+ await new Promise(r=>setTimeout(r,300))
+ const ms=times.slice(20).map(q=>gl.getQueryParameter(q,gl.QUERY_RESULT_AVAILABLE)?gl.getQueryParameter(q,gl.QUERY_RESULT)/1e6:NaN).filter(x=>x===x).sort((a,b)=>a-b)
+ return ms[Math.floor(ms.length/2)]
+}
+const game=new T.PerspectiveCamera(59,1280/760,.24,4600);game.position.set(0,2.6,4.6);game.lookAt(0,1.2,-1)
+const close=new T.PerspectiveCamera(40,1280/760,.1,100);close.position.set(.4,1.55,-1.6);close.lookAt(0,1.35,0)
+const empty=new T.Scene()
+const base=await (async()=>{const s=scene;const r=[];for(const c of [game,close]){body.root.visible=false;r.push(await gpu(c,60));body.root.visible=true}return r})()
+const g=await gpu(game),c=await gpu(close)
+window.__result={timer:!!ext,cpuPoseMs:+cpu.toFixed(4),gpuGameMs:+(g-base[0]).toFixed(3),gpuCloseMs:+(c-base[1]).toFixed(3),rawGame:+g.toFixed(3),rawClose:+c.toFixed(3),emptyGame:+base[0].toFixed(3),
+ tris:body.mesh.geometry.index.count/3,verts:body.mesh.geometry.attributes.position.count}
+window.__ready=true
+</script></body></html>

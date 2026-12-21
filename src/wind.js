@@ -17,7 +17,13 @@ export const WIND_FRONT_SPEED=14
 // GLSL. Declares only `uniform vec3 wind;`. Pass the clock in yourself.
 //   float windGust(vec3 p,float t)  0..1, the gust front passing p
 //   vec3  windAt(vec3 p,float t)    world-space air velocity, roughly 0..1.6
+//   float windGustInt(vec3 p,float t)  the gust integrated over time (see below)
 //   float windSway(vec3 p,float t,float seed)  -1..1 flutter for small things
+//
+// A motion whose rate quickens in a gust must not be written sin(t*(w0+w1*gust)): the gust
+// changes over time, so the phase's rate of change picks up t*d(gust)/dt, which grows with
+// every minute the clock runs (after ten minutes a banner waved at 20-60 Hz, a static buzz).
+// Write the phase as w0*t + w1*windGustInt(p,t) instead: its rate is exactly w0 + w1*gust.
 export const windGLSL=`
  uniform vec3 wind;
  float windGust(vec3 p,float t){
@@ -26,13 +32,20 @@ export const windGLSL=`
   float g=.5+.5*sin(a*.019+1.7*sin(b*.011))*sin(a*.0071+1.3+b*.0043);
   return clamp(g,0.,1.);
  }
+ // d/dt windGustInt = windGust (exactly while the wind holds its direction; bounded as it veers).
+ float windGustInt(vec3 p,float t){
+  float a=dot(p.xz,wind.xy)-${WIND_FRONT_SPEED.toFixed(1)}*t;
+  float b=dot(p.xz,vec2(-wind.y,wind.x));
+  float X=a*.019+1.7*sin(b*.011),Y=a*.0071+1.3+b*.0043;
+  return .5*t+.25*(sin(X+Y)/${(WIND_FRONT_SPEED*.0261).toFixed(5)}-sin(X-Y)/${(WIND_FRONT_SPEED*.0119).toFixed(5)});
+ }
  float windHeight(float y){return clamp(.3+(y+120.)/420.,.3,1.45);}
  vec3 windAt(vec3 p,float t){
   return vec3(wind.x,0.,wind.y)*wind.z*windHeight(p.y)*(.45+.75*windGust(p,t));
  }
  float windSway(vec3 p,float t,float seed){
   float g=windGust(p,t);
-  return sin(t*(1.7+g*2.3)+seed*6.283)*(.35+.65*g)+.3*sin(t*5.3+seed*17.);
+  return sin(1.7*t+2.3*windGustInt(p,t)+seed*6.283)*(.35+.65*g)+.3*sin(t*5.3+seed*17.);
  }
 `
 
@@ -49,6 +62,13 @@ export function windGust(x,z,t){
  const a=x*dx+z*dz-WIND_FRONT_SPEED*t,b=-x*dz+z*dx
  const g=.5+.5*Math.sin(a*.019+1.7*Math.sin(b*.011))*Math.sin(a*.0071+1.3+b*.0043)
  return Math.min(1,Math.max(0,g))
+}
+// CPU mirror of the GLSL windGustInt: the integral of windGust over t at a fixed place.
+export function windGustInt(x,z,t){
+ const [dx,dz]=windDirection(t)
+ const a=x*dx+z*dz-WIND_FRONT_SPEED*t,b=-x*dz+z*dx
+ const X=a*.019+1.7*Math.sin(b*.011),Y=a*.0071+1.3+b*.0043
+ return .5*t+.25*(Math.sin(X+Y)/(WIND_FRONT_SPEED*.0261)-Math.sin(X-Y)/(WIND_FRONT_SPEED*.0119))
 }
 export function windHeight(y){return Math.min(1.45,Math.max(.3,.3+(y+120)/420))}
 // CPU mirror of the GLSL windAt: [vx, vy, vz].

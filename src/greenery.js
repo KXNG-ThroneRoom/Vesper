@@ -518,7 +518,9 @@ export function foliage(u){
     sea.a*=smoothstep(290.,390.,cameraPosition.y);
    }
    vec2 wall=vec2(world.x+world.z*.83,world.y);
-   float layer=1.-exp(-.00076*max(0.,dist-80.));
+   // clear-air (2026-12-21): above the floor the crowns stand in the same clear air as the towers.
+   float floorK=1.-busHighK(world.y);
+   float layer=(1.-exp(-.00076*max(0.,dist-80.)))*floorK;
    float mist=wash(vec2(wall.x*.012+clock*.015,world.y*.045+world.z*.003));
    float depth=-world.y+65.*(mist-.5);
    float low=smoothstep(0.,405.,depth),hi=smoothstep(-30.,160.,world.y);
@@ -527,15 +529,15 @@ export function foliage(u){
    fog=mix(fog,vec3(.095,.12,.23),ridge*.71);
    fog=mix(fog,vec3(.21,.47,.57),smoothstep(-20.,160.,depth));
    fog=mix(fog,vec3(.49,.69,.73),low*low);
-   layer+=(1.-layer)*low*.98;
-   float vapor=smoothstep(.37,.8,mist)*smoothstep(25.,190.,depth);
-   float shelf=smoothstep(125.,520.,dist)*exp(-.00046*(depth-45.)*(depth-45.));
+   layer+=(1.-layer)*low*.98*floorK;
+   float vapor=smoothstep(.37,.8,mist)*smoothstep(25.,190.,depth)*floorK;
+   float shelf=smoothstep(125.,520.,dist)*exp(-.00046*(depth-45.)*(depth-45.))*floorK;
    layer+=(1.-layer)*vapor*.42;
    float opening=smoothstep(150.,320.,depth)*sightline;
    layer*=1.-opening*(.71-.22*mist);
    fog=mix(fog,vec3(.17,.31,.39),opening);
    layer*=mix(1.,smoothstep(6.,150.,dist),smoothstep(45.,200.,-cameraPosition.y));
-   vec2 sh=lightShafts(world)*smoothstep(60.,260.,dist);
+   vec2 sh=lightShafts(world)*smoothstep(60.,260.,dist)*floorK;
    fog=mix(fog,vec3(.42,.76,.82),sh.x*.6*(1.-hi));layer+=(1.-layer)*sh.x*.32*(1.-hi);
    fog=mix(fog,vec3(.86,.24,.11),sh.y*.4*hi);layer+=(1.-layer)*sh.y*.18*hi;
    float aboveRoofs=smoothstep(280.,470.,cameraPosition.y);

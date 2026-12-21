@@ -349,7 +349,7 @@ const SOLID_FRAG=`
 // The beam, the lens glare and the halos. Additive, depth-tested, no depth writes.
 const LIGHT_VERT=`
  attribute vec4 corner,colour;
- uniform vec4 beamA,beamD;uniform float beamL;uniform vec3 lensP;
+ uniform vec4 beamA,beamD;uniform float beamL,eyeStare;uniform vec3 lensP;
  varying vec3 vW;varying vec4 vK,vC;varying float vIn;
  void main(){
   float kind=corner.z;vK=corner;vC=colour;vIn=0.;
@@ -364,7 +364,7 @@ const LIGHT_VERT=`
    if(kind<1.5){
     vec3 toCam=normalize(cameraPosition-lensP);
     vIn=smoothstep(.985,.9995,dot(toCam,beamD.xyz));
-    size=clamp(dc*.03,1.2,9.); // r7-polish: never swells when it points your way
+    size=clamp(dc*.03,1.2,9.)*(1.+1.8*eyeStare*vIn); // r7-polish: never swells when it points your way; feat/eye-hunt: unless it has found you
    }
    vec3 R=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]),U=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
    p=c+(R*corner.x+U*corner.y)*size+normalize(cameraPosition-c)*(kind<1.5?min(2.5,dc*.1):.3);
@@ -373,7 +373,7 @@ const LIGHT_VERT=`
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
  }`
 const LIGHT_FRAG=`
- uniform vec4 beamA,beamD,eyeLook;uniform float beamL,beamI,beamInside,beamNear,clock,rainAir;uniform vec3 lensP;
+ uniform vec4 beamA,beamD,eyeLook;uniform float beamL,beamI,beamInside,beamNear,clock,rainAir,eyeStare;uniform vec3 lensP;
  varying vec3 vW;varying vec4 vK,vC;varying float vIn;
  ${busGLSL}
  ${FLICKER_GLSL}
@@ -460,7 +460,7 @@ const LIGHT_FRAG=`
     // a hard white core with a soft-clipped rim: dazzling straight down the beam, never a white-out
     float core=exp(-r2*40.),halo=exp(-r2*6.)*.3*(1.-.5*vIn),streak=exp(-q.y*q.y*900.)*exp(-abs(q.x)*3.)*(.2+.5*vIn);
     float g=eyeLook.x*(core*2.+halo*.8+streak)*(.45+vIn*.9);
-    g*=1.-beamNear; // r7-polish: no glare sprite when the camera is in or near the cone
+    g*=(1.-beamNear*(1.-eyeStare))*(1.+1.2*eyeStare*vIn); // r7-polish: no glare sprite when the camera is in or near the cone; feat/eye-hunt: unless it has found you
     c=COLD*1.4*(1.-exp(-g/1.4));
    }else{
     float f=kind<2.5?1.:kind<3.5?vesperFlicker(floor(vC.w/8.),mod(vC.w,8.),clock):eyeLook.z;
@@ -483,6 +483,31 @@ function anglesTo(p){
 let watched=null,watchOn=()=>false
 // src/main.js tells the eye who to keep its beam off: the glider's root, and whether he is in flight.
 export function eyeWatch(root,active){watched=root;watchOn=active}
+// feat/courier: the hunt. While `hunted()` returns a world point (the courier carrying contraband),
+// the eye leaves its patrol and hunts for it. feat/eye-hunt: in three readable stages.
+//  search  it knows roughly where the paper is (a rumour that creeps toward him) and sweeps the beam
+//          round that place, lids narrowed. It can only notice him near its aim (HUNT.notice) and
+//          with a clear line of sight from the lens; awareness builds over about a second there.
+//  spotted the lids snap wide, the iris clenches, the red lamp burns steady, and the beam swings
+//          onto him (about a second). Out of sight for HUNT.lost seconds and it goes back to searching.
+//  locked  the beam is on him; src/eye-hunt.js raises the heat. Heat over HUNT.warn: the lamp pulses.
+// eyeCaught() holds the beam on the place he was taken for a few seconds, then lets go.
+// eyeBeam() is the live cone, eyeHuntState() the stage for the feedback (src/eye-hunt.js).
+let hunted=null
+const HUNT={notice:.24,lost:1.6,warn:.55,hold:3.5,dwell:1}
+const hunt={k:0,seen:null,off:[0,0],spread:.3,lostT:0,state:'idle',aware:0,ev:0,lock:0,heat:0,caught:0,angle:9,sees:false,cue:null}
+export function eyeHunt(fn){hunted=fn||null}
+export function eyeHuntHeat(h){hunt.heat=h}
+export function eyeCaught(p){hunt.caught=HUNT.hold;hunt.state='caught';hunt.ev=0;if(p)hunt.seen=[p.x,p.y,p.z]}
+// state: idle | search | spotted | locked | caught; aware 0..1 (search); angle: rad between the beam
+// axis and him; cue: the last stage change ('spotted', 'locked', 'lost', 'caught'), cleared by the reader
+export function eyeHuntState(){return hunt}
+export const EYE_HUNT=HUNT
+let frameHook=null
+// src/eye-hunt.js draws the hunt's feedback once per eye update: fn(dt, camera, t)
+export function eyeFrame(fn){frameHook=fn}
+const beamNow={p:new T.Vector3(...[31,109,-366.8]),d:new T.Vector3(0,-.3,1).normalize(),cos:Math.cos(.056),reach:300}
+export function eyeBeam(){return beamNow}
 // r7-polish: the glider's own copy of the spot colour (GENTLE: a soft wash, never a glare). eyeGentle(root)
 // swaps it into every bus() material under root; call it after busLink (src/main.js does).
 const gentleC={value:new T.Vector4(0,0,0,.9995)}
@@ -514,7 +539,7 @@ export function eye(scene,u,world,{track}={}){
   atlasSlot:{value:new T.Vector2(...atlas.slot)},
   beamA:{value:new T.Vector4(...C,0)},
   beamD:{value:new T.Vector4(0,0,1,.05)},
-  beamL:{value:100},beamI:{value:1},beamInside:{value:0},beamNear:{value:0},
+  beamL:{value:100},beamI:{value:1},beamInside:{value:0},beamNear:{value:0},eyeStare:{value:0},
   rainAir:rainU.rainAir, // r7-polish
   lensP:{value:new T.Vector3(...C)},
  }
@@ -586,8 +611,53 @@ export function eye(scene,u,world,{track}={}){
   const pt=patrolTarget(t)
   // r7-polish: keep the beam off the player: the camera always, and the glider while he flies.
   let g=[pt.yaw,pt.pitch]
-  if(camera)g=avoid(g,camera.position)
-  if(watched&&watchOn()&&watched.visible)g=avoid(g,watched.getWorldPosition(pl))
+  const prey=hunted?.()
+  hunt.ev+=dt
+  const set=s=>{if(hunt.state!==s){hunt.state=s;hunt.ev=0;hunt.cue=s==='search'&&prey?'lost':s}}
+  if(hunt.caught>0){
+   // eyeCaught: the beam stays on the place he was taken, then lets go
+   hunt.caught-=dt;hunt.k=1;hunt.spread=0;hunt.off=[0,0]
+   if(hunt.caught<=0){hunt.caught=0;set('idle');hunt.seen=null;hunt.aware=0;hunt.k=.999}
+  }else hunt.k=clampv(hunt.k+(prey?dt/2.5:-dt/4),0,1)
+  if(prey&&hunt.caught<=0){
+   // Can it see him? From the lens, through the collision world, inside the gimbal's reach.
+   const dx=prey.x-C[0],dy=prey.y-C[1],dz=prey.z-C[2],len=Math.hypot(dx,dy,dz)||1
+   const [py,pp]=[Math.atan2(dx,dz),Math.atan2(dy,Math.hypot(dx,dz))]
+   const inReach=Math.abs(py)<LIMIT.yaw+BEAM.open&&pp<LIMIT.up+BEAM.open&&pp>LIMIT.down-BEAM.open
+   const sees=len<BEAM.reach&&inReach&&march({x:C[0]+dx/len*(R+1),y:C[1]+dy/len*(R+1),z:C[2]+dz/len*(R+1)},{x:dx/len,y:dy/len,z:dz/len},len-R-2)>=len-R-2.5
+   // how far the beam's axis (last frame) is from him, seen from the lens
+   const ox=prey.x-lensP.x,oy=prey.y-lensP.y,oz=prey.z-lensP.z,ol=Math.hypot(ox,oy,oz)||1
+   const angle=Math.acos(clampv((ox*lensDir.x+oy*lensDir.y+oz*lensDir.z)/ol,-1,1))
+   hunt.sees=sees;hunt.angle=angle
+   if(!hunt.seen){hunt.seen=[prey.x,prey.y,prey.z];hunt.aware=0;hunt.spread=.3;set('search')} // it knows roughly where the paper is
+   if(hunt.state==='search'||hunt.state==='idle'){
+    if(hunt.state==='idle')set('search')
+    const noticing=sees&&angle<HUNT.notice
+    hunt.aware=clampv(hunt.aware+(noticing?dt/(.5+1.2*angle/HUNT.notice):-dt/3),0,1)
+    // the rumour: the search creeps toward where he really is, unhurried
+    const f=1-Math.exp(-dt/7)
+    for(let i=0;i<3;i++)hunt.seen[i]+=([prey.x,prey.y,prey.z][i]-hunt.seen[i])*f
+    hunt.spread+=(.3-hunt.spread)*(1-Math.exp(-dt*.5))
+    if(hunt.aware>=1){set('spotted');hunt.seen=[prey.x,prey.y,prey.z]}
+   }else{
+    if(sees){hunt.seen=[prey.x,prey.y,prey.z];hunt.lostT=0}else hunt.lostT+=dt
+    hunt.spread=Math.max(0,hunt.spread-dt*.4)
+    if(hunt.lostT>HUNT.lost){set('search');hunt.aware=.45;hunt.spread=.14;hunt.lostT=0}
+    else if(hunt.state==='locked')set(sees&&angle<BEAM.open*2?'locked':'spotted')
+    else if(hunt.ev>HUNT.dwell&&sees&&angle<BEAM.open*1.15)set('locked') // spotted always reads for a moment first
+   }
+  }else if(hunt.caught<=0){if(hunt.state!=='idle')set('idle');hunt.seen=null;hunt.spread=.3;hunt.aware=0;hunt.lostT=0}
+  if(hunt.seen&&hunt.k>0){
+   // searching sweeps slowly round the place; spotted closes the sweep onto him
+   const a=anglesTo(hunt.seen),w=t*.55
+   hunt.off=[Math.sin(w)*hunt.spread,Math.sin(w*1.37+1)*hunt.spread*.6]
+   const h=[a[0]+hunt.off[0],clampv(a[1]+hunt.off[1],LIMIT.down,LIMIT.up)]
+   g=[g[0]+wrapA(h[0]-g[0])*hunt.k,g[1]+(h[1]-g[1])*hunt.k]
+  }
+  const lockTo=hunt.state==='locked'||hunt.state==='caught'?1:hunt.state==='spotted'?.6:0
+  hunt.lock+=(lockTo-hunt.lock)*(1-Math.exp(-dt*4))
+  if(camera&&!prey)g=avoid(g,camera.position)
+  if(!prey&&watched&&watchOn()&&watched.visible)g=avoid(g,watched.getWorldPosition(pl))
   let gy=g[0],gp=g[1]
   const om=3 // a critically damped spring after the eased slews: no overshoot, no jerk
   if(jump){st.yaw=gy;st.pitch=gp;st.vy=st.vp=0}
@@ -603,11 +673,18 @@ export function eye(scene,u,world,{track}={}){
   const blink=Math.max(0,1-Math.abs(t-bt)/.17)
   const settle=pt.settle
   const focus=.06*Math.exp(-settle*1.6)*Math.sin(settle*9) // the iris hunts for focus at each new place
-  const open=1-smooth(Math.min(1,blink*1.4))
-  const lidUp=1.08*open+.01,lidDn=.98*open+.01
-  const iris=clampv(.8+focus,.18,.95)
-  const lamp=smooth(clampv((Math.min(lidUp,lidDn)-.08)/.35,0,1))
-  const red=.25+.75*Math.max(0,Math.sin(t*1.6))**8
+  // feat/eye-hunt: the hunt shows in the instrument. Searching, the lids narrow and the iris roams;
+  // spotted, the lids snap wide and the iris clenches, then settles a little; locked, it stares.
+  const hs=hunt.state,hunting=hs!=='idle',L=hunt.lock
+  const snap=(hs==='spotted'||hs==='caught')&&hunt.ev<.5?1-hunt.ev/.5:0
+  const open=hunting&&hs!=='search'?1:1-smooth(Math.min(1,blink*1.4))
+  const squint=hs==='search'?.32+.06*Math.sin(t*2.3):0
+  const lidUp=(1.08-squint+.14*L+.12*snap)*open+.01,lidDn=(.98-squint*.8+.1*L+.1*snap)*open+.01
+  const warn=hunting?smooth(clampv((hunt.heat-HUNT.warn)/(1-HUNT.warn),0,1)):0
+  const iris=hunting?clampv((hs==='search'?.62+.08*Math.sin(t*1.9):hs==='caught'?.3:.5-.12*warn)-.25*snap,.18,.95):clampv(.8+focus,.18,.95)
+  const lamp=smooth(clampv((Math.min(lidUp,lidDn)-.08)/.35,0,1))*(1+.3*L+.25*snap)
+  const red=hunting&&hs!=='search'?(warn>0?.55+.45*Math.max(0,Math.sin(t*(7+5*warn)))**2:.9):.25+.75*Math.max(0,Math.sin(t*1.6))**8
+  uni.eyeStare.value=L*(hs==='search'?0:1)
   // pose
   uni.eyeAng.value.set(st.yaw,st.pitch,lidUp,lidDn)
   uni.eyeLook.value.set(lamp,iris,red,st.lock)
@@ -619,6 +696,7 @@ export function eye(scene,u,world,{track}={}){
   st.reach=reach
   const half=BEAM.open+(iris-.8)*.01
   const tn=Math.tan(half),a0=BEAM.r0*(.5+.6*iris)/tn
+  beamNow.p.copy(lensP);beamNow.d.copy(lensDir);beamNow.cos=Math.cos(half);beamNow.reach=reach
   uni.beamD.value.set(lensDir.x,lensDir.y,lensDir.z,tn)
   uni.beamA.value.set(lensP.x-lensDir.x*a0,lensP.y-lensDir.y*a0,lensP.z-lensDir.z*a0,a0)
   uni.beamL.value=a0+st.reach
@@ -628,14 +706,18 @@ export function eye(scene,u,world,{track}={}){
   busSpotUniforms.busSpotP.value.set(lensP.x,lensP.y,lensP.z,st.reach)
   busSpotUniforms.busSpotD.value.set(lensDir.x,lensDir.y,lensDir.z,Math.cos(half))
   busSpotUniforms.busSpotC.value.set(COLD[0]*I,COLD[1]*I,COLD[2]*I,Math.cos(half*.7))
-  const Ig=Math.min(I*GENTLE.k,GENTLE.max) // r7-polish: the glider's share (eyeGentle)
+  // feat/eye-hunt: while it holds him the light lands cold and plain, not only as more of the red floor
+  busSpotUniforms.busSpotW.value=hunting&&hs!=='search'?.09*L:0
+  // r7-polish: the glider's share (eyeGentle); feat/eye-hunt: when it has him, the full light
+  const Ig=Math.min(I*GENTLE.k,GENTLE.max)+(I*.85-Math.min(I*GENTLE.k,GENTLE.max))*(hunting?L:0)
   gentleC.value.set(COLD[0]*Ig,COLD[1]*Ig,COLD[2]*Ig,Math.cos(half*.7))
   // the clock: real local time; the minute hand creeps
   const ms=typeof globalThis.vesperWall==='number'?globalThis.vesperWall:Date.now()
   const d=new Date(ms),mins=d.getMinutes()+d.getSeconds()/60
   uni.eyeHands.value.set(((d.getHours()%12)+mins/60)/12*Math.PI*2,mins/60*Math.PI*2)
   inside(camera)
-  if(typeof globalThis!=='undefined')globalThis.vesperEye={mode:st.mode,lock:+st.lock.toFixed(2),yaw:+st.yaw.toFixed(3),pitch:+st.pitch.toFixed(3),reach:Math.round(st.reach),place:pt.name,near:+uni.beamNear.value.toFixed(2),hit:[0,1,2].map(i=>Math.round(lensP.getComponent(i)+lensDir.getComponent(i)*st.reach))}
+  frameHook?.(dt,camera,t)
+  if(typeof globalThis!=='undefined')globalThis.vesperEye={hunt:hunting?{state:hs,aware:+hunt.aware.toFixed(2),angle:+(hunt.angle*180/Math.PI).toFixed(1),sees:hunt.sees,lock:+L.toFixed(2)}:null,mode:st.mode,lock:+st.lock.toFixed(2),yaw:+st.yaw.toFixed(3),pitch:+st.pitch.toFixed(3),reach:Math.round(st.reach),place:pt.name,near:+uni.beamNear.value.toFixed(2),hit:[0,1,2].map(i=>Math.round(lensP.getComponent(i)+lensDir.getComponent(i)*st.reach))}
  }
  function inside(camera){
   // which faces of the cone to draw: the near ones from outside, the far ones from inside

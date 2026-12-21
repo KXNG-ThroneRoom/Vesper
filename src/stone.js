@@ -1,5 +1,28 @@
+import {finish} from './surface.js'
 // Wet carved limestone + oxidized bronze for the nocturne. Inject after `noise`; call material() before fog.
 export const stone=`
+ // Set once per visible building fragment. Keep the painted base patina
+ // in dry weather and add a water film only where the slant reaches it.
+ #ifdef FINISH
+ flat varying float surfaceId;
+ #else
+ const float surfaceId=0.;
+ #endif
+ #ifdef BOXES
+ varying vec3 ext;
+ #endif
+ float filmWet=0.;
+ float rainFilm(vec3 p,vec3 N,float dist){
+  #ifdef RAIN_SURFACE
+   if(rainLean.z<=0.||dist>=115.||N.y<-.1)return 0.;
+   vec3 sampleP=p+N*.72;
+   float facing=clamp(N.y-dot(N.xz,rainLean.xy)*1.8,0.,1.);
+   if(facing<=0.||rainTop(sampleP.xz)>sampleP.y+.1)return 0.;
+   return rainLean.z*facing*rainReach3(sampleP,rainLean.xy)*(1.-smoothstep(55.,115.,dist));
+  #else
+   return 0.;
+  #endif
+ }
  const vec3 MOON=vec3(-.527,.726,.441);
  // Running-bond blocks of size s (m): xy = bevel slope, z = mortar joint, w = per-block tone. Fades out as px nears s.
  vec4 ashlar(vec2 q,vec2 s,float px){
@@ -24,6 +47,17 @@ export const stone=`
   float lum=max(c.r,max(c.g,c.b));
   float lit=max(smoothstep(.4,.62,lum),smoothstep(.2,.32,c.r-c.b)); // windows, gold: untouched
   float metal=smoothstep(.01,.04,c.r-c.b)*smoothstep(.08,.18,lum), st=1.-metal;
+  // The tint on a return or a roof changes with the face. Its finish does not.
+  bool iron=surfaceId==${finish.iron}.;
+  bool timber=surfaceId==${finish.timber}.;
+  bool brick=surfaceId==${finish.brick}.;
+  bool bronze=surfaceId==${finish.bronze}.;
+  bool stoneFace=brick||surfaceId==${finish.masonry}.;
+  if(iron||timber||bronze||stoneFace){
+   metal=bronze?1.:0.;
+   st=stoneFace?1.:0.;
+   lit=0.;
+  }
   float amb=clamp(.3+4.*lum,0.,1.); // keeps additive light out of deep shadow
   vec3 V=normalize(cameraPosition-p);
   float nv=max(dot(N,V),0.);
@@ -47,22 +81,33 @@ export const stone=`
   s*=mix(vec3(.88,.97,1.13),vec3(1.12,.99,.86),clamp(.5+1.8*tide+.6*pull,0.,1.));
   s=mix(s,s*mix(.5,1.4,mass),dry);
   // masonry drawing: rusticated courses, fluted piers with a gilt thread, a chevron frieze
-  vec4 A=ashlar(q,vec2(4.2,2.15),px)*st;
+  float dressed=brick?0.:st;
+  vec4 A=ashlar(q,vec2(4.2,2.15),px)*dressed;
   float pc=fract(q.x/12.8)-.5, pu=abs(pc)*12.8;
-  float pil=side*st*(1.-smoothstep(1.6-px,1.6+px,pu));
+  float pil=side*dressed*(1.-smoothstep(1.6-px,1.6+px,pu));
   float fc=fract(q.y/25.6)-.5, fu=abs(fc)*25.6;
-  float fz=side*st*(1.-smoothstep(.8-px,.8+px,fu));
+  float fz=side*dressed*(1.-smoothstep(.8-px,.8+px,fu));
   float saw=fract((q.y+abs(fract(q.x/3.2)-.5)*3.2)/.8)-.5;
   pil*=1.-fz;
   float iw=max(.12,px*1.2), inl=pil*(1.-smoothstep(.5,1.,pu/iw))*.12/iw;
   float joint=A.z*(1.-max(pil,fz))*(.35+.65*hair);
   // Fine running bond at arm's length. Bevels catch a hairline of
   // cool light above a dark mortar bed, fading before the joint aliases.
-  vec4 cut=ashlar(q,mix(vec2(1.72,.82),vec2(.78,.46),up),px);
   float detail=st*(1.-max(pil,fz))*(1.-smoothstep(.028,.13,px));
+  // far-field: the fine bond is drawn only where it shows (detail>0); elsewhere it adds nothing.
+  vec4 cut=vec4(0.);
+  #ifndef FULL_DETAIL
+  if(detail>0.)
+  #endif
+  cut=ashlar(q,brick?vec2(.58,.255):mix(vec2(1.72,.82),vec2(.78,.46),up),px);
+  // Mortar breaks where the brush is loaded. Keep the brick warmer than the cut stone.
+  if(brick){
+   detail*=.24+.46*smoothstep(.25,.72,hair+.4*pull);
+   s*=vec3(1.22,1.05,.94);
+  }
   s*=(1.-.42*joint)*(1.+.12*A.w);
   s*=1.+detail*(.16*cut.w-.57*cut.z+.21*cut.x-.31*cut.y);
-  s+=detail*vec3(.048,.063,.083)*max(0.,.58*cut.x-.82*cut.y)*(.5+.5*hair);
+  s+=detail*(brick?.44:1.)*vec3(.048,.063,.083)*max(0.,.58*cut.x-.82*cut.y)*(.5+.5*hair);
   s*=(1.-.3*pil*near*(.5-.5*cos(7.854*q.x)))*(1.+.6*fz*near*saw);
   // bronze: reeded, verdigris gathering where the wash pools
   float stain=gfbm(q*mix(vec2(.3,.035),vec2(.08),up)+3.);
@@ -70,13 +115,42 @@ export const stone=`
   float rd=15.708*q.y, km=1.-smoothstep(.004,.012,px);
   float pat=metal*smoothstep(.44,.62,stain+.2*km*(.5-.5*cos(rd))+.3*pull);
   s*=1.+.3*metal*km*sin(rd);
-  s=mix(s,vec3(.24,.66,.6)*lum*(1.+.6*pull),pat*.7);
+  s=mix(s,vec3(.24,.66,.6)*lum*(1.+.6*pull),pat*(bronze?.42:.7));
+  // Grain runs along the board. Let the bristles disappear before they shimmer.
+  if(timber){
+   vec2 grain=q;
+   #ifdef BOXES
+    // A horizontal beam can face either street. Compare dimensions in its face.
+    float span=dot(abs(T3),ext);
+    if(span>dot(abs(B),ext))grain=q.yx;
+   #endif
+   float fibre=n(grain*vec2(8.,.38)+pull*.7)-.5;
+   s*=vec3(1.1,.97,.83)*(1.+.55*fibre*(1.-smoothstep(.018,.08,px)));
+  }
   // rain: damp stone deepens; one brushed sheen of sky, never a glint on every arris
   float wet=clamp(.3+.9*smoothstep(.38,.62,stain)+.4*up,0.,1.)*st;
-  s*=1.-.28*wet;
+  float soak=stoneFace ? .08+.16*hair : .14;
+  s*=1.-(.28+soak*filmWet)*wet;
   float fres=.03+.97*pow(1.-nv,5.);
   float sheen=smoothstep(-.1,.25,pull+.6*scum)*(1.-dry);
-  s+=amb*gloom(reflect(-V,N))*(fres*(.15+.4*wet)*sheen+.22*metal*(1.-pat));
+  vec3 sky=gloom(reflect(-V,N));
+  if(iron){
+   s*=vec3(.73,.82,.93)*(.88+.24*hair);
+   s+=amb*mix(sky,vec3(.15,.26,.35),.62)*(.055+.62*fres)*(.32+.68*sheen);
+  }else if(bronze){
+   s+=amb*sky*vec3(1.15,.88,.58)*(.12+.58*fres)*(.6+.4*sheen)*(1.-.7*pat);
+  }else if(!timber){
+   s+=amb*sky*(fres*(.15+.4*wet)*sheen+.22*metal*(1.-pat));
+  }
+  // Stone catches a broken wash. Bronze carries a narrower, brighter rim.
+  float rim=pow(clamp(1.-nv,0.,1.),3.);
+  // The same sheltered film breaks over pigment and collects along the metal.
+  float broken=.35+.65*sheen;
+  float coat=st*sheen*(.09+.26*rim)+metal*(.14+.68*rim)*(1.-.6*pat);
+  if(iron)coat=(.12+.52*rim)*broken;
+  if(bronze)coat=(.09+.8*rim*rim)*broken*(1.-.6*pat);
+  if(timber){s*=1.-filmWet*(.12+.18*hair);coat=.08*sheen*rim;}
+  s+=filmWet*amb*sky*coat;
   s+=amb*vec3(.55,.36,.13)*inl*(.15+.8*fres)*(.4+.6*smoothstep(.35,.6,hair));
   return mix(s,c,lit);
  }

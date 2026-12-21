@@ -1,3 +1,4 @@
+import {surface,finish} from './surface.js'
 // r6-civic — the drawing kit for the civic tier (Accord Square and its links).
 // One recorder collects everything once; src/civic.js replays it into four batches:
 //   stone   BUILDING paint, boxes + quads + halos (dark stone, bronze, glass, paving, lamps)
@@ -121,7 +122,7 @@ export function steps(K,cx,cz,y0,width,n,riser,tread,dir,{col=0x9a9284,w='i'}={}
 }
 
 // ── Street furniture (stone batch) ─────────────────────────────────────────────────────────────
-const BRONZE=0x3d2f1d,GILT=0xa8854c,LAMP=0xffe4b0
+const BRONZE=surface(0x3d2f1d,finish.bronze),GILT=0xa8854c,LAMP=0xffe4b0
 // A civic lamp standard: fluted bronze post, three globes on a crossarm.
 export function lampStandard(K,x,y,z,{h=6.2,globes=3,c=0xfff0cf,k=.9,r=3.4}={}){
   K.B(x,y+.35,z,.9,.7,.9,0x2b2620);K.B(x,y+.78,z,.6,.16,.6,GILT)

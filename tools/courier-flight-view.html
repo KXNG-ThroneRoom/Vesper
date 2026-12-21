@@ -1,0 +1,27 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Courier in flight</title>
+<style>html,body{margin:0;background:#0b0c12;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script>
+</head><body>
+<script type="module">
+// The glider with the courier under the wing, from a few views (stills for tools and reports).
+//   ?views=behind,side,below,front,top&t=2&unf=1&speed=30&bank=0
+import * as T from 'three'
+import {createGlider} from '../src/glider.js'
+const q=new URLSearchParams(location.search)
+const views=(q.get('views')||'behind,side,below,front').split(',')
+const renderer=new T.WebGLRenderer({antialias:true});renderer.setPixelRatio(1);renderer.setSize(innerWidth,innerHeight)
+renderer.outputColorSpace=T.LinearSRGBColorSpace;renderer.setScissorTest(true);document.body.appendChild(renderer.domElement)
+const g=createGlider();await g.body.ready
+const scene=new T.Scene();scene.background=new T.Color(0x2a1c24);scene.add(g.root)
+const U=g.light;[[.1,.05,.05],[.06,.05,.08],[.2,.07,.05],[.12,.08,.04],[.07,.05,.06],[.08,.06,.05]].forEach((a,k)=>U.uAmb.value[k].set(...a))
+U.uLampP.value[0].set(3,2,-3,8);U.uLampC.value[0].set(.9,.55,.28)
+const unf=+(q.get('unf')??1),tt=+(q.get('t')??2)
+for(let t=0;t<=tt;t+=1/60){g.animate(t,+(q.get('speed')??30),+(q.get('bank')??0),0)}
+if(unf<1){g.stand(tt,{});g.animate(tt+1/60,30,0,0);const steps=Math.round(unf*.55*60);for(let i=1;i<steps;i++)g.animate(tt+(i+1)/60,30,0,0)}
+const V={behind:[[0,1.4,3.6],[0,0,-.3]],side:[[3.4,.6,0],[0,0,0]],below:[[.4,-2.6,1.2],[0,0,0]],front:[[0,.5,-3.4],[0,0,0]],top:[[0,3.6,.4],[0,0,0]],close:[[.9,.5,-1.6],[0,0,-.6]]}
+const n=views.length,cols=Math.min(n,3),rows=Math.ceil(n/cols),W=innerWidth/cols,H=innerHeight/rows
+views.forEach((v,i)=>{const [e,a]=V[v];const c=new T.PerspectiveCamera(45,W/H,.05,100);c.position.set(...e);c.lookAt(...a)
+ const x=(i%cols)*W,y=innerHeight-(Math.floor(i/cols)+1)*H;renderer.setViewport(x,y,W,H);renderer.setScissor(x,y,W,H);renderer.render(scene,c)})
+window.__ready=true
+</script></body></html>

@@ -1,4 +1,8 @@
+import {surface,finish} from './surface.js'
 import {randomSequence} from './batch.js'
+import {wakeAt,blazes} from './wake.js'
+
+const ROOMS=[0xf5ae65,0xbb6e45,0x835042,0xffda90,0x695047,0xffc875,0xc77e4a],BRIGHT=[0xffda90,0xffc875,0xf5ae65]
 
 // Recesses and cornices have depth. Each pane of glass only needs two triangles.
 export function skyline({box,quad,glow},south=false){
@@ -129,7 +133,7 @@ export function skyline({box,quad,glow},south=false){
    const near=z>-350,mid=z>-680,base=-530
    const jewel=x===117&&z===-323,form=jewel?1:Math.floor(orn()*4)
    let above=0
-   const stone=pick([0x10101c,0x171421,0x110f19,0x0a0b14,0x151925,0x201821])
+   const stone=surface(pick([0x10101c,0x171421,0x110f19,0x0a0b14,0x151925,0x201821]),finish.masonry)
    const edge=pick([0x473035,0x2c2838,0x262638,0x2e2b3c,0x553733])
    const trim=pick([0xe69145,0xd25429,0xffb361,0x9eafcf,0x935944])
    const tiers=style===2?2:3+Math.floor(rand()*3)
@@ -172,7 +176,7 @@ export function skyline({box,quad,glow},south=false){
      }
      above=seg
      if(mid||i===0){
-       box(x,y-.66,z,width+.77,1.5,depth+.77,0x080913)
+       box(x,y-.66,z,width+.77,1.5,depth+.77,0x080913,true) // 9 cm over the cap, flush-ish on the tier: lifted (batch.js)
        box(x,y-.12,z,width+.98,.24,depth+.98,i===tiers-1?trim:edge)
        if(style===2||style===3){
          for(const j of [2,3.1,4.2])box(x,y-j,z,width+.9,.32,depth+.9,j===3.1?trim:edge)
@@ -208,18 +212,28 @@ export function skyline({box,quad,glow},south=false){
            if(major&&near)slab(u-pitch*.46+.35,fy,1.17,.14,seg,.1,0x6a4843)
          }
          if(i>0&&!mid)continue
+         // Light hierarchy: the awake field decides which rooms are up, so the city reads as pools
+         // of light in a dark mass. The pick below still runs exactly where it always did, keeping
+         // this stream (and every building after it) unchanged.
+         const wx=side?x+dir*(width*.5+.36):x+u,wz=side?z+u:fz+.36
+         const blaze=blazes(x,z)
          for(let j=0;j<floors;j++){
            const chance=rand()
-           if(chance>intensity&&(!near||chance>.61))continue
            const yy=y-5.75-j*4.65
-           const tint=chance>intensity?0x201e2a:pick([0xf5ae65,0xbb6e45,0x835042,0xffda90,0x695047,0xffc875,0xc77e4a])
+           const authored=chance<=intensity
+           const warm=authored?pick(ROOMS):0
+           const wk=blaze?1:wakeAt(wx,yy,wz)
+           const share=Number.isNaN(wk)?intensity:intensity*.15+(.78-intensity*.15)*wk
+           const lit=chance<=share
+           if(!lit&&(!near||chance>.61))continue
+           const tint=!lit?surface(0x201e2a,finish.glass):authored?warm:wk>.5?BRIGHT[Math.floor(chance*997)%BRIGHT.length]:ROOMS[Math.floor(chance*997)%ROOMS.length]
            const height=style===1?3.12:2.22
            const ww=Math.min(pitch*.48,2.8)
            if(near){
-             for(const m of [-1,1])slab(u+m*ww*.26,yy,.36,ww*.43,height,.1,tint,chance<=intensity)
+             for(const m of [-1,1])slab(u+m*ww*.26,yy,.36,ww*.43,height,.1,tint,lit)
              if(style!==3)slab(u,yy+.51,.46,ww,.135,.13,0x100e18)
              // A few rooms spill a warm pool onto the sill and the wet stone around it.
-             if(chance<intensity*.3)side?glow(x+dir*(width*.5+1),yy-.8,z+u,5,tint,.2):glow(x+u,yy-.8,fz+1,5,tint,.2)
+             if(lit&&chance<Math.min(share,.3)*.3)side?glow(x+dir*(width*.5+1),yy-.8,z+u,5,tint,.2):glow(x+u,yy-.8,fz+1,5,tint,.2)
            }else slab(u,yy,.37,ww,height,.16,tint,true)
          }
        }
@@ -377,7 +391,7 @@ export function skyline({box,quad,glow},south=false){
 
 // Enclosed gallery above the terrace. The glass floor is visible from below.
 export function gallery({box,quad,glow}){
- const iron=0x0a0911, bronze=0x58332a, trim=0xae683a
+ const iron=surface(0x0a0911,finish.iron), bronze=surface(0x58332a,finish.bronze), trim=0xae683a
  const rand=randomSequence(191)
  for(const z of [-4,4]){
    for(const [y,h,c] of [[-.8,1.6,iron],[.14,.28,bronze],[.3,.07,trim],[6,.75,iron],[6.5,.2,bronze],[6.64,.07,trim]]){

@@ -5,6 +5,7 @@ import {nightFlight} from './night-flight.js'
 import {createPilot,CLING} from './pilot.js' // r5-flight
 import {autoFly} from './auto-fly.js'
 import {createGlider} from './glider.js'
+import {createCourierBody} from './courier-body.js' // feat/courier-body: the skinned courier on foot
 import {steam} from './steam.js'
 import {bakeMoon} from './lighting.js'
 import {weather,setWeather,weatherMode,weatherStep,rainLevel} from './weather.js' // r7-polish: the Rain switch; snow mode
@@ -21,13 +22,22 @@ import {createQuality} from './quality.js'
 import {updateWind} from './wind.js'
 import {stops} from './stops.js'
 import {createAtlas,mergePlaces,guidance,short} from './atlas.js'
-import {createWalk,AREAS,area as walkArea,nearby,clearForGlider} from './walk.js'
+import {AREAS,area as walkArea,clearForGlider} from './walk.js'
+import {createBump} from './bump.js' // feat/bump
+import {createSnap} from './snap.js' // feat/snap
+import {createFoot,groundBelow,HIP,findLaunch,AIR,RUNOUT} from './foot.js'
+import {createReveal,createLocator} from './wayfinding.js'
+import {initHunt,huntKey} from './eye-hunt.js' // feat/eye-hunt: the hunt's feedback; capture in slow motion
+import {slowmo} from './slowmo.js'
+import {createAir} from './air.js' // air.js: train wake and dive pressure
+import {createCourier,JOBS} from './courier.js' // feat/courier: the delivery jobs // feat/courier: third-person on foot, land and take off anywhere
 import {initAssets} from './assets.js'
 import {wake} from './smoke.js' // r5-smoke: the glider's wake in the smoke
 import {busLink} from './bus.js' // r6-eye
 import {eyeWatch,eyeGentle} from './eye.js' // r6-eye; r7-polish: eyeGentle
 import {startLightBake} from './light-bake.js' // r6-light: progressive occluded lamp light
 import {articulate,poseTrain,trainState,trainNear} from './railway.js' // r7-train: the express on the District Loop
+import {createGrapple,GRAPPLE} from './grapple.js' // grapple: H on foot reels straight up into a glide
 
 const $=id=>document.getElementById(id),canvas=$('view')
 function error(text){$('problem').hidden=false;$('problem').textContent=text}
@@ -53,6 +63,7 @@ u.railFromWorld.value.copy(track.matrixWorld).invert()
 const bird=createGlider(u) // r6-glider: lamp light volumes, clock and wind for the glider
 bird.root.visible=false
 scene.add(bird.root)
+const walker=createCourierBody({uniforms:bird.light});walker.root.visible=false;scene.add(walker.root) // feat/courier-body: the body on foot, lit by the glider's lamp light
 const express=assemble(train,u,"ENGINE");scene.add(express);articulate(express,u) // r7-train: the cars bend round the loop; their matrices are uniforms
 {const before=scene.onBeforeRender;scene.onBeforeRender=function(...a){poseTrain(u,u.clock.value);before?.apply(this,a)}} // r7-train: every render (live or posed) places the train from the clock
 steam(express,u,expressSpeed)
@@ -115,6 +126,7 @@ const help=$('help'), glide=$('glide'),keys=new Set(),liftPad=$('lift')
 if(matchMedia('(pointer:coarse)').matches)help.textContent='Auto fly to explore  ·  Night flight for a tour with music  ·  Walk to stroll  ·  Map to find your way'
 const terraceHint=help.textContent
 const pilot=createPilot(camera,bird.root,world)
+const air=createAir(scene,u,{film});pilot.air=air.out.push // air.js hook
 let atlas=null
 const coursePath=createCourse(world)
 let guide=null,auto=null
@@ -125,66 +137,130 @@ let idle=0,steered=false
 let lift=0,slow=false // r5-flight: slow = the touch air-brake button is held
 function clearInput(){keys.clear();drag=null;lift=0;slow=false;padF=padT=0;look.dx=look.dy=0} // r5-flight
 const flightHelp=()=>coarse()?'Drag to steer  ·  Down to dive, up to pull out  ·  ▲ ▼ rise and sink  ·  Hold Slow to brake': // r5-flight
- 'A / D turn  ·  S dive, W pull out  ·  E rise  ·  Q sink  ·  Shift boost  ·  C brake  ·  Space pause  ·  F walk  ·  L map' // r5-flight
+ 'A / D turn  ·  S dive, W pull out  ·  Hold / precise  ·  U or ↓↓ U-turn  ·  E rise  ·  Q sink  ·  Shift boost  ·  C brake  ·  Space pause  ·  F walk  ·  L map' // r5-flight
 // r5-flight: on a wall, the next direction pushes off.
 const wallHelp=()=>coarse()?'On the wall  ·  Drag left or right to push off along it  ·  Down to kick back  ·  Up to spring away':
  'On the wall  ·  A / D push off left or right  ·  S kick back  ·  W spring up  ·  E / Q climb  ·  Shift for more'
 let onWall=false // r5-flight
-// Walking (src/walk.js): first-person on authored ground. walking=true replaces both the
-// terrace view and flight; the pilot is left untouched until takeoff.
-const walker=createWalk(world),walkButton=$('walk'),stroll=$('stroll'),chooser=$('walkto'),veil=$('veil')
-let walking=false,padF=0,padT=0,chooserResume=false,soft=null,lastBlock=0
+// flight tune: U, or a quick double tap of ↓ / S, flies a 180° U-turn (src/pilot.js UTURN). The pilot
+// checks the room first; if there is none it says so and flight carries on as it was.
+let downTap=0
+function turnAbout(){
+ if(!flying||paused||pilot.clinging)return
+ if(auto){coursePath.stop();auto=null;markAuto()}
+ guide=null;idle=0;steered=true
+ if(pilot.uturn())toggleHelp()
+ else{help.textContent='No room to turn about here  ·  climb or slow a little, then try again';help.classList.remove('hide');reveal()}
+}
+// On foot (src/foot.js, feat/courier): third person, anywhere the city has ground. Land from a glide
+// (F, or skim slow over flat ground), walk, and leap or step off an edge back into the air.
+const foot=createFoot(world);for(const a of AREAS)if(a.terrace)foot.fence(a.box,[a.start[1]-1,a.start[1]+3]) // the balustrade has no collision
+const bump=createBump(scene,()=>u.clock.value);foot.obstacles(bump.resolve) // feat/bump: people, carts, horses and fires on the floor push the courier aside
+const snap=createSnap(scene,world) // feat/snap: run or fly into a washing line and it breaks
+const walkButton=$('walk'),stroll=$('stroll'),chooser=$('walkto'),veil=$('veil')
+let walking=false,padF=0,padT=0,chooserResume=false,soft=null,leap=false,autoGlide=true
 const look={dx:0,dy:0}
-const walkHelp=a=>coarse()?a.short+'  ·  Drag to look  ·  Hold the arrows to walk  ·  Glide to take off':
- a.short+'  ·  W A S D walk  ·  Shift a little faster  ·  Drag or arrows to look  ·  Space glide  ·  F stop walking'
+initHunt(scene,world)
+const revealCam=createReveal(camera,world) // a new target: the camera rises and shows it (src/wayfinding.js)
+function endReveal(){revealCam.skip();soften();last=performance.now();dirty=true}
+let cardResume=false // a card opened mid-glide pauses it, and closing the card glides on
+const courier=createCourier(scene,{world,camera,onReveal(p){if(reduced.matches||atlas?.isOpen()||(!flying&&!walking))return;clearInput();soft=null;revealCam.start(p);dirty=true},onCard(open){clearInput()
+ if(open){if(flying&&!paused){cardResume=true;toggleFlight()}}else if(cardResume){cardResume=false;if(flying&&paused)toggleFlight()}
+ dirty=true}})
+const camDir=new T.Vector3()
+const walkHelp=()=>coarse()?'On foot  ·  Drag to look  ·  Hold the arrows to walk  ·  Glide to take off':
+ 'On foot  ·  W A S D walk  ·  Shift run  ·  Drag or arrows to look  ·  Space leap into a glide  ·  H grapple up'
+const LAND_REACH=30
 // Blend the camera from wherever it is now into the next pose over ~0.9 s (short moves only).
-function soften(){soft=reduced.matches?null:{p:camera.position.clone(),q:camera.quaternion.clone(),t:0}}
+// feat/courier-model: the start pose rides with the courier (an offset from him, not a fixed point,
+// so a take-off does not leave the camera behind) and the lens blends too (no FOV pop).
+// The offset is taken on the first blended frame, after the hand-over: the glider can open a few
+// metres from where the walker stood (the Glide button lifts it 4.5-12 m), and an offset taken
+// before that would carry the camera across the gap in one frame.
+const subject=()=>walking?foot.feet.clone().setY(foot.feet.y+HIP):flying?bird.root.position.clone():null
+// A take-off (carry) also keeps the camera's own speed going at the start: the glider leaves at
+// ~20 m/s where the walker was at ~5, and riding the glider from the first frame was a small lurch.
+// The start point coasts on the camera's last velocity and hands over to the glider as the blend runs.
+function soften(carry=false){soft=reduced.matches?null:{from:camera.position.clone(),p:null,q:camera.quaternion.clone(),fov:camera.fov,t:0,
+ v:carry&&camVel.lengthSq()<60*60?camVel.clone():null}}
+const softQ=new T.Quaternion(),softV0=new T.Vector3(),camVel=new T.Vector3(),camLast=new T.Vector3()
 // Longer moves fade through the night instead of sweeping the camera through walls.
 function veiled(go){
  if(reduced.matches){go();return}
  veil.classList.add('on')
  setTimeout(()=>{go();dirty=true;setTimeout(()=>veil.classList.remove('on'),80)},400)
 }
+function onFoot(){
+ if(auto){coursePath.stop();auto=null}
+ guide=null
+ flying=paused=false;bird.root.visible=false;walker.root.visible=true;south.visible=true;liftPad.hidden=true
+ clearInput();camera.zoom=1;zoom=1;bearing=yaw=0
+ walking=true;leap=false;foot.wish=false
+ if(grappling){grappling=null;grapple.cancel()}
+ walkButton.setAttribute('aria-pressed','true');glide.textContent='Glide';markAuto()
+ stroll.hidden=!coarse()
+ help.textContent=walkHelp();help.classList.remove('hide');reveal()
+ last=performance.now();dirty=true
+}
+// Walk at one of the authored street spots (Places menu, the terrace).
 function beginWalk(spot,pose={}){
  hideChooser()
  const far=camera.position.distanceTo(new T.Vector3(...spot.start))>45
- const go=()=>{
-   if(auto){coursePath.stop();auto=null}
-   guide=null
-   flying=paused=false;bird.root.visible=false;south.visible=true;liftPad.hidden=true
-   clearInput();camera.zoom=1;zoom=1;bearing=yaw=0
-   walker.enter(spot,pose);walking=true;floorView=spot.place??0
-   walkButton.setAttribute('aria-pressed','true');glide.textContent='Glide';markAuto()
-   stroll.hidden=!coarse()
-   help.textContent=walkHelp(spot);help.classList.remove('hide');reveal()
-   last=performance.now();dirty=true
- }
+ const go=()=>{foot.enter(new T.Vector3(...spot.start),pose.yaw??spot.yaw);autoGlide=true;onFoot()}
  if(far)veiled(go);else{soften();go()}
+}
+// Come down out of a glide onto the ground below, carrying a little of the speed.
+function landHere(){
+ const p=bird.root.position,g=groundBelow(world,p,LAND_REACH)
+ if(!g)return false
+ // flight tune: carry the glide's horizontal speed (capped) and its sink into the drop and run-out
+ const hs=Math.min(pilot.speed*Math.cos(pilot.pitch),RUNOUT.MAX),vs=Math.max(-AIR.CAPE,Math.min(0,pilot.speed*Math.sin(pilot.pitch)))
+ const v=new T.Vector3(-Math.sin(pilot.yaw)*hs,vs,-Math.cos(pilot.yaw)*hs)
+ const camYaw=Math.atan2(camera.position.x-p.x,camera.position.z-p.z)
+ soften()
+ foot.enter(new T.Vector3(p.x,p.y-HIP,p.z),pilot.yaw,{air:g.d>HIP+.6,v,camYaw});walker.fromGlide()
+ autoGlide=false // a chosen landing never reopens the cape by itself
+ onFoot()
+ return true
 }
 function endWalk(){
  if(!walking)return
- walking=false;walker.leave();stroll.hidden=true;walkButton.setAttribute('aria-pressed','false');clearInput()
+ walking=false;stroll.hidden=true;walkButton.setAttribute('aria-pressed','false');clearInput()
+ if(grappling){grappling=null;grapple.cancel()}
  delete canvas.dataset.walk
 }
-function leaveWalk(){
- const spot=walker.area
- // The Crescent has no standing view of its own: fade back to the Terrace.
- if(!spot.place){veiled(reset);return}
- soften();endWalk()
- if(spot.place===3)reset();else visit(spot.place)
+// Open the cape where the courier stands (or falls): hand over to the pilot.
+// grapple: optional launch point, pitch and heading; carry=false blends the camera riding with the
+// glider instead of coasting on its own speed (at the top of a grapple that speed is straight up
+// at ~28 m/s, which carried the camera above him and left him out of frame for ~0.4 s).
+function glideFromFoot(atIn,pitchIn,yawIn,carry=true){
+ const f=foot.feet,at=atIn||foot.glideAt||[f.x,f.y+HIP,f.z],gy=yawIn??foot.yaw
+ let ok=false
+ const was=soft;soften(carry) // feat/courier-model: before launchFrom, which moves the camera at once
+ // falling: tip a little nose-down; findLaunch cleared the runway at +.12, so fall back to that
+ try{ok=!!pilot.launchFrom(at,gy,pitchIn??(foot.state==='air'&&foot.vel.y<0?-.15:.12))||!!pilot.launchFrom(at,gy,.12)}catch{ok=false}
+ if(!ok){soft=was;return false}
+ foot.wish=false;endWalk()
+ flying=true;paused=false;airTime=0;idle=0;steered=true
+ south.visible=bird.root.visible=true;walker.root.visible=false
+ clearInput();help.textContent=flightHelp();help.classList.remove('hide')
+ liftPad.hidden=false;glide.textContent='Pause';markAuto();reveal()
+ last=performance.now();dirty=true
+ return true
 }
-// Walk button / F. On foot: stop walking. In the air: set down at a supported street close by,
-// or pause and offer the choice. Standing at a view: walk there if it is walkable.
+// Walk button / F. In the air: land on the ground below if it is near, else offer the streets.
+// On foot: leap into a glide. At a view: walk there.
 function walkToggle(){
- if(walking){leaveWalk();return}
+ if(walking){leap=true;return}
  if(atlas.isOpen())return
- const p=flying?bird.root.position:camera.position
- const spot=flying?nearby(p,170):floorView===1?walkArea('quarter'):floorView===3?walkArea('terrace'):nearby(p,60)
- if(spot){
-   if(flying){help.textContent='Setting down  ·  '+spot.name;help.classList.remove('hide')}
-   beginWalk(spot,flying?{yaw:pilot.yaw}:spot.place===3?{yaw:camera.rotation.y,pitch:clamp(camera.rotation.x,-.4,.4)}:{})
+ if(flying&&!paused&&!guide&&!auto){
+   if(landHere())return
+   help.textContent='Too high to land  ·  sink with Q to within '+LAND_REACH+' m of a roof or street';help.classList.remove('hide');reveal()
    return
  }
+ if(flying){if(landHere())return}
+ const spot=!flying&&floorView===1?walkArea('quarter'):!flying&&floorView===3?walkArea('terrace'):null
+ if(spot){beginWalk(spot,spot.place===3?{yaw:camera.rotation.y}:{});return}
  chooserResume=flying&&!paused
  if(chooserResume)toggleFlight()
  showChooser()
@@ -205,31 +281,71 @@ for(const [id,f,t] of [['ahead',1,0],['back',-1,0],['left',0,1],['right',0,-1]])
  b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>{if(f&&padF===f)padF=0;if(t&&padT===t)padT=0}
  b.oncontextmenu=e=>e.preventDefault()
 }
-function stroll1(dt){
- const held=k=>Number(keys.has(k))
- walker.update(dt,{forward:held('w')-held('s')+padF,side:held('d')-held('a'),run:keys.has('shift'),
-   turn:held('arrowleft')-held('arrowright')+padT,tilt:held('arrowup')-held('arrowdown'),look})
- look.dx=look.dy=0
- walker.pose(camera)
- camera.fov=camera.aspect<.85?70:60;camera.zoom=1;camera.updateProjectionMatrix()
- const ms=performance.now()
- if(walker.blocked&&ms-lastBlock>4000){
-   lastBlock=ms;help.textContent=walker.area.short+'  ·  The walkable street ends here';help.classList.remove('hide');reveal()
- }
- const f=walker.feet
- canvas.dataset.walk=walker.area.id+' '+[f.x,f.y,f.z].map(v=>v.toFixed(2)).join(',')+' '+walker.yaw.toFixed(2)+' '+walker.pitch.toFixed(2)
- if(walker.moving||keys.size||padF||padT)dirty=true
+const clearAt=(p,y,turns)=>findLaunch(world,p,y,.12,turns)
+// Grapple (H, on foot only): the hook goes straight up, the courier is reeled up and opens into a
+// glide at the top (src/grapple.js). In the air the key only says where it works.
+const grapple=createGrapple(scene),handAt=new T.Vector3()
+let grappling=null // {y0, plan} while the hook flies and reels
+const handPos=()=>{walker.root.updateMatrixWorld(true);return walker.bones?.handR?walker.bones.handR.getWorldPosition(handAt):handAt.copy(foot.feet).setY(foot.feet.y+1.9)}
+function grappleUp(){
+ const note=t=>{help.textContent=t;help.classList.remove('hide');reveal()}
+ if(!walking){if(flying&&!paused)note('The grapple works on foot  ·  land with F, then H to go straight up');return}
+ if(grappling)return
+ if(foot.state!=='ground'){note('Grapple from the ground');return}
+ const plan=grapple.plan(world,foot.feet,foot.yaw)
+ if(!plan.rise){note(plan.reason==='headroom'?'No headroom to grapple here':'No room up there to open the cape  ·  try a more open spot');return}
+ clearInput()
+ grappling={y0:foot.feet.y,plan}
+ grapple.start(plan,handPos())
 }
-// Space or Glide on foot: rise to a checked takeoff point and hand over to the pilot there.
-// pilot.launchFrom comes with the flight team's pilot; without it, the usual Terrace launch.
+function grappleStep(dt){
+ const g=grapple.update(dt,handPos())
+ const f=foot.feet
+ f.y=grappling.y0+(g?g.rise:0)
+ if(g&&g.done){
+   const plan=grappling.plan;grappling=null
+   if(!glideFromFoot(plan.launch,GRAPPLE.PITCH,plan.launch.yaw,false))foot.enter(f.clone(),foot.yaw,{air:true,v:new T.Vector3(0,6,0),camYaw:foot.camYaw,camPitch:foot.camPitch})
+   if(!walking)return
+ }
+ foot.pose(camera,dt);if(g)camera.rotateX(g.tilt)
+ bird.root.position.set(f.x,f.y+HIP,f.z);bird.root.rotation.set(0,foot.yaw,0,'YXZ')
+ bird.stand(u.clock.value,{speed:0,phase:foot.phase,air:g&&g.rise>.3?1:0,landed:0})
+ walker.root.position.set(f.x,f.y,f.z);walker.root.rotation.set(0,foot.yaw,0)
+ walker.update(dt,{speed:0,phase:foot.phase,air:g&&g.rise>.3?1:0,vy:-1,landed:0,open:0,t:u.clock.value,hang:g?g.hang:0})
+ canvas.dataset.walk='grapple '+[f.x,f.y,f.z].map(v=>v.toFixed(2)).join(',')+' '+foot.yaw.toFixed(2)
+ dirty=true
+}
+function stroll1(dt){
+ if(grappling){grappleStep(dt);return}
+ const held=k=>Number(keys.has(k))
+ const wantLeap=leap;leap=false
+ const ev=foot.update(dt,{forward:held('w')-held('s')+padF,side:held('d')-held('a'),run:keys.has('shift'),
+   turn:held('arrowleft')-held('arrowright')+padT,tilt:held('arrowup')-held('arrowdown'),look,
+   jump:wantLeap,glide:(wantLeap||foot.wish)&&foot.state==='air'&&foot.vel.y<2.5},(p,y,t)=>(autoGlide||foot.wish)&&clearAt(p,y,t))
+ if(wantLeap)foot.wish=true
+ if(ev==='landed'){if(foot.wish&&!coarse()){help.textContent='No room to open the cape here  ·  find open air and leap again';help.classList.remove('hide');reveal()}autoGlide=true;foot.wish=false}
+ if(ev==='glide'&&glideFromFoot())return
+ foot.pose(camera,dt)
+ const f=foot.feet
+ bird.root.position.set(f.x,f.y+HIP,f.z);bird.root.rotation.set(0,foot.yaw,0,'YXZ')
+ bird.stand(u.clock.value,{speed:foot.speed,phase:foot.phase,air:foot.state==='air'?Math.min(1,foot.airT*3):0,landed:foot.landed})
+ walker.root.position.set(f.x,f.y,f.z);walker.root.rotation.set(0,foot.yaw,0)
+ walker.update(dt,{speed:foot.speed,phase:foot.phase,air:foot.state==='air'?1:0,vy:foot.vel.y,landed:foot.landed,open:foot.wish&&foot.state==='air'?1:0,t:u.clock.value})
+ canvas.dataset.walk=foot.state+' '+[f.x,f.y,f.z].map(v=>v.toFixed(2)).join(',')+' '+foot.yaw.toFixed(2)
+ dirty=true
+}
+// Glide button / Auto fly while on foot: open the cape here, or fall back to the Terrace launch.
 let walkNote=''
 function takeoffFromWalk(){
- const spot=walker.area
- const t=spot.terrace?null:walker.takeoff((p,y)=>clearForGlider(world,p,y))
- soften();endWalk()
+ const f=foot.feet
  let ok=false
- if(t&&typeof pilot.launchFrom==='function'){try{ok=!!pilot.launchFrom(t.at,t.yaw,0)}catch{ok=false}}
- walkNote=ok||spot.terrace?'':'No street takeoff in this build  ·  gliding from the Terrace  ·  '
+ soften(true) // feat/courier-model: before launchFrom moves the camera
+ for(const rise of[4.5,8,12,18,24,30])for(const k of[0,1,-1,2,-2,3,-3,6]){
+   const y=foot.yaw+k*Math.PI/6,at=[f.x,f.y+HIP+rise,f.z]
+   const q=!ok&&clearAt(at,y);if(q){try{ok=!!pilot.launchFrom(q,y,0)}catch{}}
+ }
+ endWalk()
+ walkNote=ok?'':'No room to open the cape here  ·  gliding from the Terrace  ·  '
  return ok
 }
 const coarse=()=>matchMedia('(pointer:coarse)').matches
@@ -242,7 +358,7 @@ function markAuto(){
 // current pose as is. It never starts the music. Pressing it again hands back the glide.
 function autoRide(){
  if(auto){auto=null;coursePath.stop();markAuto();toggleHelp();return}
- const fresh=!flying&&(!walking||walker.area?.terrace)
+ const fresh=!flying&&!walking
  guide=null
  if(!flying)toggleFlight()
  else if(paused)toggleFlight()
@@ -267,7 +383,7 @@ function toggleFlight(){
  if(!flying){
    const fromStreet=walking&&takeoffFromWalk()
    flying=true;paused=false;airTime=0;idle=0;steered=false
-   south.visible=bird.root.visible=true
+   south.visible=bird.root.visible=true;walker.root.visible=false
    if(!fromStreet)pilot.launch()
  }else paused=!paused
  clearInput()
@@ -290,6 +406,7 @@ function nightRide(){
 }
 $('ride').onclick=nightRide
 function fly(dt){
+ grapple.update(dt,bird.root.position) // grapple: the line whips back in after the launch
  const x=drag?clamp((drag.dx||0)/Math.min(130,innerWidth*.22),-1,1):0
  const y=drag?clamp(-(drag.dy||0)/Math.min(110,innerHeight*.2),-1,1):0
  const held=(a,b)=>Number(keys.has(a)||keys.has(b))
@@ -298,11 +415,12 @@ function fly(dt){
    const input={
     turn:x+held('d','arrowright')-held('a','arrowleft'),
     climb:y+held('w','arrowup')-held('s','arrowdown'),
-    boost:keys.has('shift'),brake:keys.has('b')||keys.has('c')||slow, // r5-flight: C (and B) air brake, touch Slow
+    boost:keys.has('shift'),precise:keys.has('/'), // flight tune: hold / for precision flying (pilot.js PRECISE)
+    brake:keys.has('b')||keys.has('c')||slow, // r5-flight: C (and B) air brake, touch Slow
     // Signed vertical: +1 rise (E or ▲ held), -1 sink (Q or ▼ held). Pilot owns the response.
     vertical:clamp(held('e','e')-held('q','q')+lift,-1,1)
    }
-   const steering=Math.abs(input.turn)+Math.abs(input.climb)+Math.abs(input.vertical)>.025||input.brake||input.boost
+   const steering=Math.abs(input.turn)+Math.abs(input.climb)+Math.abs(input.vertical)>.025||input.brake||input.boost||input.precise
    if(steering){idle=0;steered=true}else idle+=dt
    // r5-flight: a long grace while he clings to a wall
    if(!guide&&!auto&&idle>(pilot.clinging?CLING.GRACE:steered?20:6)){idle=0;auto=autoFly(world,{fresh:false});markAuto();help.classList.remove('hide');reveal()}
@@ -327,6 +445,8 @@ function fly(dt){
      camera.rotateX(-.135*supper-.16*street)
    }
    bird.animate(airTime,pilot.speed,pilot.bank,pilot.pitch)
+   // feat/courier: skim slow (brake or sink) over flat ground and the courier steps off onto it.
+   if(!guide&&!auto&&!pilot.clinging&&!pilot.turnabout&&(input.brake||input.vertical<0||pilot.speed<12)&&groundBelow(world,bird.root.position,4.8)&&landHere())return
    // r5-flight: show the push-off keys while he clings; restore the flight line after.
    if(pilot.clinging!==onWall){onWall=pilot.clinging;help.textContent=onWall?wallHelp():flightHelp();help.classList.remove('hide');reveal()}
    wake(u,bird.root.position,u.clock.value) // r5-smoke
@@ -346,7 +466,7 @@ function reset(){
  if(atlas?.target())atlas.clear()
  endWalk();hideChooser()
  guide=auto=null;autoButton.setAttribute('aria-pressed','false')
- flying=paused=bird.root.visible=south.visible=false
+ flying=paused=bird.root.visible=walker.root.visible=south.visible=false
  liftPad.hidden=true
  clearInput();glide.textContent='Glide';help.textContent=terraceHint
  camera.rotation.set(0,0,0,'YXZ');camera.zoom=1
@@ -384,6 +504,8 @@ reset()
 const pose=()=>flying?{x:bird.root.position.x,y:bird.root.position.y,z:bird.root.position.z,yaw:pilot.yaw}:
  {x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y}
 let atlasResume=false,arrivedAt=0
+// Where am I: the nearest named place and the band, at the top of the screen (src/wayfinding.js).
+const locator=createLocator([...mergePlaces(stops),...JOBS.flatMap(j=>[j.pickup,j.drop])])
 const course=$('course'),courseText=course.querySelector('span'),courseArrow=course.querySelector('i')
 atlas=createAtlas({blocks:world.blocks,path:()=>coursePath.steps,root:$('atlas'),places:mergePlaces(stops),pose,
  onOpen(){atlasResume=flying&&!paused;if(atlasResume)toggleFlight();clearInput();$('map').setAttribute('aria-expanded','true')},
@@ -444,6 +566,7 @@ function reveal(){
 reveal()
 addEventListener('pointermove',reveal)
 canvas.onpointerdown=e=>{
+ if(revealCam.active){endReveal();return}
  reveal();canvas.setPointerCapture(e.pointerId)
  drag={id:e.pointerId,x:e.clientX,y:e.clientY,yaw,pitch}
 }
@@ -451,8 +574,8 @@ canvas.onpointermove=e=>{
  if(!drag||drag.id!==e.pointerId)return
  if(flying){drag.dx=e.clientX-drag.x;drag.dy=e.clientY-drag.y;return}
  if(walking){
-   // Grab the view and pull it, like the terrace look: drag down to look up the canyon.
-   const s=1.9/innerHeight
+   // Orbit the camera round the courier.
+   const s=3.2/innerHeight
    look.dx+=(e.clientX-(drag.lx??drag.x))*s;look.dy+=(e.clientY-(drag.ly??drag.y))*s
    drag.lx=e.clientX;drag.ly=e.clientY;dirty=true;return
  }
@@ -504,6 +627,7 @@ function listen(ms){
  original.listen({x,y,z,cover,rightX:right.x,rightZ:right.z,speed:flying&&!paused?pilot.speed:0,
    trainX:engine.x,trainY:engine.y,trainZ:engine.z,clubX,clubY,clubZ,marketX,marketY,marketZ,
    trainNearX:near[0],trainNearY:near[1],trainNearZ:near[2],trainAlong:trainState.s,trainV:trainState.v,trainHidden:trainState.hidden,rain:rainLevel(), // r7-train; r7-polish: rain
+   rush:air.out.rush,whump:air.out.whump,wake:air.out.wake+air.out.bow, // air.js hook
    roadClock:u.clock.value}) // r7-roads: the traffic timetable runs on the scene clock
 }
 function pause(){
@@ -572,6 +696,9 @@ addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()))
 addEventListener('blur',()=>{clearInput();if(flying&&!paused)toggleFlight()})
 addEventListener('keydown',e=>{
  if(e.metaKey||e.ctrlKey||e.altKey)return
+ if(revealCam.active){e.preventDefault();endReveal();return} // any key skips the reveal
+ if(huntKey(e))return // feat/eye-hunt: E, Enter or Esc put the capture caption away
+ if(courier.busy){if(e.key==='Escape')courier.close();return}
  if(atlas.isOpen()){atlas.key(e);return}
  if(e.target===$('places')||e.target===$('tracks'))return
  if(!chooser.hidden){
@@ -585,18 +712,25 @@ addEventListener('keydown',e=>{
  if(e.code==='Space'){
    if(e.target instanceof HTMLButtonElement)return
    e.preventDefault()
-   if(!e.repeat)toggleFlight()
+   if(!e.repeat){if(walking)leap=true;else toggleFlight()}
    return
  }
  if(e.key==='Escape'&&(flying||walking)){reset();return}
  const key=e.key.toLowerCase()
  if(key==='f'&&!e.repeat){walkToggle();return}
+ if(key==='e'&&walking&&!e.repeat&&courier.interact()){clearInput();return}
+ if(key==='j'){if(!e.repeat&&courier.openDispatch())clearInput();return} // jobs anywhere: dispatch slips, cancel
  if(key==='k'){if(!e.repeat)rainButton.click();return} // r7-polish: Rain on/off
  if(key==='n'){if(!e.repeat)snowButton.click();return} // Snow on/off
+ if(key==='h'){e.preventDefault();if(!e.repeat)grappleUp();return} // grapple (on foot)
  if(walking&&['a','d','w','s','shift','arrowup','arrowdown','arrowleft','arrowright'].includes(key)){
    e.preventDefault();keys.add(key);dirty=true;return
  }
- if(flying&&['a','d','w','s','e','q','shift','b','c','arrowup','arrowdown','arrowleft','arrowright'].includes(key)){
+ if(flying&&!e.repeat&&(key==='u'||((key==='arrowdown'||key==='s')&&performance.now()-downTap<280))){ // flight tune: U-turn
+   e.preventDefault();downTap=0;turnAbout();return
+ }
+ if(flying&&(key==='arrowdown'||key==='s')&&!e.repeat)downTap=performance.now()
+ if(flying&&['a','d','w','s','e','q','shift','b','c','/','arrowup','arrowdown','arrowleft','arrowright'].includes(key)){
    e.preventDefault();keys.add(key);return
  }
  if(e.repeat&&!e.key.startsWith('Arrow'))return
@@ -643,12 +777,17 @@ function tick(ms){
  // The typical interval adapts within a second or two on a device that is simply slow.
  const hitch=gap>Math.max(50,2.5*typical)
  typical+=(Math.min(gap,3*typical,250)-typical)*.08
- const dt=clamp((hitch?typical:gap)/1000,0,.15);last=ms
+ const real=clamp((hitch?typical:gap)/1000,0,.15);last=ms
+ // feat/eye-hunt: the world can run slow (a capture plays out in slow motion, never a pause)
+ const scale=slowmo.step(real),dt=real*scale
+ if(scale<1||music.playbackRate!==1){music.preservesPitch=false;music.playbackRate=scale<.999?.55+.45*scale:1}
  if(!hitch&&!warmQueue&&gap<250&&(!reduced.matches||(flying&&!paused))&&quality.sample(ms,gap))applySize()
  if(!reduced.matches)u.clock.value+=dt
  const t=u.clock.value
  updateWind(u,t)
- if(flying)fly(dt)
+ // the reveal, the camera settling and the location line are the player's view, not the world: real time
+ if(revealCam.active){if(!revealCam.step(real))endReveal();dirty=true}
+ else if(flying)fly(dt)
  else if(walking)stroll1(dt)
  else{
    const ease=1-Math.exp(-dt*13)
@@ -663,26 +802,39 @@ function tick(ms){
    // A longer lens as the gaze tips up or down keeps verticals from splaying at the frame edge.
    camera.fov=camera.aspect<.85?72:59-6*T.MathUtils.smoothstep(Math.abs(camera.rotation.x),.3,1.1);camera.updateProjectionMatrix()
  }
+ {const live=flying&&!paused&&!revealCam.active;air.update(dt,live,pilot,bird.root,{rain:rainLevel()});if(live&&!reduced.matches)air.view(camera)} // air.js hook
  if(soft){
-   soft.t+=dt/.9
-   const e=T.MathUtils.smootherstep(Math.min(1,soft.t),0,1)
-   camera.position.lerpVectors(soft.p,camera.position,e)
-   camera.quaternion.slerpQuaternions(soft.q,camera.quaternion,e)
+   soft.t+=real/.9
+   const e=T.MathUtils.smootherstep(Math.min(1,soft.t),0,1),at=subject()
+   if(at&&!soft.p)soft.p=soft.from.clone().sub(at)
+   const start=at&&soft.p?at.add(soft.p):soft.from.clone()
+   if(soft.v)start.lerpVectors(softV0.copy(soft.from).addScaledVector(soft.v,Math.min(1,soft.t)*.9),start,e)
+   camera.position.lerpVectors(start,camera.position,e)
+   camera.fov+=(soft.fov-camera.fov)*(1-e);camera.updateProjectionMatrix()
+   // slerp toward a copy: slerpQuaternions(a,b) writes a into this first, and this is b here
+   camera.quaternion.slerpQuaternions(soft.q,softQ.copy(camera.quaternion),e)
    if(soft.t>=1)soft=null;dirty=true
  }
+ if(real>0)camVel.subVectors(camera.position,camLast).divideScalar(real);camLast.copy(camera.position) // for soften(true)
  heavens.position.copy(camera.position)
  poseTrain(u,t) // r7-train: the express runs the District Loop on its timetable (src/railway-train.js)
  listen(ms)
  steerHint(ms)
+ {const p=walking?foot.feet:flying?bird.root.position:camera.position;camera.getWorldDirection(camDir)
+  courier.update(dt,{x:p.x,y:p.y,z:p.z,yaw:Math.atan2(-camDir.x,-camDir.z),onFoot:walking&&foot.state==='ground',paused:paused||revealCam.active||(!flying&&!walking)},u.clock.value)
+  locator.update(real,p,(flying||walking)&&!revealCam.active&&!courier.busy)
+  if((walking||flying)&&!paused&&snap.update(dt,p,walking))dirty=true}
  u.sightline.value=T.MathUtils.smoothstep(-camera.rotation.x,1.05,1.41)*T.MathUtils.smoothstep(camera.zoom,1,2.35)
  if(!flying&&(floorView===2||floorView===3))reflect(camera)
  film.render(scene,camera)
  // The rest of the skyline and the atmospheric passes were just drawn. Only
  // the hidden flight groups need an offscreen pass before their first appearance.
- if(!canvas.dataset.ready)warmQueue=[bird.root,south]
+ if(!canvas.dataset.ready)warmQueue=[bird.root,walker.root,south]
  canvas.dataset.ready='yes';dirty=false
 }
 requestAnimationFrame(tick)
+// Dev hook for tools (test/sweep.mjs): only with ?dev in the address.
+if(/[?&]dev\b/.test(location.search))globalThis.__vesper={T,scene,camera,renderer,world,south,heavens,bird,walker,foot,bump,snap,u,courier,reveal:revealCam}
 // r6-light: once the first frame is up, re-bake the lamp light with shadow rays in a worker,
 // nearest the player first, fading each finished brick in (src/light-bake.js).
 requestAnimationFrame(()=>setTimeout(()=>startLightBake(u,renderer,light.lamps,light.occluders(),{focus:()=>camera.position,onChange:()=>{dirty=true}}),0))

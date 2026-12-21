@@ -1,3 +1,4 @@
+import {surface,finish} from './surface.js'
 // r4-facades (2026-12-16): the city's micro-detail. Every building gets an identity from its
 // plot, and the walls nobody dressed get an elevation, a few props and a voice of their own.
 //
@@ -31,10 +32,10 @@ const LANDMARKS=[[district.lyric,45],[district.hotel,55],[district.belfry,40],[d
 const landmark=(x,z)=>LANDMARKS.some(([p,r])=>Math.hypot(x-p[0],z-p[2])<r)
 const hash=(a,b,c=0)=>{const s=Math.sin(a*127.1+b*311.7+c*74.7)*43758.5453;return s-Math.floor(s)}
 
-// Trim metals: kept below lamp value so the stone material reads them as metal, not light.
+// Tag known bronze and iron at source. The other alloys retain their painted treatment.
 // aged gold, bronze, copper gone verdigris, nickel, blackened iron
-export const METALS=[0x5c431f,0x4d2f1b,0x2b5547,0x474c56,0x18181d]
-const IRON=0x0b0b10,GLASS=0x0b0e18,SASH=0x07080e
+export const METALS=[0x5c431f,surface(0x4d2f1b,finish.bronze),0x2b5547,0x474c56,surface(0x18181d,finish.iron)]
+const IRON=surface(0x0b0b10,finish.iron),GLASS=0x0b0e18,SASH=0x07080e
 // Lamp colours by class: tenement ember, office cream, champagne.
 const WARM={poor:[0xe08a40,0xc77e4a,0xf5ae65,0xbb6e45,0xd96a3a],mid:[0xffc875,0xf5ae65,0xffda90,0xe8b070],rich:[0xffe2b4,0xffeac8,0xfff0d8,0xe9d2a6]}
 
@@ -298,6 +299,8 @@ export function details(scene){
   }
  })
  if(rose)rose.metal=METALS[tids[towers.indexOf(rose.tw)].mi]
+ // Inspection tools (tools/ornament-shot.mjs) read where each tower stands and what it wears.
+ globalThis.vesperTowers=towers.map((tw,k)=>({x:Math.round(tw.x),z:Math.round(tw.z),top:Math.round(tw.top),sig:tids[k].sig,crown:tids[k].crown,ledges:tw.tiers.map(t=>Math.round(t.top))}))
  if(debug.list){if(rose)console.log('rose',rose.F.P(0,rose.yc,0).map(Math.round),'r',rose.r)}
  if(globalThis.R4PROF)console.log('survey',Math.round(t1-t0),'walls',Math.round(t2-t1),'roofs',Math.round(performance.now()-t2),walls.length)
  const stats={walls:plan.length,roofs:roofs.length,towers:towers.length,ms:0,quads:0,boxes:0,glows:0}
@@ -320,6 +323,8 @@ export function details(scene){
   if(globalThis.R4PROF)console.log('details',stats)
  }
  draw.stats=stats
+ // feat/ornament: the survey and the towers with their identities, for src/ornament.js
+ draw.survey={S,towers,tids,rose}
  return draw
 }
 
@@ -630,21 +635,24 @@ function towerIdentity(tw){
  return {fam,own,mi,metal:METALS[mi],sig,crown,neon:NEON[Math.floor(hash(own,3)*NEON.length)]}
 }
 
+// Ledges: a tier top with a smaller tier on it, or the roof, its corner standing in open air.
+export function ledgeCorners(S,t){
+ const out=[]
+ for(const [sx,sz] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
+  const x=t.x+sx*(t.X-1.2),z=t.z+sz*(t.Z-1.2)
+  if(S.inside(x,t.top+1.2,z)||S.inside(x,t.top+4,z,-1,true)||!S.inside(x,t.top-.4,z))continue
+  if(S.inside(x+sx*8,t.top+2,z+sz*8,-1,true))continue
+  out.push([x,z,sx,sz])
+ }
+ return out
+}
+export {faceOf,openAt}
 function towerDress(api,tw,S,id,rose){
  const {box,quad,glow}=api,T0=tw.tiers,top=T0[T0.length-1]
  // Faces of a tier that look onto open air at height y.
  const faces=(t,y)=>[0,1,2,3].map(f=>faceOf(t,f)).filter(F=>openAt(S,F,0,y)&&openAt(S,F,-F.W*.6,y)&&openAt(S,F,F.W*.6,y))
- // Ledges: a tier top with a smaller tier on it, or the roof, its corner standing in open air.
- const corners=t=>{
-  const out=[]
-  for(const [sx,sz] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
-   const x=t.x+sx*(t.X-1.2),z=t.z+sz*(t.Z-1.2)
-   if(S.inside(x,t.top+1.2,z)||S.inside(x,t.top+4,z,-1,true)||!S.inside(x,t.top-.4,z))continue
-   if(S.inside(x+sx*8,t.top+2,z+sz*8,-1,true))continue
-   out.push([x,z,sx,sz])
-  }
-  return out
- }
+ const corners=t=>ledgeCorners(S,t)
+ tw.used=new Set() // feat/ornament: the ledges this signature dresses, left alone by src/ornament.js
  if(rose&&rose.tw===tw)stainedRose(api,rose)
  // ── signature ──
  if(id.sig==='blade'){
@@ -687,8 +695,9 @@ function towerDress(api,tw,S,id,rose){
    if(n>=2)break
    if(t.top>660)continue
    const cs=corners(t);if(cs.length<2)continue
-   n++;mark(id.sig,[cs[0][0],t.top,cs[0][1]],[cs[0][2],cs[0][3]])
-   for(const [x,z,sx,sz] of cs)id.sig==='eagles'?eagle(api,x,t.top,z,sx,sz,id.metal):torchbearer(api,x-sx*2.4,t.top,z-sz*2.4,sx,sz,id.metal)
+   n++;tw.used.add(t);mark(id.sig,[cs[0][0],t.top,cs[0][1]],[cs[0][2],cs[0][3]])
+   // feat/ornament: the eagles are cast statuary now (src/ornament.js places a civic eagle at each site)
+   for(const [x,z,sx,sz] of cs)id.sig==='eagles'?(tw.eagles??=[]).push([x,t.top,z,sx,sz]):torchbearer(api,x-sx*2.4,t.top,z-sz*2.4,sx,sz,id.metal)
   }
  }else if(id.sig==='band'){
   // A crown frieze: a metal band round the top tier, pierced with lit slots. Reads from across the city.
@@ -842,6 +851,8 @@ function heroStatues(scene,statues,stats){
   geo.setAttribute('normal',new T.Float32BufferAttribute(N,3))
   geo.setAttribute('paneId',new T.Float32BufferAttribute(new Float32Array(P.length),3))
   geo.setAttribute('tint',new T.Float32BufferAttribute(C,3))
+  // The replacement shares the dressed walls' material but has its own paint.
+  if(flat.material.defines.FINISH)geo.setAttribute('finishId',new T.Uint8BufferAttribute(new Uint8Array(P.length/3),1))
   geo.computeBoundingSphere()
   const hero=new T.Mesh(geo,flat.material);hero.name='details-statuary'
   group.add(hero);heroSwapped('statuary')

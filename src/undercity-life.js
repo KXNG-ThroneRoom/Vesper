@@ -434,7 +434,7 @@ export function fumesMesh(L,u){
     float nz=vn(q*2.3+info.y*17.+info.x*1.5)*.6+vn(q*5.1-info.y*9.)*.4;
     float body=smoothstep(1.,.25,d+.45*(nz-.5)*(.6+info.x));
     float kind=info.z;
-    vec3 c=kind<.5?vec3(.16,.13,.115):kind<1.5?vec3(.36,.33,.31):vec3(.2,.15,.12);
+    vec3 c=kind<.5?vec3(.13,.125,.12):kind<1.5?vec3(.36,.33,.31):vec3(.2,.15,.12);
     // ember light from below on furnace fume and young coal smoke; the floor's amber on everything
     c+=vec3(.5,.2,.06)*(1.-info.x)*(1.-info.x)*(kind>1.5?1.:.35)*smoothstep(.2,-1.,q.y);
     c+=BUS_BOUNCE*.12*smoothstep(-.2,-1.,q.y);

@@ -1,3 +1,4 @@
+import {surface,finish} from './surface.js'
 // Stacked street levels in the near canyon: ledge streets, cascade stairs and one slender span.
 // Everything is keyed to the exact x faces of the near towers and buried into them, so nothing floats.
 // life: walkers on the level streets, refilled on every build and read by src/life.js.
@@ -6,7 +7,7 @@ export function levels({box,quad,glow}){
  levelFolk.length=0
  let seed=7411
  const rnd=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296,pick=a=>a[Math.floor(rnd()*a.length)]
- const ink=0x080913,stone=0x12121d,stone2=0x191724,iron=0x2c2838,steel=0x4b5a6c,wet=0x2f3646,bronze=0x6a4038,gold=0xffdb8b
+ const ink=0x080913,stone=surface(0x12121d,finish.masonry),stone2=surface(0x191724,finish.masonry),iron=surface(0x2c2838,finish.iron),steel=surface(0x4b5a6c,finish.iron),wet=0x2f3646,bronze=surface(0x6a4038,finish.bronze),gold=0xffdb8b
  const roofs=[0x162029,0x1a2431,0x131b26,0x202835],warm=[0xf5ae65,0xffc875,0xc77e4a,0xffda90],spill=0xdc9a5c
  // Wall frame: s runs along the face, t outward from it. zf: the face looks along z.
  const frame=(zf,w,d)=>{

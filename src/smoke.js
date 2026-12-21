@@ -452,45 +452,54 @@ export function smoke(scene,u,world){
   float a=info.x,seed=info.y,r=info.z,kind=info.w;
   float d=length(q);
   if(d>1.)discard;
-  // Noise stretched along the streak: long torn fibres downwind, lumpy billows at the root.
+  // pass11 smoke study: brushed vapour, not a soft disc. Every pattern is anchored to the puff
+  // (q, seed, age), never to the screen, so the strokes ride with it and cannot crawl.
   float str=look.z;
   vec2 uv=vec2(q.x*str*(.7-.35*a),q.y*(1.+1.6*a))*(.9+.06*r)+seed*vec2(211.,97.)+vec2(-a*2.5,0.);
   float warp=n(uv*.7+31.)-.5;
   uv+=vec2(warp*.8,warp*.5);
-  float hgt=.5*n(uv)+.3*n(uv*2.3+17.)+.2*n(uv*5.1+41.);
-  // erosion: the rim is eaten first, and more of the body the older (higher) the puff is
+  float hgt=.6*n(uv)+.4*n(uv*2.3+17.);
+  // The brush: one lean per puff (bent by the warp), noise pulled long along it: bristle bands.
+  float th=(seed-.5)*.8+warp*.7;
+  vec2 sq=vec2(cos(th)*q.x-sin(th)*q.y,sin(th)*q.x+cos(th)*q.y);
+  float strk=smoothstep(.3,.7,n(vec2(sq.x*str*1.1,sq.y*4.8)+seed*vec2(53.,171.)+vec2(-a*1.8,0.)));
+  // erosion: the rim is eaten first, and more of the body the older (higher) the puff is; the
+  // strokes break the rim (dry brush), barely the heart. A firmer edge than a blur, antialiased.
   float s=1.-d*d;
   float er=mix(.08,.5,a);
-  float body=s+(hgt-.5)*mix(1.2,2.,a);
-  float dens=smoothstep(er,er+mix(.65,.45,a),body)*(1.-smoothstep(.55,1.,d));   // soft all round: no outlines
+  float rim=smoothstep(.2,.9,d);
+  float body=s+(hgt-.5)*mix(1.2,2.,a)+(strk-.5)*mix(.2,.8,rim);
+  float w=max(mix(.34,.26,a),1.5*fwidth(body));
+  float dens=smoothstep(er,er+w,body)*(1.-smoothstep(.65,1.,d));
   dens*=1.-wakeCarve(wp,cut,axis,hgt);
   if(dens<.004)discard;
-  // Light: the red sky on the upper rim, the lamps on the underside, a self-shadowed core.
   float yq=dot(q,look.xy)/max(length(look.xy),1e-3);       // -1 underside .. 1 top of the puff
   float top=smoothstep(-.3,.9,yq),bot=smoothstep(.2,-.9,yq);
-  float thin=1.-smoothstep(0.,1.,body-er);                   // edges and wisps let light through (a broad ramp)
-  float core=smoothstep(.3,1.1,body);                        // thick heart: light dies in it
-  float low=1.-smoothstep(-220.,30.,wp.y);                   // the lamplit depths light smoke from below
+  float thin=1.-smoothstep(0.,1.,body-er);
+  float core=smoothstep(.3,1.1,body);
   float mouth=exp(-a*9.);
-  vec3 col;float alpha;
-  if(kind<.5){
-   // coal smoke: umber-grey, ember underglow at the stack, a warm rim where lamps and windows catch it
-   col=mix(vec3(.2,.155,.13),vec3(.07,.055,.05),core*(.6+.4*bot));
-   col+=vec3(.2,.12,.09)*top*(.3+.7*thin);                    // rim toward the red sky
-   col+=vec3(.2,.13,.08)*thin*(.5+.7*low);                    // and lighter against the lit windows behind
-   col+=BUS_LAMP*vec3(1.,.55,.3)*(.3+.7*bot)*(.75*mouth+.1*low);   // ember underglow near the mouth
-   col*=.72+.56*hgt;
-   alpha=dens*mix(.85,.14,pow(a,.45));
-  }else{
-   // steam: mid warm grey, self-shadowed core, rose-lit top from the sky, amber from the lamps below
-   col=mix(vec3(.43,.39,.36),vec3(.2,.18,.19),core*(.6+.4*bot));        // underside of the heart in its own shadow
-   col+=vec3(.16,.09,.08)*top*(.4+.6*thin)*smoothstep(.45,.75,hgt);   // sky-lit crowns of the billows
-   col+=BUS_LAMP*vec3(.55,.42,.3)*bot*(.12+.25*low)*(1.-.5*a);
-   col*=.7+.6*hgt;                                           // billows: light and shadow inside the body
-   col=mix(col,vec3(.3,.31,.34),smoothstep(.35,1.,a)*.35);  // cools and greys as it thins
-   alpha=dens*(kind>1.5?mix(.8,.1,pow(a,.45)):mix(.8,.12,pow(a,.45)));
-  }
+  // The light the vapour stands in: amber lamp gloom in the depths, petrol in the canyons, the
+  // red night up high. Its lit side takes that colour; its heart and underside fall into shadow.
+  float deep=1.-smoothstep(-230.,-60.,wp.y);
+  float hi=smoothstep(40.,240.,wp.y);
+  vec3 lit=mix(vec3(.26,.33,.36),vec3(.6,.27,.16),hi);
+  lit=mix(lit,vec3(.54,.35,.19),deep);
+  vec3 shade=mix(vec3(.065,.09,.105),vec3(.17,.065,.05),hi);
+  shade=mix(shade,vec3(.14,.09,.05),deep);
+  bool coal=kind<.5;
+  lit*=coal?.62:1.;shade*=coal?.8:1.;
+  float v=mix(.5,1.,top)*(.76+.24*thin);                      // light finds the crown and the thin edges
+  v*=1.-.5*core*(.5+.5*bot);                               // the thick heart and the belly hold shadow
+  v*=(.85+.4*hgt)*(.62+.76*strk);                               // billows, then the brush's value bands
+  vec3 col=mix(shade,lit,clamp(v,0.,1.));
+  // ember from below: the flue's fire at the mouth, the furnaces in the depths, the lamplit city under the red sky
+  col+=BUS_LAMP*vec3(1.,.5,.24)*bot*(.32*mouth*(coal?1.:.45)+.05+.2*deep+.06*hi)*(.6+.4*strk);
+  col+=vec3(.42,.13,.06)*bot*hi*(.35+.65*thin)*(.55+.45*strk);   // high up, the red-lit city glows on the belly
   col=min(col,vec3(.62));                                    // never near a lit window
+  float alpha=dens*(coal?mix(.85,.14,pow(a,.45)):kind>1.5?mix(.8,.1,pow(a,.45)):mix(.8,.12,pow(a,.45)));
+  // where it would only veil a dark canyon wall, the vapour thins to its strokes and its heart
+  float canyon=(1.-hi)*(1.-deep);
+  alpha*=(.8+.2*core)*(1.-.12*canyon)*(.5+.9*strk);   // broken into strokes: gaps between bristle bands
   alpha*=(1.-smoothstep(.6,1.,a))*fade;
   // bus contract for transparent things: the lamp hue bend, then the one air (its colour and its
   // thinning). No busLight/busGlue: their surface relight and highlight knee flatten smoke into the walls.

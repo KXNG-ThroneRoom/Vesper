@@ -183,7 +183,10 @@ function rain(scene,uniforms,renderer,exclude,reveal){
     float gold=exp(-.58*length(p-tl3));
     vw=weight;
     // A flake scatters the light it falls through evenly; a drop mostly forward.
-    tint=weight*(mix(vec3(.5,.72,.95),vec3(.6,.64,.72),snow)+lamp*mix(2.4+6.*back,3.6+1.6*back,snow)+gold*vec3(3.2,1.34,.32));
+    // Let unlit streaks recede between lights. Snow keeps its diffuse response.
+    float catchLight=smoothstep(.015,.21,rainLuma(lamp)+gold);
+    vec3 ambient=vec3(.5,.72,.95)*mix(.56,.92,catchLight);
+    tint=weight*(mix(ambient,vec3(.6,.64,.72),snow)+lamp*mix(3.1+6.8*back,3.6+1.6*back,snow)+gold*vec3(3.2,1.34,.32));
     vec2 dir=tl.xy*tip.z-tip.xy*tl.z;
     float dl=length(dir);
     vec2 ax=dl>1e-9?dir/dl:vec2(0.,1.); // on screen, from the tail toward the tip
@@ -278,7 +281,9 @@ function rain(scene,uniforms,renderer,exclude,reveal){
   void main(){
     // The sheet ends on the first surface below it; under a deck there is no sheet at all.
     float top=rainTop(wpos.xz);
-    float land=smoothstep(top-.5,top+4.,wpos.y);
+    float land=smoothstep(top-.5*rainSnow,top+4.,wpos.y);
+    // The roof alone misses a wind shadow beside a wall.
+    if(land>0.&&rainSnow<1.)land*=mix(rainReach3(wpos,rainLean.xy),1.,rainSnow);
     if(land<=0.)discard;
     // streaks: stretched noise that keeps its slant and runs downward with time
     float s=0.;
@@ -524,6 +529,7 @@ function dryShelter(scene){
     wetLight*=mix(.4,1.,rainLean.z); // r7-polish: Rain off: the street dries to a damp sheen
     wetLight*=1.-.8*rainCover; // snow: no wet sheen under it`)
   for(const k in rainU)if(!(k in m.uniforms))m.uniforms[k]=rainU[k]
+  m.defines.RAIN_SURFACE=1
   m.userData.rainDry=true;m.needsUpdate=true;n++
  }})
  if(typeof document!=='undefined')document.documentElement.dataset.rainDry=String(n)

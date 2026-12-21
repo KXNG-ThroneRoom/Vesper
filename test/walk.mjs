@@ -82,7 +82,9 @@ console.log('crescent ground x171..181',[171,172,173,174,175,176,178,180].map(x=
  console.log('crescent: closest approach to the cab lane',close.toFixed(2),'m');assert.ok(close>1.8)}
 console.log('node checks passed')
 
-// C. Browser.
+// C. Browser. feat/courier replaced the first-person walk in the game with third person anywhere
+// (src/foot.js); its browser checks live in test/foot.mjs. Run this part only against the old mode.
+if(!process.argv.includes('--first-person')){console.log('walk ok (browser part: see test/foot.mjs)');process.exit(0)}
 const {chromium}=await import('playwright-core')
 const {pathToFileURL}=await import('node:url')
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--mute-audio','--enable-gpu']})

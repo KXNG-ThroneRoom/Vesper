@@ -1,3 +1,4 @@
+import {surface,finish} from './surface.js'
 // Vesper — r6-under: the Undercity, the floor of the city (y -325 to about -150).
 // Old industrial brick under the towers, and a shanty town grown over it: back-to-back terraces
 // with chimney pots, makeshift sheds stacked on their roofs and up the tower bases, a rag market
@@ -21,6 +22,7 @@ import * as T from 'three'
 import {assemble} from './batch.js'
 import {createWorld} from './collision.js'
 import {lifeCollector,peopleMesh,motionMesh,fireMesh,fumesMesh} from './undercity-life.js'
+import {floorAirUniforms,floorAirUpdate} from './floor-air.js' // floor-air: the floor's drifting air reads the shared clock
 
 const G=-325
 // Sound and inspection anchors (score.js reads these).
@@ -33,12 +35,22 @@ export const UNDERCITY={
   station:[-9,-322,-430],
   refinery:[262,-300,-430],
   lifts:[],                        // [x, y0, z, y1] filled at build
+  // feat/bump: the small solid things on the floor the courier bumps into (src/bump.js), filled at
+  // build: {k:'fire'|'cart'|'barrels'|'crates'|'tub'|'slider', x,y,z, r (circle) or hx,hz (half box),
+  // h height; a slider also P, ph, dx (its kind-4 slide, src/undercity-life.js)}
+  props:[],
+  // feat/snap: every washing line, so the courier can break it (src/snap.js): {a, b, sag, v0, v1, cord,
+  // pieces:[{v0, v1, f, top}]}; v are vertex ranges in the undercity-motion mesh (cord: [v0, cord)).
+  lines:[],
 }
 
 export function undercity(scene,u,world){
+  if(u?.clock)Object.defineProperty(floorAirUniforms.busClock,'value',{get:()=>u.clock.value,set(){},configurable:true})
+  {const before=scene.onBeforeRender;scene.onBeforeRender=function(r,s,cam,...a){if(cam?.position)floorAirUpdate(cam.position.x,cam.position.y,cam.position.z);before?.call(this,r,s,cam,...a)}} // floor-air: the glows and shafts this eye sees
   const t0=(globalThis.performance??Date).now()
   const L=lifeCollector(),solids=[]
   UNDERCITY.lifts.length=0                   // rebuilt with each city (tests build several)
+  UNDERCITY.props.length=0;UNDERCITY.lines.length=0
   const g=assemble(d=>build(d,L,solids),u,'BUILDING')
   g.name='undercity';scene.add(g)
   const moving=new T.Group();moving.name='undercity-life'
@@ -63,7 +75,7 @@ function solidify(world,solids){
     lo[0]=Math.min(lo[0],x-w/2);lo[1]=Math.min(lo[1],y-h/2);lo[2]=Math.min(lo[2],z-d/2)
     hi[0]=Math.max(hi[0],x+w/2);hi[1]=Math.max(hi[1],y+h/2);hi[2]=Math.max(hi[2],z+d/2)})
   sc.add(m)
-  const mine=createWorld(sc).cast,prev=world.cast,still=world.still
+  const mine=createWorld(sc,{all:true}).cast,prev=world.cast,still=world.still // proxies: keep every box, however small
   const near=(a,b,r)=>!(Math.max(a.x,b.x)+r<lo[0]||Math.min(a.x,b.x)-r>hi[0]||Math.max(a.y,b.y)+r<lo[1]||
     Math.min(a.y,b.y)-r>hi[1]||Math.max(a.z,b.z)+r<lo[2]||Math.min(a.z,b.z)-r>hi[2])
   const join=base=>(a,b,r)=>{const h=base(a,b,r);if(!near(a,b,r))return h
@@ -74,9 +86,9 @@ function solidify(world,solids){
 }
 
 // ── palette ────────────────────────────────────────────────────────────────────────────────────
-const BRICK=[0x3e2820,0x46291f,0x37241e,0x4c2e22,0x3f2b25,0x42261c,0x332220,0x4a3226]
+const BRICK=[0x3e2820,0x46291f,0x37241e,0x4c2e22,0x3f2b25,0x42261c,0x332220,0x4a3226].map(c=>surface(c,finish.brick))
 const SLATE=[0x1d1f26,0x23252c,0x2a2a31,0x1b1c22,0x26282b]
-const SOOT=0x141418,IRON=0x23252c,DARK=0x0c0d11,WOOD=0x35281d,PLANK=0x4a3524,STONE=0x4a4540,CLAY=0x7a4a32
+const SOOT=0x141418,IRON=surface(0x23252c,finish.iron),DARK=0x0c0d11,WOOD=surface(0x35281d,finish.timber),PLANK=surface(0x4a3524,finish.timber),STONE=surface(0x4a4540,finish.masonry),CLAY=0x7a4a32
 const TIN=[0x4a3a30,0x5a4030,0x3c4044,0x6a3a22,0x464a48,0x55453a,0x3a3430,0x2e3536]
 const TARP=[0x2c4c52,0x5a2a2a,0x4a4a3a,0x3a2f45,0x6b5a3a,0x2a3a2c,0x552f22]
 const AWN=[0x7a2e24,0x8a6a32,0x2c4c52,0x5a3a2a,0x8c7a5a,0x6b2a2e,0x3e4a2a]
@@ -93,7 +105,7 @@ function build({box,quad,glow},L,solids){
   let seed=60613
   const R=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
   const rr=(a,b)=>a+(b-a)*R(),pick=a=>a[Math.floor(R()*a.length)],chance=p=>R()<p
-  const dim=(c,k)=>{const f=s=>Math.min(255,(c>>s&255)*k)|0;return f(16)<<16|f(8)<<8|f(0)}
+  const dim=(c,k)=>{const f=s=>Math.min(255,(c>>s&255)*k)|0;return surface(f(16)<<16|f(8)<<8|f(0),c>>>24)}
   const solid=(x,y,z,w,h,d)=>solids.push([x,y,z,w,h,d])
   // A quad facing n (front side matters only for its normal; batch quads are double sided).
   function oq(a,b,c,d,n,col,lit=false){
@@ -128,7 +140,7 @@ function build({box,quad,glow},L,solids){
   function bridge(a,b,sag=.35){
     const dx=b[0]-a[0],dz=b[2]-a[2],l=Math.hypot(dx,dz),nx=-dz/l*.45,nz=dx/l*.45,N=Math.max(2,Math.round(l/1.4))
     const P=(f,o=0,up=0)=>[a[0]+dx*f+nx*o,a[1]+(b[1]-a[1])*f-sag*Math.sin(Math.PI*f)+up,a[2]+dz*f+nz*o]
-    for(let i=0;i<N;i++){const f0=i/N,f1=(i+1)/N-.015,col=pick([PLANK,WOOD,0x3e2e20,0x4e3a28])
+    for(let i=0;i<N;i++){const f0=i/N,f1=(i+1)/N-.015,col=surface(pick([PLANK,WOOD,0x3e2e20,0x4e3a28]),finish.timber)
       oq(P(f0,-1),P(f1,-1),P(f1,1),P(f0,1),[0,1,0],col)
       for(const o of[-1,1])quad(P(f0,o,1),P(f1,o,1),P(f1,o,1.04),P(f0,o,1.04),0x1a1612)}
   }
@@ -157,7 +169,9 @@ function build({box,quad,glow},L,solids){
     glow(x,y+h+.1,z,4.5,0xff9a48,.55);L.flame(x,y+h+.15,z,.5,0xffc070,.5,5);L.flame(x,y+h,z,2.4,0xff9040,.35,0,[R(),0,0,0])
     L.lamp(x,y+h,z,14,0xffb070,1);pool(x,z,3.2)
   }
+  const prop=o=>UNDERCITY.props.push(o)
   function brazier(x,z,y=G,people=3){
+    prop({k:'fire',x,y,z,r:.5,h:1.4})
     box(x,y+.45,z,.75,.9,.75,0x2a1c16);box(x,y+.92,z,.85,.06,.85,0x6a3a22)
     for(const [a,b] of[[-.3,-.3],[.3,-.3],[-.3,.3],[.3,.3]])box(x+a,y+.1,z+b,.08,.2,.08,IRON)
     box(x,y+.98,z,.6,.08,.6,0xffa040)
@@ -167,11 +181,11 @@ function build({box,quad,glow},L,solids){
     for(let i=0;i<people;i++){const a=i/people*6.283+R(),r=rr(1.1,1.5)
       L.person(x+Math.cos(a)*r,y,z+Math.sin(a)*r,chance(.2)?8:0,{yaw:Math.atan2(-Math.cos(a),-Math.sin(a))})}
   }
-  function crates(x,z,n=3,y=G){for(let i=0;i<n;i++){const s=rr(.45,.85);box(x+rr(-.7,.7),y+s/2+(i>2?.75:0),z+rr(-.6,.6),s,s,s,pick([0x4a3524,0x5a4028,0x3a2c22,0x3d4a44,0x47331f]))}}
-  function barrels(x,z,n=3,y=G){for(let i=0;i<n;i++){const bx=x+rr(-.8,.8),bz=z+rr(-.8,.8);cyl(bx,y,bz,.33,.9,6,pick([0x3a2a1e,0x2a2c30,0x4a2a1a]),true)}}
+  function crates(x,z,n=3,y=G){prop({k:'crates',x,y,z,r:1,h:n>3?1.6:.9});for(let i=0;i<n;i++){const s=rr(.45,.85);box(x+rr(-.7,.7),y+s/2+(i>2?.75:0),z+rr(-.6,.6),s,s,s,pick([0x4a3524,0x5a4028,0x3a2c22,0x3d4a44,0x47331f]))}}
+  function barrels(x,z,n=3,y=G){prop({k:'barrels',x,y,z,r:1.1,h:.9});for(let i=0;i<n;i++){const bx=x+rr(-.8,.8),bz=z+rr(-.8,.8);cyl(bx,y,bz,.33,.9,6,pick([0x3a2a1e,0x2a2c30,0x4a2a1a]),true)}}
   // a handcart, left where it stopped
   function cart(x,z,along=1,y=G){
-    const ax=along>0;box(x,y+.75,z,ax?2:1.2,.12,ax?1.2:2,PLANK);
+    const ax=along>0;prop({k:'cart',x:x+(ax?.4:0),y,z:z+(ax?0:.4),hx:ax?1.6:.62,hz:ax?.62:1.6,h:1.4});box(x,y+.75,z,ax?2:1.2,.12,ax?1.2:2,PLANK);
     box(x+(ax?0:.58),y+.95,z+(ax?.58:0),ax?2:.06,.35,ax?.06:2,WOOD);box(x-(ax?0:.58),y+.95,z-(ax?.58:0),ax?2:.06,.35,ax?.06:2,WOOD)
     for(const s of[-1,1]){const wx=x+(ax?0:s*.66),wz=z+(ax?s*.66:0);disc(wx,y+.45,wz,.45,ax?'z':'x',0x2a2018,10)}
     box(x+(ax?1.6:0),y+.6,z+(ax?0:1.6),ax?1.4:.08,.06,ax?.08:1.4,WOOD)
@@ -274,9 +288,9 @@ function build({box,quad,glow},L,solids){
   function shack(F,u,y,t,w,h,d,o={}){
     const mat=R(),tc=t-d/2
     // walls: corrugated sheet, planks, tarp over a frame, or a scrap patchwork
-    const base=mat<.38?pick(TIN):mat<.66?pick([PLANK,WOOD,0x3e2e20,0x4e3a28,0x5a4434]):mat<.82?pick(TARP):pick(SCRAP)
+    const base=mat<.38?pick(TIN):mat<.66?surface(pick([PLANK,WOOD,0x3e2e20,0x4e3a28,0x5a4434]),finish.timber):mat<.82?pick(TARP):pick(SCRAP)
     F.b(u,y+h/2,tc,w,h,d,base)
-    if(w>2.4&&d>2.4&&h>2)F.s(u,y+h/2,tc,w,h,d)
+    F.s(u,y+h/2,tc,w,h,d) // every shed is solid, small ones too (the courier walked into them)
     if(mat<.38){for(let k=-w/2+.25;k<w/2;k+=rr(.35,.6))F.r(u+k,y+.05,.06,h-.1,dim(base,.7),false,t+.02)}            // ribs of the sheet
     else if(mat<.66){for(let yy=y+.35;yy<y+h;yy+=rr(.28,.4))F.r(u,yy,w-.05,.04,dim(base,.65),false,t+.02)}         // plank seams
     // patches: tarp, a door from somewhere else, a sheet of another metal
@@ -337,7 +351,10 @@ function build({box,quad,glow},L,solids){
     const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],Ln=Math.hypot(dx,dz),ux=dx/Ln,uz=dz/Ln
     const P=f=>[a[0]+dx*f,a[1]+dy*f-sag*Math.sin(Math.PI*f),a[2]+dz*f]
     const N=Math.max(3,Math.round(Ln/2))
-    for(let i=0;i<N;i++){const p=P(i/N),q=P((i+1)/N);quad(p,q,[q[0],q[1]+.03,q[2]],[p[0],p[1]+.03,p[2]],0x0c0d12)}
+    // the cord rides in the motion mesh (kind 0, still) so a broken line can take it down with it
+    const V=()=>L.motion.P.length/3,rec={a,b,sag,v0:V(),cord:0,v1:0,pieces:[]}
+    for(let i=0;i<N;i++){const p=P(i/N),q=P((i+1)/N);L.mquad(p,q,[q[0],q[1]+.03,q[2]],[p[0],p[1]+.03,p[2]],0x0c0d12,[0,0,0,0],[0,0,0,0])}
+    rec.cord=V();UNDERCITY.lines.push(rec)
     // a cloth panel: top-left p, top-right q (on the line), drop to hl/hr, inset of the bottom edge
     const along=(v,k)=>[v[0]+ux*k,v[1],v[2]+uz*k]
     const piece=(p,q,hl,hr,col,B,inL=0,inR=0,wt=1,top=0)=>{
@@ -346,7 +363,7 @@ function build({box,quad,glow},L,solids){
       L.mquad(p,q,ql,pl,col,A,B,[A0,A0,A,A0,A,A])
     }
     for(let f=rr(.03,.1);f<.95;){
-      const kind=R(),c=pick(cols)
+      const kind=R(),c=pick(cols),s0=V()
       let w
       if(kind<.34){                                    // shirt, pegged by the tail; sleeves hang beside it
         w=rr(.5,.62);const fw=w/Ln;if(f+fw>.97)break
@@ -371,8 +388,10 @@ function build({box,quad,glow},L,solids){
         const p=P(f),q=P(f+fw),B=[(p[0]+q[0])/2,(p[1]+q[1])/2,(p[2]+q[2])/2,0],h=rr(.25,.7)
         piece(p,q,h,h*rr(.8,1.1),c,B,rr(0,.05),rr(0,.05))
       }
+      if(V()>s0)rec.pieces.push({v0:s0,v1:V(),f:f+w/Ln/2,top:P(f+w/Ln/2)})
       f+=w/Ln+rr(.01,.06)
     }
+    rec.v1=V()
   }
   // ── market ────────────────────────────────────────────────────────────────────────────────────
   // A stall knocked together from what was to hand: crooked poles, a sagging patched cover tipped
@@ -381,10 +400,10 @@ function build({box,quad,glow},L,solids){
   function stall(x,z,yaw,o={}){
     const P=rot(x,z,yaw),w=o.w??rr(1.6,4.2),d=rr(1.2,2.4),h=rr(1.9,2.9),hb=h+rr(.2,.7),lean=rr(-.07,.07)
     const fx=Math.cos(yaw),fz=Math.sin(yaw),nx=-fz,nz=fx                 // u axis and the front normal
-    const post=(u,t,hh)=>{const q=P(u,G,t);obox(q[0],G,q[2],.1,hh,.1,yaw+rr(-.1,.1),pick([WOOD,0x2e2218,0x3e2e20]),lean+rr(-.04,.04))}
+    const post=(u,t,hh)=>{const q=P(u,G,t);obox(q[0],G,q[2],.1,hh,.1,yaw+rr(-.1,.1),surface(pick([WOOD,0x2e2218,0x3e2e20]),finish.timber),lean+rr(-.04,.04))}
     post(-w/2,0,h);post(w/2,0,h);post(-w/2,-d,hb);post(w/2,-d,hb)
     // the counter: planks on trestles or a cart bed, a skirt of sacking to the ground
-    {const q=P(rr(-.1,.1),G,-.35);obox(q[0],G+rr(.72,.9),q[2],w*rr(.85,1),.1,.7,yaw+rr(-.05,.05),pick([PLANK,0x5a4030,0x3e3026]))
+    {const q=P(rr(-.1,.1),G,-.35);obox(q[0],G+rr(.72,.9),q[2],w*rr(.85,1),.1,.7,yaw+rr(-.05,.05),surface(pick([PLANK,0x5a4030,0x3e3026]),finish.timber))
      obox(q[0],G,q[2],w*.9,rr(.7,.85),.55,yaw,pick(FAB),0,false)}
     // the cover: two or three patched panels, sagging in the middle, the front edge low
     const panels=1+Math.floor(R()*3),yf=G+h-rr(.1,.35),yb=G+hb,sag=rr(.08,.35)
@@ -700,8 +719,8 @@ function build({box,quad,glow},L,solids){
      for(let k=0;k<14;k++){const a=R()*6.283,r=rr(2,8);box(sx+Math.cos(a)*r,G+(9-r)*.85+.2,sz+Math.sin(a)*r,rr(.8,2.4),.1,rr(.3,.8),pick([0xff6a20,0xc04a18,0xff8a30]))}
      L.flame(sx,G+5,sz,9,0xff4a10,.45,0,[R(),0,0,0]);glow(sx,G+6,sz,10,0xff5a20,.35);L.fume(sx+2,G+8,sz,1.6,1,.6)
      for(let x=120;x<170;x+=2)box(x,G+.08,-386,2,.08,1.6,0x3a302a);for(const s of[-.5,.5])box(145,G+.15,-386+s,50,.08,.1,0x5a5048)
-     for(let k=0;k<3;k++){const wx=150+k*4.5;box(wx,G+1.1,-386,3.6,1.6,1.8,0x2a2a2e);box(wx,G+.4,-386,3,.6,1.4,DARK)}
-     L.mbox(167,G+1.6,-386,2.4,2,2,0x3a3430,[4,60,.1,0],[-40,0,0,0])}
+     for(let k=0;k<3;k++){const wx=150+k*4.5;prop({k:'tub',x:wx,y:G,z:-386,hx:1.8,hz:.9,h:1.9});box(wx,G+1.1,-386,3.6,1.6,1.8,0x2a2a2e);box(wx,G+.4,-386,3,.6,1.4,DARK)}
+     L.mbox(167,G+1.6,-386,2.4,2,2,0x3a3430,[4,60,.1,0],[-40,0,0,0]);prop({k:'slider',x:167,y:G+.6,z:-386,hx:1.2,hz:1,h:2,P:60,ph:.1,dx:-40})}
     // gas lamps and the works' people walking the street at the gate
     for(const [x,z] of[[64,-440],[64,-420],[64,-400],[64,-380],[64,-362],[108,-366],[108,-447],[214,-392]])gasLamp(x,z,4.8)
     for(let k=0;k<12;k++){const m=R();L.person(rr(60,74),G,rr(-440,-360),m<.6?1:m<.75?6:5,{len:rr(10,40),dir:[0,1],yaw:0})}
@@ -714,6 +733,9 @@ function build({box,quad,glow},L,solids){
     for(const [x,z,r,h] of cols){
       cyl(x,G,z,r,h,12,0x3a3c40,false,r,[[h*.25,.35,0x5a5048],[h*.5,.35,0x5a5048],[h*.75,.35,0x5a5048]]);dome(x,G+h,z,r,r*.6,12,0x46484c)
       solid(x,G+h/2,z,r*2,h,r*2)
+      // Warm catwalk bounce from the yard side. Keep the outer faces and bases in shadow.
+      const yardSide=x>260?-1:1
+      L.lamp(x+yardSide*(r+1),G+h-7,z+2.5,16,0xff9144,.8*r)
       for(let y=G+8;y<G+h;y+=9){cyl(x,y,z,r+1.1,.18,12,0x2a2622,true,r+1.1)
         for(let k=0;k<12;k+=3){const a=k/12*6.283;box(x+Math.cos(a)*(r+1),y+.5,z+Math.sin(a)*(r+1),.06,1,.06,IRON)}
         if(chance(.5))glow(x+r+1,y+1.5,z,1.3,0xfff0c0,.5)}
@@ -772,7 +794,8 @@ function build({box,quad,glow},L,solids){
         while(u<uMax-1.6){
           const w=rr(1.8,3.8)
           if(k<LV-1&&u-lastGap>14&&chance(.22)){            // a stair cut up to the next step
-            for(let n=0;n<8;n++)F.b(u+.7,yy+(n+.5)*H/8,-.3-n*STEP/8,1.4,H/8*(n+1),STEP/8,pick([STONE,0x3a3530,0x2e2a26]))
+            for(let n=0;n<8;n++){F.b(u+.7,yy+(n+.5)*H/8,-.3-n*STEP/8,1.4,H/8*(n+1),STEP/8,pick([STONE,0x3a3530,0x2e2a26]))
+              F.s(u+.7,yy+(n+.5)*H/8,-.3-n*STEP/8,1.4,H/8*(n+1),STEP/8)} // the steps are solid: a stair the courier climbs
             lastGap=u;u+=1.8;continue}
           const d=rr(2.6,STEP-.6),h=rr(2.1,H-.05),jut=rr(-1.2,.6)
           if(chance(.94)){shack(F,u+w/2,yy,jut,w,h,d+jut,{strut:jut>.2&&k>0?H*.8:0})

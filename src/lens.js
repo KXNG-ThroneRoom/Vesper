@@ -1,9 +1,11 @@
+import {createDepthPass} from './depth-pass.js'
 import * as T from 'three'
 import {rainU,rainGLSL} from './rain.js' // r6-rain: the rain map (wet ground only where it rains)
 
 // Only radiance and colour grading belong here. A uniformly lit frame must
 // stay uniform. All brush placement happens before the scene is projected.
 export function lens(renderer){
+ const renderWithDepth=createDepthPass(renderer)
  // MSAA is decided by the quality ladder (src/quality.js); retina buffers run without it.
  const frame=new T.WebGLRenderTarget(1,1,{samples:0})
  frame.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
@@ -11,7 +13,8 @@ export function lens(renderer){
  const haze=new T.WebGLRenderTarget(1,1,{depthBuffer:false})
  const cam=new T.Camera()
  const uniforms={eye:{value:new T.Matrix4()},project:{value:new T.Matrix4()},unproject:{value:new T.Matrix4()},depthView:{value:frame.depthTexture},clipRange:{value:new T.Vector2()},frame:{value:frame.texture},lights:{value:lights.texture},
-                 haze:{value:haze.texture},pixel:{value:new T.Vector2()}}
+                 haze:{value:haze.texture},pixel:{value:new T.Vector2()},
+                 airLens:{value:new T.Vector2()},airTime:{value:0}} // air.js: dive pressure (vignette) and the dance of colour at extreme dive speed
  Object.assign(uniforms,rainU) // r6-rain
  const plane=new T.PlaneGeometry(2,2)
  function pass(source){
@@ -141,13 +144,20 @@ export function lens(renderer){
      if(gap>0. && t*dir.y>(street?-324.-p.y:.9)){
        if(gap>1.5+t-prev)break;
        float lo=prev,hi=t;
-       for(int j=0;j<3;j++){
+       for(int j=0;j<5;j++){
          vec4 m=project*vec4(local+path*((lo+hi)*.5),1.);
          uv=.5+.5*m.xy/m.w;
          if(m.w>rangeAt(uv))hi=(lo+hi)*.5;else lo=(lo+hi)*.5;
        }
+       // Sample the hit side of the final interval, never the last test
+       // (which can be sky). Fade false hits across depth discontinuities.
+       vec4 hit=project*vec4(local+hi*path,1.);
+       uv=.5+.5*hit.xy/hit.w;
+       edge=min(uv,1.-uv);
+       float error=max(0.,hit.w-rangeAt(uv));
+       float confidence=1.-smoothstep(.24,.95,error);
        vec3 image=texture2D(frame,uv).rgb;
-       float mask=smoothstep(0.,.1,min(edge.x,edge.y))*(1.-smoothstep(49.,95.,z));
+       float mask=confidence*smoothstep(0.,.1,min(edge.x,edge.y))*(1.-smoothstep(49.,95.,z));
        float fresnel=1.-dir.y;
        float k=mask*mix(.14+.56*wet,.9,pool)*(.3+.7*fresnel)*dry;
        return mix(paint*(1.-.18*pool),image*vec3(.95,.95,1.),k)+sheen*(1.+3.*luma(image));
@@ -165,14 +175,31 @@ export function lens(renderer){
    return (horizon(vec2(r.x,0.),z,d)+horizon(vec2(0.,r.y),z,d)
      +horizon(r*.32,z,d*.45)+horizon(r*vec2(-.32,.32),z,d*.45))*(1.-smoothstep(180.,410.,z));
  }
+ // air.js: at extreme dive speed from altitude the colours dance a little: a fringe growing to the
+ // edges, a slow hue and saturation breathing, city lights smeared toward the centre of the dive.
+ uniform vec2 airLens;
+ uniform float airTime;
+ vec3 airDance(vec3 c,float k){
+   vec2 d=st-.5;float e=dot(d,d);
+   vec2 o=d*e*k*.035;
+   c.r=mix(c.r,texture2D(frame,st+o).r,.85);c.b=mix(c.b,texture2D(frame,st-o).b,.85);
+   vec3 smear=vec3(0.);
+   for(int i=1;i<=4;i++)smear+=texture2D(lights,st-d*float(i)*.035*k).rgb;
+   c+=smear*(.22*k);
+   float l=luma(c),ph=airTime*1.9+d.x*3.1-d.y*2.3;
+   c=mix(vec3(l),c,1.+.16*k*sin(airTime*1.3+e*6.));
+   float a=.07*k*sin(ph);vec3 kk=vec3(.57735);float ca=cos(a);
+   return c*ca+cross(kk,c)*sin(a)+kk*dot(kk,c)*(1.-ca);
+ }
  void main(){
    vec3 c=puddles(texture2D(frame,st).rgb);
-   float occlusion=min(.55,contact()*.21)*(1.-smoothstep(.24,.65,luma(c)));
+   if(airLens.y>.002)c=airDance(c,airLens.y);
+   float occlusion=min(.47,contact()*.19)*(1.-smoothstep(.24,.65,luma(c)));
    c*=1.-occlusion*vec3(1.,.93,.84);
    vec3 bloom=vec3(0.);
    for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)
      bloom+=texture2D(lights,st+vec2(float(i),float(j))*5.*pixel).rgb;
-   vec3 glow=bloom*(.48/9.)+texture2D(haze,st).rgb*.62;
+   vec3 glow=bloom*(.49/9.)+texture2D(haze,st).rgb*.51;
    c+=glow*(1.-.55*min(c,1.));
    float l=luma(c);
    c=max(mix(vec3(l),c,1.1+.25*(1.-smoothstep(0.,.2,l))),0.);
@@ -187,10 +214,13 @@ export function lens(renderer){
    float sh=mx<.76?mx:.76+.24*(1.-exp(-(mx-.76)*4.2));
    c*=sh/max(mx,1e-4);
    c=mix(c,vec3(1.,.94,.82)*sh,.4*smoothstep(.9,1.,sh));
+   if(airLens.x>.002)c*=1.-.32*airLens.x*smoothstep(.18,.75,length((st-.5)*vec2(1.3,1.)));
    gl_FragColor=vec4(c+vec3(.005,.007,.014),1.);
  }`)
  return {
   frame,
+  air:{lens:uniforms.airLens,time:uniforms.airTime}, // air.js
+  depth:renderWithDepth, // far-field: its cutByDepth switch is the A/B for the colour-pass twins
   resize(w,h,samples=0){
    if(frame.samples!==samples){frame.samples=samples;frame.dispose()}
    frame.setSize(w,h)
@@ -198,13 +228,15 @@ export function lens(renderer){
    haze.setSize(Math.ceil(w/16),Math.ceil(h/16))
    uniforms.pixel.value.set(1/w,1/h)
   },
-  render(scene,camera){
+  render(scene,camera,useDepth=true){
    camera.updateMatrixWorld() // r6-rain: this frame's pose (it was a frame stale; the wet ground needs exact world positions)
    uniforms.eye.value.copy(camera.matrixWorld)
    uniforms.project.value.copy(camera.projectionMatrix)
    uniforms.unproject.value.copy(camera.projectionMatrixInverse)
    uniforms.clipRange.value.set(camera.near,camera.far)
-   renderer.setRenderTarget(frame);renderer.render(scene,camera)
+   renderer.setRenderTarget(frame)
+   if(useDepth)renderWithDepth(scene,camera)
+   else renderer.render(scene,camera) // single-pass reference for visual checks
    renderer.setRenderTarget(lights);renderer.render(highlight,cam)
    renderer.setRenderTarget(haze);renderer.render(scatter,cam)
    renderer.setRenderTarget(null);renderer.render(finish,cam)

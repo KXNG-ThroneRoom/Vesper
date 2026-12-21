@@ -1,12 +1,14 @@
 import {pigmentGLSL} from './pigment.js'
 import {cloudsUniform,seaGLSL} from './clouds.js'
 import {hotel} from './hotel.js'
+import {finish} from './surface.js'
 import {glass} from './glass.js'
 import {illumination} from './lighting.js'
 import {stone} from './stone.js'
 import * as T from 'three'
 import {randomSequence} from './batch.js'
-import {busGLSL} from './bus.js'
+import {busGLSL,busSeaShare} from './bus.js'
+import {archGLSL} from './avenue.js'
 
 export function brush(){
  const r=randomSequence(57), data=new Uint8Array(256*256*4)
@@ -179,8 +181,16 @@ export function sky(uniforms){
 }
 
 export function paint(uniforms,boxes,kind){
+ busSeaShare(uniforms) // far-field: the shared deck for every other bus() module
  return new T.ShaderMaterial({uniforms,defines:{[kind]:1,...(boxes?{BOXES:1}:{}),...(!boxes&&kind==="BUILDING"?{PANES:1}:{})},side:boxes?T.FrontSide:T.DoubleSide,
  vertexShader:`
+ // far-field: the depth prepass and the colour pass are separate programs built from this one
+ // source; invariant makes them land on the same depth, so the colour pass can test EQUAL.
+ invariant gl_Position;
+ #ifdef FINISH
+ attribute float finishId;
+ flat varying float surfaceId;
+ #endif
  varying vec3 world,hue,assetP;
  flat varying vec3 assetN,worldN;
  varying float glassy;
@@ -192,6 +202,9 @@ export function paint(uniforms,boxes,kind){
  attribute vec3 paneId;varying vec3 pane;
  #endif
  ${boxes?'':'attribute vec3 tint;'}
+ #ifdef STRIP
+ attribute vec3 across;uniform float stripPx;varying float cover;
+ #endif
  void main(){
    ${boxes?`assetP=(instanceMatrix*vec4(position,1.)).xyz;
    hue=instanceColor*(1.-abs(normal.x)*.33+normal.y*.25);
@@ -201,27 +214,46 @@ export function paint(uniforms,boxes,kind){
    lp=position*2.*ext; bn=normal; org=instanceMatrix[3].xyz; mid=(modelMatrix*vec4(org,1.)).xyz;`:`assetP=position; hue=tint; glassy=step(.99,tint.r);`}
    // Boxes bake dimensions into instanceMatrix. Stop before modelMatrix
    // so the paint moves with the whole assembly, including moving trains.
+   #ifdef FINISH
+    surfaceId=finishId;
+   #endif
    assetN=normal;
    worldN=mat3(modelMatrix)*normal;
    vec4 pos=modelMatrix*vec4(assetP,1.);
+   #ifdef STRIP
+   {
+    // A gilt line narrower than a pixel lands on a pixel centre in one frame and misses it in the
+    // next: it crawls and flashes. Keep its apparent width at ~1.2 px and dim it by how much of
+    // that it really covers (cover), so a far line reads as a steady, fainter one.
+    vec3 hw=mat3(modelMatrix)*across;
+    vec3 V=normalize(cameraPosition-pos.xyz);
+    float seen=max(length(hw-dot(hw,V)*V),1e-4);          // half-width as seen, after foreshortening
+    float need=.6*max(-(viewMatrix*pos).z,.01)*stripPx;    // 0.6 px at this depth
+    float f=clamp(need/seen,1.,6.);
+    pos.xyz+=hw*(f-1.);cover=1./f;
+   }
+   #endif
    world=pos.xyz;
    #ifdef PANES
     pane=paneId;
    #endif
    gl_Position=projectionMatrix*viewMatrix*pos;
  }`,
- fragmentShader:'#define BUS_PAINT 1\n'+busGLSL+noise+seaGLSL+illumination+stone+glass+hotel+pigmentGLSL+`
+ fragmentShader:'#define BUS_PAINT 1\n'+busGLSL+noise+seaGLSL+illumination+stone+glass+hotel+pigmentGLSL+archGLSL+`
  varying vec3 world,hue,assetP;
  flat varying vec3 assetN,worldN;
  varying float glassy;
  uniform vec3 hotelOrigin;
  uniform float sightline;
  #ifdef BOXES
- varying vec3 lp,ext,bn;
+ varying vec3 lp,bn;
  flat varying vec3 org,mid;
  #endif
  #ifdef PANES
  varying vec3 pane;
+ #endif
+ #ifdef STRIP
+ varying float cover;
  #endif
  #ifndef BUILDING
  // Gouache on the near forms: long loaded pulls down each face, a finer
@@ -268,7 +300,7 @@ export function paint(uniforms,boxes,kind){
  vec3 skinWall(vec3 c,vec3 N){
   bool fx=ext.x<ext.z;
   float th=fx?ext.x:ext.z;
-  if(th>.03||abs(fx?bn.x:bn.z)<.5)return c;
+  if(surfaceId!=0.||th>.03||abs(fx?bn.x:bn.z)<.5)return c;
   float code=clamp((2.*th-.012)/.02,0.,.9999)*25.;
   float rh=floor(code/5.),mi=floor(mod(code,5.)),own=fract(code);
   float S=fx?ext.z:ext.x,u=fx?lp.z:lp.x,t=lp.y+ext.y;
@@ -298,6 +330,26 @@ export function paint(uniforms,boxes,kind){
   float hb=h1(vec2(bid,3.)+sd);
   // Panes: one, a wide ribbon, or a pair; the warehouse keeps most bays blind.
   float paired=rh>1.5&&rh<3.5?1.:0.;
+  // The room under this bay (its lamp tints the far average too).
+  float hr=h1(vec2(bid*1.7,fid)+sd+13.); // (was bid*1.7+dx*.0: dx is finite, so the same)
+  // Wake: rooms near the courier come on (feat wake); the far average follows the same share.
+  float wuc=(bid+.5)*bw-F,wtc=base+(fid+.5)*fl;
+  float wk=wake(mid+vec3(fx?0.:wuc,wtc-ext.y,fx?wuc:0.));
+  wk=max(wk,.9*step(.955,fract(own*61.3+rh*.17)));
+  float litW=lit*mix(.12,3.2,wk);
+  // Class sets the lamp: tenement ember, office cream, champagne high up; the odd cold room.
+  vec3 lamp=mix(vec3(1.,.72,.42),vec3(1.,.55,.28),poor);
+  lamp=mix(lamp,vec3(1.,.9,.74),rich);
+  lamp=mix(lamp,vec3(.78,.86,1.),step(.93,hr));
+  lamp*=.8+.4*fract(hr*7.3);
+  // Far off, the drawing settles into the wall's average: stone, a sprinkle of warm rooms.
+  float far=smoothstep(.12,.45,max(px.y/ph,px.x/(2.*pw)));
+  vec3 avg=c*(1.06)+lamp*vec3(1.,.8,.56)*min(litW,.8)*.55*(pw*ph*2.*(1.+paired))/(bw*fl)*field;
+  // far-field: past that point the elevation below is wholly replaced by the average, so skip it.
+  // Same result, bit for bit; FULL_DETAIL keeps the long way.
+  #ifndef FULL_DETAIL
+  if(far>=1.)return avg;
+  #endif
   float dx=paired>.5?abs(bx)-(rh>2.5?.18:.22)*bw:bx;
   float wy0=rh>2.5&&rh<3.5?.9:fl*.32,wyc=wy0+ph*.5;
   float open=(rh>3.5?step(.68,hb):1.)*(1.-isStair);
@@ -306,13 +358,7 @@ export function paint(uniforms,boxes,kind){
   float darkFloor=step(h1(vec2(fid,7.)+sd),dark);
   float runLen=2.+floor(h1(vec2(fid,3.)+sd)*6.);
   float runId=floor((bid+floor(h1(vec2(fid,9.)+sd)*7.))/runLen);
-  float hr=h1(vec2(bid*1.7+dx*.0,fid)+sd+13.);
-  float on=step(h1(vec2(runId,fid)+sd+11.),lit*1.25)*(1.-darkFloor)*step(.14,hr);
-  // Class sets the lamp: tenement ember, office cream, champagne high up; the odd cold room.
-  vec3 lamp=mix(vec3(1.,.72,.42),vec3(1.,.55,.28),poor);
-  lamp=mix(lamp,vec3(1.,.9,.74),rich);
-  lamp=mix(lamp,vec3(.78,.86,1.),step(.93,hr));
-  lamp*=.8+.4*fract(hr*7.3);
+  float on=step(h1(vec2(runId,fid)+sd+11.),litW*1.25)*(1.-darkFloor*(1.-.7*wk))*step(.14,hr);
   // Stair core: small panes half a floor up, burning low all night.
   float sz=(t-base)/fl+.5,sid=floor(sz),sy=(sz-sid)*fl;
   float stair=isStair*field*step(0.,sid)*step(sid,nf-1.)*COVER(abs(bx)-.42,px.x)*COVER(abs(sy-fl*.5)-fl*.28,px.y);
@@ -335,20 +381,17 @@ export function paint(uniforms,boxes,kind){
   // Glass: dark panes hold the sky; lit panes open on a room.
   vec2 cid=vec2(bid+step(0.,bx)*.5*paired,fid);
   float hw=h1(cid+sd*1.7+3.);
-  vec3 Rv=reflect(-V,normalize(N+.12*(fract(hw*vec3(1.,7.3,13.1))-.5)));
-  vec3 glassC=c*.3+gloom(Rv)*(.04+.42*pow(1.-nv,5.));
+  float recess=smoothstep(0.,.27+px.x,pw-dx)*smoothstep(0.,.24+px.y,wy0+ph-fy);
+  vec3 glassC=c*.3+paneSky(V,N,hw)*(.56+.44*recess);
   vec2 q=vec2((dx+pw)/(2.*pw),(fy-wy0)/ph);
   if(rh>.5&&rh<1.5)glassC*=1.-.7*COVER(abs(fract(q.x*pw/.72)-.5)*1.44-.03,px.x);
-  vec3 room=windowLight(lamp*vec3(1.,.86,.66),vec3(q,1.+hw),world,N);
+  vec3 room=windowLight(lamp*mix(vec3(.82),vec3(1.24,1.12,.94),wk)*vec3(1.,.86,.66),vec3(q,1.+hw),world,N);
   s=mix(s,mix(glassC,room,on),pane);
   vec2 qs=vec2(bx/.84+.5,(sy-fl*.22)/(fl*.56));
   vec3 stairRoom=windowLight(vec3(.72,.5,.28),vec3(qs,2.+sid*.13),world,N);
   s=mix(s,mix(glassC,stairRoom,stairOn),stair);
   // The lamp spills onto the sill and no further.
   s+=lamp*.06*on*open*valid*(1.-pane)*exp(-2.6*length(max(vec2(abs(dx)-pw,abs(fy-wyc)-ph*.5),0.)));
-  // Far off, the drawing settles into the wall's average: stone, a sprinkle of warm rooms.
-  float far=smoothstep(.12,.45,max(px.y/ph,px.x/(2.*pw)));
-  vec3 avg=c*(1.06)+lamp*vec3(1.,.8,.56)*lit*.55*(pw*ph*2.*(1.+paired))/(bw*fl)*field;
   return mix(s,avg,far);
  }
  #endif
@@ -431,10 +474,13 @@ export function paint(uniforms,boxes,kind){
   vec2 cid=vec2(bid,fid);
   float hw=h1(cid+sd*1.7+3.),hc=h1(floor(cid/vec2(3.,4.))+sd+11.);
   vec3 Rv=reflect(-V,normalize(N+.12*(fract(hw*vec3(1.,7.3,13.1))-.5)));
-  vec3 glassC=s*.32+gloom(Rv)*(.035+.4*pow(1.-nv,5.));
+  vec3 glassC=s*.32+gloom(Rv)*(.035+.4*pow(1.-nv,5.)+filmWet*(.12+.34*pow(1.-nv,2.)));
   // A few rooms are lit, gathered in neighbourhoods; the stair burns low all night.
   float crisp=1.-smoothstep(.3,.8,max(px.x/bw,px.y/FL));
-  float p=mix(.012+.26*hc*hc*hc,.6,stair);
+  float wuc=(bid+.5)*bw-F,wtc=AT+(fid+.5-.5*stair)*FL;
+  float wk=wake(mid+vec3(flank?0.:wuc,ext.y-wtc,flank?wuc:0.));
+  wk=max(wk,.9*step(.955,fract(K.x*53.1+K.z*7.9)));
+  float p=mix(.004+.6*wk,.6,stair);
   // r4-facades: rooms keep hours in runs along a floor, and some storeys are dark from end to end.
   float runL=2.+floor(h1(vec2(fid,3.)+sd)*6.);
   float hr=h1(vec2(floor((bid+floor(h1(vec2(fid,9.)+sd)*7.))/runL),fid)+sd+21.);
@@ -452,8 +498,11 @@ export function paint(uniforms,boxes,kind){
   float drape=smoothstep(.35,.95,abs(qi.x)+.2*a)*(1.-stair);
   float blind=step(.5,e)*smoothstep(-px.y,px.y,(q.y-.9+1.2*f)*wh)*(1.-stair);
   float bar=max(COVER(abs(bx)-.045,px.x)*(1.-pair),COVER(abs(q.y-.3)*wh-.045,px.y))*.09/(.09+max(px.x,px.y));
-  vec3 room=warm*lamp*(.4+.7*a)*(1.-.5*drape)*(1.-.5*blind)*(1.-.8*bar);
-  s=mix(s,mix(glassC,room+.5*glassC,on),pane);
+  vec3 room=warm*mix(mix(vec3(.82),vec3(1.24,1.12,.94),wk),vec3(1.),stair)*lamp*(.4+.7*a)*(1.-.5*drape)*(1.-.5*blind)*(1.-.8*bar);
+  // Preserve the original reflection over occupied rooms.
+  float recess=smoothstep(0.,.26+px.x,-wx)*smoothstep(0.,.24+px.y,-wy);
+  vec3 darkGlass=s*.32+paneSky(V,N,hw)*(.56+.44*recess);
+  s=mix(s,mix(darkGlass,room+.5*glassC,on),pane);
   // The lamp spills onto sill and reveal, and no further.
   float spill=on*(1.-pane)*exp(-2.4*length(max(vec2(wx,wy),0.)))
     *clamp((bw-2.*abs(bx)),0.,1.)*clamp(2.*(YC-abs(fy-YC)),0.,1.);
@@ -469,9 +518,11 @@ export function paint(uniforms,boxes,kind){
  }
  #endif
  void main(){
-  #ifdef AVENUE
-    // The railway runs through the vaulted bases of the tower blocks.
-    if(world.y < -290. - .05*world.x*world.x && abs(world.x)<16. && world.z > -175.)discard;
+  #if defined(AVENUE)&&!defined(CUT_BY_DEPTH)
+    // The tram avenue runs through the vaulted bases of the tower blocks (src/avenue.js: the same
+    // arch is a collision void and is lined with stone, so the cut is a vault, not a missing base).
+    // (CUT_BY_DEPTH: the depth prepass made this cut; see src/depth-pass.js.)
+    if(avenueCut(world))discard;
   #endif
   float dist=distance(world,cameraPosition);
   // The cloud sea between the eye and this surface. Stone lost inside the deck is
@@ -497,7 +548,18 @@ export function paint(uniforms,boxes,kind){
     // A gilded ledge reflects sky on its horizontal lip. Only its narrow
     // upright edge reads as a gold stripe when looking down the shaft.
     vec3 baseColor=mix(tone,tone*.19+vec3(.008,.019,.024),smoothstep(.8,.99,N.y));
-    c=material(baseColor,world,N,dist);
+    filmWet=rainFilm(world,N,dist);
+    #if defined(FINISH) && defined(PANES)
+     if(surfaceId==${finish.glass}.&&pane.z==0.){
+      vec2 inset=min(pane.xy,1.-pane.xy);
+      float reveal=smoothstep(0.,.09,min(inset.x,inset.y));
+      float seed=dot(world,N)*.13;
+      c=(tone*(.22+.25*pane.y)+paneSky(normalize(cameraPosition-world),N,seed))*(.56+.44*reveal);
+     }else
+    #endif
+    {
+     c=material(baseColor,world,N,dist);
+    }
   #else
     vec3 raw=c;
     float gu=.025;
@@ -592,7 +654,8 @@ export function paint(uniforms,boxes,kind){
   }
   #endif
   #ifdef PANES
-   if(pane.z>.5)c=windowLight(hue,pane,world,N);
+   bool roomLit=false;
+   if(pane.z>.5)c=windowLight(hue,pane,world,N,roomLit);
    if(washK>.5){
      // Light climbs the shaft from a hidden trough, dies upward, and is cut
      // by the piers either side: a designed shape, carrying the stone's relief.
@@ -625,7 +688,7 @@ export function paint(uniforms,boxes,kind){
    #else
     #ifdef BUILDING
      float ef=.45;
-     line*=1.-smoothstep(260.,620.,dist);
+     line*=1.-smoothstep(260.,620.,dist)*(1.-busHighK(world.y)); // clear-air: far towers keep their drawn edges
     #else
      float ef=1.1;
     #endif
@@ -633,6 +696,10 @@ export function paint(uniforms,boxes,kind){
    vec2 ec=vec2(dot(assetP,vec3(1.,.7,1.3)),dot(assetP,vec3(-.6,1.1,.4)))*ef;
    float found=smoothstep(.46,.6,.6*n(ec)+.5*n(ec*.11+9.));
    // Only lit edges are drawn, as a loaded knife stroke; turned edges stay lost in the mass.
+   #ifdef FINISH
+    // A broken return on cast iron, including the long upright arrises.
+    if(surfaceId==${finish.iron}.)top=max(top,.58*step(.5,an.x+an.z)*step(0.,dot(lp.xz,an.zx)));
+   #endif
    c+=edgeTint*line*found*top*1.5;
   }
   #endif
@@ -642,6 +709,7 @@ export function paint(uniforms,boxes,kind){
    // flat painted planes rather than a smooth camera-centred gradient.
    // r5-air: beyond the district every block is one plane, and the veil steps between planes.
    flats=max(smoothstep(140.,420.,dist),smoothstep(0.,60.,busOut(mid,distance(mid,cameraPosition))));
+   flats*=1.-busHighK(world.y); // clear-air: towers above the floor are never stepped into flat planes
    fd=mix(dist,distance(mid,cameraPosition),.75*flats+.25*flats*flats);
   #endif
   float mist=wash(vec2(wall.x*.012+clock*.015,world.y*.045+world.z*.003));
@@ -650,12 +718,17 @@ export function paint(uniforms,boxes,kind){
   // r4-bus: the base air is the bus's one curve (src/bus.js busAir), shared with every module;
   // the drifting mist moves its height. The painterly extras below ride on top of it.
   // r5-air: busAirQ integrates the banded air along the ray; flats steps the district's veil.
-  vec4 air=busAirQ(vec3(world.x,-depth,world.z),fd,flats);
+  // floor-air: on the floor the air is read at the true height (its pockets and glows are placed in the world).
+  float floorEye=smoothstep(262.,306.,-cameraPosition.y);
+  vec4 air=busAirQ(vec3(world.x,mix(-depth,world.y,floorEye),world.z),fd,flats);
   vec3 fog=air.rgb;
   float layer=air.a;
   float deep=smoothstep(120.,260.,depth);
-  float vapor=smoothstep(.37,.8,mist)*smoothstep(25.,190.,depth);
-  float shelf=smoothstep(125.,520.,dist)*exp(-.00046*(depth-45.)*(depth-45.));
+  // clear-air (2026-12-21): the mist, the vapour shelf and the air shafts are floor air only now;
+  // above about -130 the towers stand in clear air, at their own colour at any distance.
+  float floorK=1.-busHighK(world.y);
+  float vapor=smoothstep(.37,.8,mist)*smoothstep(25.,190.,depth)*floorK;
+  float shelf=smoothstep(125.,520.,dist)*exp(-.00046*(depth-45.)*(depth-45.))*floorK;
   // r5-air: the mist shelf hanging under the bridges stays luminous (it is what separates the
   // planes in the opening view) but petrol-steel rather than cyan, going to petrol gloom deeper down.
   vec3 vapourColor=mix(vec3(.16,.27,.32),BUS_PETROL*1.4,deep);
@@ -667,7 +740,9 @@ export function paint(uniforms,boxes,kind){
   fog=mix(fog,mix(vec3(.12,.1,.11),vec3(.05,.06,.065),deep),opening); // r5-air: no cyan
   // The shafts live in the air: luminous cool from the abyss, ember from the clouds.
   // (On the floor the shafts are part of busAir's veil, as they were part of the old street fog.)
-  vec2 sh=lightShafts(world)*smoothstep(60.,260.,dist)*(1.-smoothstep(210.,304.,-cameraPosition.y));
+  // Concentrate the broadest shafts in their cores, leaving gaps for silhouettes.
+  vec2 shaft=lightShafts(world);
+  vec2 sh=shaft*mix(vec2(.68),vec2(1.08),smoothstep(vec2(.08),vec2(.76),shaft))*smoothstep(60.,260.,dist)*(1.-smoothstep(210.,304.,-cameraPosition.y))*floorK;
   // r4-bus: below the market the rising shafts carry the floor's lamplight, not a cyan glow.
   // r5-air: the rising shafts are pale steel high up (was cyan) and the floor's lamplight lower down.
   fog=mix(fog,mix(vec3(.3,.38,.4),vec3(.5,.31,.15),deep),sh.x*mix(.6,.4,deep)*(1.-high));
@@ -713,10 +788,9 @@ export function paint(uniforms,boxes,kind){
     }
     c=mix(above,c,street);
     // From the floor, the high stone fades toward the same haze as the veiled sky (busStreet).
-    vec3 streetFog=busStreet(dist,(world.y-cameraPosition.y)/max(dist,1e-3)); // r5-air fix: warm, not teal
-    float streetAir=smoothstep(262.,306.,-cameraPosition.y); // r5-air: matches busAir
-    fog=mix(fog,streetFog,streetAir);
-    layer=mix(layer,1.-exp(-.013*max(dist-11.,0.)),streetAir);
+    // floor-air: busAir already carries the floor's air (src/floor-air.js), the same for every module.
+    fog=mix(fog,air.rgb,floorEye);
+    layer=mix(layer,air.a,floorEye);
   }
   // Bind even the light reflected by the wet street to the painted stone.
   #if defined(ENGINE)
@@ -735,7 +809,18 @@ export function paint(uniforms,boxes,kind){
   #else
    c=layPigment(c,assetP,assetN,paintScale);
   #endif
-  c=busSurface(c,world,N); // r4-bus: the city's one key, fill and bounce, and the glue, before the air
+  // A painted interior supplies its own light. Keep pigment, palette and air.
+  #ifdef PANES
+   if(roomLit)c=busGlue(c);
+   else{
+  #endif
+   c=busSurface(c,world,N);
+  #ifdef PANES
+   }
+  #endif
+  #ifdef STRIP
+   c*=mix(.12,1.,cover); // the rest of the widened pixel is the dark wall behind the line
+  #endif
   c=mix(c,vapourColor,shelf*(.18+.32*mist)*(1.-street));
   c=busVeil(c,vec4(fog,layer)); // r5-air: distance takes contrast and saturation, then the air
   c=mix(c,sea.rgb,sea.a);

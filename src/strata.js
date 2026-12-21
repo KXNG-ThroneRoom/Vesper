@@ -45,7 +45,9 @@ export function strata({box,quad,glow}){
    glow(x+fx*(n+1.4),G+.7,z+fz*(n+1.4),tram?4.4:3.4,0xffe6ac,.55)
  }
  // I. True ground: wet stone, the avenue with its tram lines, one cross street.
- box(0,G-1,-90,1500,2,1300,0x0a0b12)
+ // The floor is drawn as far north as the solid ground runs (collision.js: district.ground is a
+ // plane everywhere), under the last tower rows, so nothing stands on air and no tower sinks past it.
+ box(0,G-1,-470,1500,2,2060,0x0a0b12)
  box(0,G+.04,-90,13,.08,700,0x181a24)
  box(0,G+.03,-45,400,.06,12,0x161820)
  for(const s of [-1,1]){

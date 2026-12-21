@@ -48,7 +48,7 @@ export function heights({box,quad,glow}){
      const lo=landings[i],hi=landings[i+1],h=hi-lo,mid=lo+h*.5
      const w=width*[1,.8,.57,.36][i],d=depth*(1-i*.14)
      box(x,mid,z,w,h,d,stone)
-     box(x,hi-1,z,w+1.6,2,d+1.6,dark)
+     box(x,hi-1,z,w+1.6,2,d+1.6,dark,true) // flush on the tier top, 1 cm over the trim: lifted (batch.js)
      box(x,hi-.27,z,w+2.2,.52,d+2.2,i===3||ornate?trim:slate)
      const faces=ornate?4:2
      for(let f=0;f<faces;f++){

@@ -40,6 +40,28 @@ export const BRAKE = { SPEED: 6, RATE: 1.45, IN: 6, OUT: 2.2, SINK: 2.6, NOSE: 0
 // courses never cling; a non-manual update while clinging kicks clear first.
 export const CLING = { STEEP: 0.77, MIN_SPEED: 9, SETTLE: 0.3, HELD: 0.8, SLIP: 1.1, HOLD: 0.2, CLIMB: 3.2,
   PUSH: 32, PUSH_BOOST: 44, COOLDOWN: 0.8, GAP: 0.55, GRACE: 30 };
+// Manual turning (flight tune 2026-12). Turn rate at full bank is K / speed rad/s, held between
+// MIN and MAX: the radius is about speed² / K (19 m at the 26 m/s cruise, a little tighter than the
+// original 30 / speed). The bank follows the keys on a critically damped spring, so it rolls in and
+// fades back to level smoothly: IN rad/s rolling into a turn, OUT rolling back (~0.5 s each).
+// The chase camera follows the heading at CAM /s and leads into the turn by LEAD s of the yaw rate,
+// eased in at LEAD_EASE /s (none at the default).
+// Auto fly, Night flight and courses keep the original response (30 / speed, first-order bank).
+export const TURN = { K: 36, MIN: 0.55, MAX: 2, IN: 8, OUT: 8.5, LEAD: 0, LEAD_EASE: 4, CAM: 5 };
+// Precision flying (held key, input.precise): blends over ~1/EASE s to a tight, quick wing for
+// threading streets: K 60 (radius ~5.4 m at SPEED), a quicker bank, a camera that leads into the
+// turn, and the speed easing down toward SPEED m/s while held (extra drag BLEED /s above it).
+// Release blends back and the trim returns him to cruise.
+export const PRECISE = { K: 60, MAX: 2.4, IN: 12, OUT: 20, LEAD: 0.1, SPEED: 18, EASE: 4, BLEED: 0.35 };
+// U-turn (flight tune 2026-12): one key flies a smooth 180° reversal for you. The preferred shape
+// is a climbing pivot: pull up along the street, swing round at the top, drop back down the same
+// line the other way, with no sideways room needed (a 12 m street is enough). In open air a flat
+// banked half-circle may be used instead. Every candidate path is swept through the collision world
+// before it starts (RADIUS + CLEAR), tallest and longest first; if none is clear the request is
+// refused. Entry and exit speed are the current speed, so there is no jolt at either end.
+// DUR s is the preferred length; RISE m the climb tiers; FLAT m the flat half-circle radii.
+export const UTURN = { DUR: 2.4, RISE: [12, 8.5, 6], REACH: [1, 0.75, 0.55], FLAT: [14, 10], CLEAR: 0.35,
+  MIN_SPEED: 10, PITCH: 0.55, BANK: 0.6 };
 
 // Launch glide slope: from (0, 0, -10) to 22 m above the rail bridge (y -44, z -127).
 const LAUNCH_DROP = district.launch[1] - (rail.origin[1] + 22), LAUNCH_RUN = district.launch[2] - rail.origin[2];
@@ -57,6 +79,9 @@ export function createPilot(camera, root, world) {
   const wall = new T.Vector3(), tmp = new T.Vector3();
   const eye = new T.Vector3(), look = new T.Vector3();
 
+  // flight tune: manual bank spring velocity; manual yaw rate (rad/s) and its eased copy for the camera lead
+  let bankV = 0, yawRate = 0, lead = 0, prec = 0; // prec: precision blend 0..1
+  let turnabout = null; // flight tune: the U-turn in progress (see UTURN)
   let yaw = 0, pitch = 0, bank = 0, speed = CRUISE, approach = false, grazed = false, lift = 0;
   const rise = new T.Vector3();
   const previous = new T.Vector3();
@@ -166,8 +191,10 @@ export function createPilot(camera, root, world) {
       const k = clamp(orbit.t / orbit.dur, 0, 1), e = k * k * k * (k * (k * 6 - 15) + 10);
       camYaw = orbit.from + (orbit.delta + wrap(yaw - orbit.yaw)) * e;
       if (k >= 1) orbit = null;
-    } else
-    camYaw += wrap(yaw - camYaw) * (1 - Math.exp(-5 * dt));
+    } else { // flight tune: under manual turns the camera leads into the turn (yawRate is 0 otherwise)
+      lead = damp(lead, yawRate * lerp(TURN.LEAD, PRECISE.LEAD, prec), TURN.LEAD_EASE, dt);
+      camYaw += wrap(yaw + lead - camYaw) * (1 - Math.exp(-(manual ? TURN.CAM : 5) * dt));
+    }
     // Dive: the camera follows a little more of the nose down and trails ~10% further back,
     // and the lens opens a few degrees past boost speed. All of it eased; no shake.
     camPitch = damp(camPitch, gaze ?? pitch * (0.6 + 0.12 * dive), 3, dt);
@@ -226,7 +253,7 @@ export function createPilot(camera, root, world) {
 
   function launch() {
     pos.fromArray(district.launch);
-    yaw = bank = camYaw = camRoll = 0;
+    yaw = bank = camYaw = camRoll = bankV = yawRate = 0;
     pitch = LAUNCH_PITCH;
     camPitch = pitch * 0.6;
     speed = CRUISE;
@@ -261,7 +288,7 @@ export function createPilot(camera, root, world) {
     yaw = camYaw = wrap(y0);
     pitch = p0;
     camPitch = pitch * 0.6;
-    bank = camRoll = 0;
+    bank = camRoll = bankV = yawRate = 0;
     speed = CRUISE * 0.8; // a stepping-off speed; trim brings it to cruise within a few seconds
     approach = false;
     recover = stalled = travelled = 0; previous.copy(pos);
@@ -277,7 +304,7 @@ export function createPilot(camera, root, world) {
   /* ---------------------------------------------- r5-flight: wall cling */
 
   function unstick() {
-    cling = null; orbit = hold = null;
+    cling = null; orbit = hold = null; turnabout = null;
     airbrake = ck = cc = gap = cooldown = 0;
     kick = 9; clingArm = 1;
   }
@@ -335,7 +362,7 @@ export function createPilot(camera, root, world) {
     orbit = { from: camYaw, yaw: by, delta, t: 0, dur: 0.5 + 0.5 * Math.abs(delta) };
     hold = { off: camera.position.clone().sub(root.position), look: aimAt.clone().sub(root.position), t: 0, dur: 1.1 };
     cc = 0;
-    yaw = by; pitch = bp; bank = s * 0.5;
+    yaw = by; pitch = bp; bank = s * 0.5; bankV = yawRate = 0;
     speed = boost ? CLING.PUSH_BOOST : CLING.PUSH;
     pilot.pushed = { kind, yaw: by, pitch: bp, clear, axis: s ? 'turn' : 'climb', wall: n.toArray() };
     cling = null; cooldown = CLING.COOLDOWN; kick = 0;
@@ -353,7 +380,7 @@ export function createPilot(camera, root, world) {
     airbrake = damp(airbrake, 0, BRAKE.OUT, dt);
     yaw += wrap(Math.atan2(clingN.x, clingN.z) - yaw) * (1 - Math.exp(-6 * dt));
     pitch = damp(pitch, 0, 6, dt);
-    bank = damp(bank, 0, 6, dt);
+    bank = damp(bank, 0, 6, dt); bankV = yawRate = 0;
     // How close the body may sit: a cornice or balcony keeps it further off the face.
     const near = cast(pos, probe.copy(pos).addScaledVector(clingN, -RADIUS), 0.5);
     const room = near ? near.t * RADIUS : 0;
@@ -379,6 +406,81 @@ export function createPilot(camera, root, world) {
     return true;
   }
 
+  // Flight tune: the manual bank, an exact critically damped step toward `target` over h s.
+  function bankTo(target, h) {
+    const w = target * bank < 0 || Math.abs(target) < Math.abs(bank) ? lerp(TURN.OUT, PRECISE.OUT, prec) : lerp(TURN.IN, PRECISE.IN, prec);
+    const x = bank - target, c = bankV + w * x, e = Math.exp(-w * h);
+    bank = target + (x + c * h) * e;
+    bankV = (bankV - w * c * h) * e;
+    if (Math.abs(bank) > MAX_BANK) { bank = Math.sign(bank) * MAX_BANK; bankV = 0; }
+  }
+
+  /* ------------------------------------------------- flight tune: U-turn */
+
+  // Point on a U-turn path at k (0..1): forward F·sin(πk), sideways L·(1 - cos πk), up H·sin²(πk).
+  const ufwd = new T.Vector3(), uside = new T.Vector3(), uat = new T.Vector3(), ua = new T.Vector3();
+  function pathAt(u, k, out) {
+    const s = Math.sin(Math.PI * k);
+    return out.copy(u.p0).addScaledVector(u.f, u.F * s).addScaledVector(u.r, u.side * u.L * (1 - Math.cos(Math.PI * k)))
+      .setY(u.p0.y + u.H * s * s);
+  }
+  function clearPath(u) {
+    ua.copy(u.p0);
+    for (let i = 1; i <= 32; i++) {
+      pathAt(u, i / 32, uat);
+      if (cast(ua, uat, RADIUS + UTURN.CLEAR)) return false;
+      ua.copy(uat);
+    }
+    return true;
+  }
+  // Ask for a U-turn. Returns true if one started (or is already flying), false if there is no room.
+  function uturn(prefer = 0) {
+    if (turnabout) return true;
+    if (cling || recover > 0) return false;
+    const v = Math.max(speed, UTURN.MIN_SPEED), side = prefer ? Math.sign(prefer) : bank < -0.05 ? -1 : 1;
+    ufwd.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+    uside.set(Math.cos(yaw), 0, -Math.sin(yaw));
+    const base = { p0: pos.clone(), f: ufwd.clone(), r: uside.clone(), yaw0: yaw, pitch0: pitch, t: 0, v };
+    const tries = [];
+    for (const H of UTURN.RISE) for (const m of UTURN.REACH) tries.push({ F: v * UTURN.DUR * m / Math.PI, L: 0, H, side });
+    for (const R of UTURN.FLAT) for (const sd of [side, -side]) tries.push({ F: R, L: R, H: 3, side: sd });
+    for (const c of tries) {
+      const u = { ...base, ...c, D: Math.PI * c.F / v };
+      if (u.D < 0.9) continue;
+      if (!clearPath(u)) continue;
+      turnabout = u; approach = false;
+      pilot.uturns = (pilot.uturns || 0) + 1;
+      pilot.turnabout = u.L ? 'flat' : 'pivot';
+      return true;
+    }
+    return false;
+  }
+  function flyTurnabout(dt) {
+    const u = turnabout;
+    u.t += dt;
+    const k = Math.min(1, u.t / u.D), s = Math.sin(Math.PI * k);
+    pathAt(u, k, uat);
+    if (cast(pos, uat, RADIUS)) { turnabout = null; pilot.turnabout = null; return false; } // never expected: fly on
+    pos.copy(uat);
+    // Heading: a flat turn swings round evenly; the pivot swings round over the top (smootherstep).
+    const q = u.L ? k : clamp((k - 0.22) / 0.56, 0, 1), e = u.L ? q : q * q * q * (q * (q * 6 - 15) + 10);
+    yaw = u.yaw0 - u.side * Math.PI * e;
+    // Nose up on the way up, level over the top, nose down on the way back; the entry pitch eases out.
+    pitch = lerp(u.pitch0, 0, smoothstep(k, 0, 0.25)) + (u.L ? 0 : UTURN.PITCH * Math.sin(2 * Math.PI * k));
+    bank = u.side * (u.L ? MAX_BANK : UTURN.BANK) * smoothstep(s, 0, 0.7);
+    bankV = yawRate = lift = 0;
+    dive = damp(dive, 0, 4, dt);
+    airbrake = damp(airbrake, 0, BRAKE.OUT, dt);
+    grazed = false;
+    if (k >= 1) {
+      yaw = wrap(yaw); pitch = 0; bank = 0;
+      speed = u.v;
+      previous.copy(pos); stalled = travelled = 0;
+      turnabout = null; pilot.turnabout = null;
+    }
+    return true;
+  }
+
   function update(dt, input = {}) {
     dt = clamp(+dt || 0, 0, 0.15);
     const turnIn = axis(input.turn), vertical = axis(input.vertical);
@@ -397,6 +499,9 @@ export function createPilot(camera, root, world) {
     kick += dt;
     cooldown = Math.max(0, cooldown - dt);
     if (cling && holdWall(dt, turnIn, climbIn, vertical, boost)) { pose(); chase(dt); return; }
+    // flight tune: a U-turn flies itself (keys wait until it ends); Auto fly taking over ends it.
+    if (turnabout && !manual) { turnabout = null; pilot.turnabout = null; }
+    if (turnabout && flyTurnabout(dt)) { pose(); chase(dt, 0.12 * Math.sin(Math.PI * clamp(turnabout ? turnabout.t / turnabout.D : 1, 0, 1))); return; }
     if (!cling) { ck = damp(ck, 0, 5, dt); gap = damp(gap, 0, 6, dt); }
     // The key that launched him off the wall doesn't also dive him for the first moments.
     if (pilot.pushed && pilot.pushed.axis === 'climb' && kick < 0.7) climb *= smoothstep(kick, 0.35, 0.7);
@@ -468,6 +573,10 @@ export function createPilot(camera, root, world) {
     const sp = Math.sin(pitch);
     // Auto fly asks for a calmer cruise through `pace`; manual flight never sets it.
     let cruise = input.pace > 0 ? clamp(input.pace, CREEP, BOOST) : CRUISE;
+    // flight tune: precision flying eases in and out, and lowers the trim speed while held.
+    prec = damp(prec, manual && input.precise ? 1 : 0, PRECISE.EASE, dt);
+    if (manual) cruise = lerp(cruise, Math.min(cruise, PRECISE.SPEED), prec);
+    pilot.precise = prec;
     // While lifting or sinking, glide slowly forward so a shaft can be climbed without striking a wall.
     if (vertical) cruise = Math.min(cruise, LIFT_PACE);
     const want = (brake ? Math.min(cruise,CREEP) : boost && !vertical ? BOOST : cruise) - sp * (sp < 0 ? 34 : 10) * (brake ? 0.3 : 1);
@@ -479,7 +588,8 @@ export function createPilot(camera, root, world) {
       let a = -DIVE.G * sp;
       if (speed > trim) {
         a -= lerp(DIVE.QUAD, DIVE.QUAD_TUCK, dive) * (speed * speed - trim * trim)
-           + lerp(DIVE.LIN, DIVE.LIN_TUCK, dive) * (speed - trim) * (1 + 2 * flare);
+           + lerp(DIVE.LIN, DIVE.LIN_TUCK, dive) * (speed - trim) * (1 + 2 * flare)
+           + PRECISE.BLEED * prec * (speed - trim); // flight tune: precision eases the speed down
       } else a += (boost ? 1.3 : DIVE.TRIM) * (trim - speed);
       // r5-flight: the flared cape is a strong drag toward the slow hover-glide; gravity mostly held.
       if (airbrake > 1e-3) a = lerp(a, -BRAKE.RATE * (speed - BRAKE.SPEED) - 0.25 * DIVE.G * sp, airbrake);
@@ -499,12 +609,16 @@ export function createPilot(camera, root, world) {
     }
     const steps = clamp(Math.ceil((speed + Math.abs(lift)) * dt / 2), 1, 12), h = dt / steps;
     grazed = false;
+    const auth = manual ? clamp(lerp(TURN.K, PRECISE.K, prec) / speed, TURN.MIN, lerp(TURN.MAX, PRECISE.MAX, prec))
+      : clamp(30 / speed, 0.55, 2); // slower flies tighter
     for (let i = 0; i < steps; i++) {
-      bank = damp(bank, turn * MAX_BANK, 4, h);
+      if (manual) bankTo(turn * MAX_BANK, h);
+      else { bank = damp(bank, turn * MAX_BANK, 4, h); bankV = 0; }
       pitch = damp(pitch, aim, manual ? lerp(2.4, 1.7, dive) : 2.4, h); // a tucked wing answers heavier
       if (recover > 0) yaw += clamp(wrap(exitYaw - yaw), -3.6 * h, 3.6 * h);
-      else yaw -= (bank / MAX_BANK) * clamp(30 / speed, 0.55, 2) * h; // slower flies tighter
+      else yaw -= (bank / MAX_BANK) * auth * h;
       step.copy(heading()).multiplyScalar(speed * h).add(rise.set(0, (lift - stallSink) * h, 0));
+      if (pilot.air) step.addScaledVector(pilot.air, h); // air.js hook: moving air (m/s), swept and confined like the rest
       confine();
       dirIn.copy(step).normalize();
       firstHit = false;
@@ -517,6 +631,7 @@ export function createPilot(camera, root, world) {
         break;
       }
     }
+    yawRate = manual && recover <= 0 ? -(bank / MAX_BANK) * auth : 0;
     if (cling) { pose(); chase(dt); return; }
 
     // After contact, swing the nose onto the surface tangent and scrub a little speed.
@@ -549,7 +664,7 @@ export function createPilot(camera, root, world) {
     approach = false;
     manual = false;
     // r5-flight: guided flight never clings or brakes; ease any wall pose away.
-    cling = null;
+    cling = null; turnabout = null; pilot.turnabout = null; // flight tune: nor finishes a U-turn
     ck = damp(ck, 0, 5, dt); gap = damp(gap, 0, 6, dt);
     airbrake = damp(airbrake, 0, BRAKE.OUT, dt);
     dive = damp(dive, 0, DIVE.TUCK_OUT, dt);
@@ -558,14 +673,14 @@ export function createPilot(camera, root, world) {
     speed = sample.speed;
     pitch = sample.pitch;
     yaw = sample.yaw;
-    bank = damp(bank, sample.bank, 4, dt);
+    bank = damp(bank, sample.bank, 4, dt); bankV = yawRate = 0;
     grazed = false; // r6-glider: guided flight never brushes a wall
     pose();
     chase(dt, sample.gaze);
     return true;
   }
 
-  const pilot = { launch, launchFrom, update, follow, speed, bank, pitch, yaw, dive: 0, manual: false,
+  const pilot = { launch, launchFrom, update, follow, uturn, turnabout: null, uturns: 0, speed, bank, pitch, yaw, dive: 0, manual: false,
     clinging: false, clings: 0, pushed: null, airbrake: 0, wall: null, position: pos }; // r5-flight
   launch();
   return pilot;

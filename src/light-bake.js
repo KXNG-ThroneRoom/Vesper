@@ -44,7 +44,7 @@ export function lightCore(pool){
   }
   // soft shadows: the lamp's light leaves from its centre and up to 8 points on a sphere of
   // radius jr (30% of the halo, 0.2..JR m) around it
-  const JR=1.2,TAP=[],SLACK=.65 // slack: cells (capped at 3 m) behind a surface that still take its light
+  const JR=1.2,TAP=[],SLACK=.1 // receiver tolerance in cells, capped below a thin deck
   for(let t=0;t<8;t++){const y=1-(t+.5)/4,r=Math.sqrt(Math.max(0,1-y*y)),a=t*2.39996
     TAP.push(Math.cos(a)*r,y,Math.sin(a)*r)}
 
@@ -298,7 +298,7 @@ export function lightCore(pool){
       const j0=Math.max(ay0,Math.ceil(y-R)),j1=Math.min(ay1,Math.floor(y+R))
       const i0=Math.max(ax0,Math.ceil(x-R)),i1=Math.min(ax1,Math.floor(x+R))
       if(k0>k1||j0>j1||i0>i1)continue
-      const c=candidates(V,ln),O=origins(c),M=O.length,inv=1/M,slack=Math.min(SLACK*s,3)
+      const c=candidates(V,ln),O=origins(c),M=O.length,inv=1/M,slack=Math.min(SLACK*s,.25)
       for(let k=k0;k<=k1;k++){if(k>k0&&M>1)yield;for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
         const q=((i-x)**2+(j-y)**2+(k-z)**2)*rr
         if(q>=1)continue

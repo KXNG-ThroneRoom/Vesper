@@ -32,6 +32,13 @@ export function lampShape(r,power,step){
 // Self-contained apart from its arguments: it is stringified into the light worker.
 export function lampPool(r,power,kind,step,filter=lampFilter,shape=lampShape){
   if(kind===1)return step>3?null:{radius:Math.max(1.65,Math.min(9,r/step)),strength:Math.min(1,.32*power)*185,falloff:2}
+  // A small, bright fixture may sit several metres above its receiving plane.
+  // The coarse grid needs a minimum footprint, with energy scaled down by area.
+  // Keep the halo itself and the fine street grids unchanged.
+  if(step>3 && r>=2 && r<step*.55 && power>=.55){
+    const scale=r/(step*.55)
+    return {radius:1.85,strength:145*Math.min(1,power)*scale*scale,falloff:3}
+  }
   if(!filter(r,power,step))return null
   const s=shape(r,power,step)
   return {radius:s.radius,strength:s.strength,falloff:6}

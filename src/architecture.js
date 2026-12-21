@@ -15,6 +15,7 @@ import {depths,lamplighter,lamplighterAt,kitchenPuff,kitchenPuffAt} from "./dept
 import {life,traffic,ink} from './life.js'
 import {blimp} from './blimp.js'
 import {createWorld} from './collision.js'
+import {lining} from './avenue.js' // the tram avenue's vaulted tower bases: one arch for paint, collision and lining
 import {levels} from './levels.js'
 import {strata} from './strata.js'
 import {skyline,gallery} from './city.js'
@@ -29,6 +30,7 @@ import {greenery} from './greenery.js' // r4-green: balcony and terrace planting
 import {banners} from './banners.js' // r4-cloth: cloth in the wind
 import {swing,overhear} from './swing.js' // R4-SWING: hung and pivoting things
 import {details} from './details.js' // r4-facades: building identity and micro-detail
+import {ornament} from './ornament.js' // feat/ornament: cast statuary and carved ornament on the towers
 import {gatherLamps,reachLamps,splatLamps,lampFilter,volumes} from './spill.js' // r6-light: gather + splat after the Undercity
 import {lightOccluders} from './light-bake.js' // r6-light: shadow-ray solids for the progressive bake
 import {stations as gondolaStations,gondolas} from './gondolas.js' // r5-gondola: luxury sky gondolas
@@ -48,12 +50,12 @@ const INSTANT=['cityLight']
 // Use the same solids for the playable district and the automated flight check.
 // Capture shadows before distant scenery and the approach behind the terrace.
 export function architecture(scene,u,captureShadows=()=>{}){
-  function add(draw,x=0,y=0,z=0,angle=0){
-   const g=assemble(draw,u,draw===terrace?"TERRACE":draw===viaduct?"RAIL":"BUILDING")
+  function add(draw,x=0,y=0,z=0,angle=0,strips=false){
+   const g=assemble(draw,u,draw===terrace?"TERRACE":draw===viaduct?"RAIL":"BUILDING",strips) // strips: thin gilt lines kept a steady pixel wide (batch.js)
    g.position.set(x,y,z);g.rotation.y=angle;scene.add(g)
    return g
   }
-  add(skyline).traverse(o=>{if(o.material?.defines?.BUILDING)o.material.defines.AVENUE=1})
+  add(skyline,0,0,0,0,true).traverse(o=>{if(o.material?.defines?.BUILDING)o.material.defines.AVENUE=1})
   add(levels)
   add(strata)
   add(gallery,0,79,-26)
@@ -63,7 +65,7 @@ export function architecture(scene,u,captureShadows=()=>{}){
   track.updateMatrixWorld()
   railway(scene,u,track) // r7-train: the District Loop closes the straight into a ring round the district; before the bake and collision, so it is lit and solid
   add(terrace)
-  add(heights)
+  add(heights,0,0,0,0,true)
   add(causeways)
   add(crescent)
   add(overhear(hollow)) // R4-SWING: its hung lamps swing; chimneys get cowls
@@ -103,16 +105,24 @@ export function architecture(scene,u,captureShadows=()=>{}){
   // r6-light: the instant light splat moved to the end, so it sees every lamp (the Undercity's too).
   captureShadows()
   // Gather static collision surfaces before adding the moving train and weather.
-  const south=add(draw=>skyline(draw,true),0,0,0,Math.PI)
+  const south=add(draw=>skyline(draw,true),0,0,0,Math.PI,true)
   south.traverse(o=>{if(o.material?.defines?.BUILDING)Object.assign(o.material.defines,{AVENUE:1,SOUTH:1})})
   const hall=assemble(station,u)
   hall.rotation.y=Math.PI;south.add(hall)
+  // The tram avenue's vaulted tower bases (src/avenue.js): line the arch cut out of every AVENUE
+  // tower, before collision, as solid lining. The south district's share hides with it.
+  for(const [root,skip] of [[scene,south],[south,null]]){
+    const vault=assemble(lining(root,T,skip),u,"BUILDING");vault.name='avenue-vault';vault.userData.lining=true
+    if(root===south)south.attach(vault);else scene.add(vault)
+  }
   south.visible=false
   const world=createWorld(scene)
   civicVeil(scene) // r6-civic: keep the civic quarter out of the facade and roof surveys below
   // r4-facades: dress the bare walls and roofs the survey finds (src/details.js). Added after
   // collision is gathered, so it can never block a route; one batch, at most three draw calls.
-  add(details(scene)).traverse(o=>{if(o.isInstancedMesh&&o.material?.defines?.BUILDING)Object.assign(o.material.defines,{AVENUE:1,FACADE:1})})
+  const dressed=details(scene)
+  add(dressed).traverse(o=>{if(o.isInstancedMesh&&o.material?.defines?.BUILDING)Object.assign(o.material.defines,{AVENUE:1,FACADE:1})})
+  ornament(scene,u,world,dressed.survey) // feat/ornament: statuary and ornament (src/ornament.js); after collision, its large pieces bring their own proxies
   traffic(scene,u) // life: moving cabs
   roadTraffic(scene,u) // r5-roads: cars and lamps on the roads (2 draw calls, GPU-driven, not solid)
   drift(scene,u) // r4-air: newspaper, leaves, ash and pigeon flocks on the shared wind (2 draw calls)

@@ -139,7 +139,10 @@ const drapeGLSL=`
  varying float vFold,vLen;
  uniform float clock;
  ${windGLSL}
- vec3 cW;float cG,cM;
+ vec3 cW;float cG,cM,cGI;
+ // Every wave's time term is rate0*clock + gustRate*cGI (cGI: the gust integrated over time at
+ // the anchor, src/wind.js), never clock*(rate0+gustRate*gust): that form's speed grows with the
+ // clock and turned the banners into a 20-60 Hz buzz after a few minutes of play.
  // A cord between two walls swings about its chord, carrying whatever is pegged to it.
  vec3 cordShift(vec3 A){
   if(line.x<=0.)return A;
@@ -154,9 +157,9 @@ const drapeGLSL=`
   // Weight: a long banner is slow and heavy, a pennant or a shirt flutters.
   float heavy=smoothstep(1.2,11.,L),g=cG,m=cM,grow=s/max(L,.01);
   float lam=clamp(mix(.6,.9,heavy)*L,.4,10.),k=6.2832/lam;
-  float w=mix(7.,1.25,heavy)*(.7+.6*g);
+  float wr=mix(7.,1.25,heavy),wt=wr*(.7*clock+.6*cGI); // rate wr*(.7+.6*g)
   float e=dot(A,E);
-  float ph=k*s-w*clock+seed*6.2832+e*mix(1.4,.3,heavy);
+  float ph=k*s-wt+seed*6.2832+e*mix(1.4,.3,heavy);
   float amp=min(.55,L*mix(.085,.03,heavy)*(.2+m)*(.5+.7*g));
   if(mode>2.5&&mode<3.5){
    // Flag: the fly turns downwind, stiffening as the air quickens; in calm it hangs by the mast.
@@ -166,15 +169,21 @@ const drapeGLSL=`
    float droop=mix(1.25,.05,smoothstep(.06,.5,m))+.06*sin(clock*1.1+seed*5.)*(1.-.6*g);
    vec3 F=cos(droop)*fly+sin(droop)*vec3(0.,-1.,0.);
    vec3 side=normalize(cross(vec3(0.,1.,0.),fly));
-   float fk=6.2832/max(.7*L,.3),fw=w*(1.3+.8*smoothstep(.3,.9,m));
    // r5-cloth: a long streamer or swallowtail whips: shorter waves running faster down the fly,
    // growing toward the tail, with a second harmonic that snaps the tip.
    float lng=smoothstep(5.,12.,L);
-   fk=mix(fk,6.2832/clamp(.32*L,2.2,7.),lng);fw=mix(fw,(4.2+5.*m)*(.8+.4*g),lng);
-   float wave=sin(fk*s-fw*clock+seed*6.2832+.8*e)+lng*.45*sin(2.3*fk*s-1.9*fw*clock+seed*3.1+1.3*e);
+   float fk=mix(6.2832/max(.7*L,.3),6.2832/clamp(.32*L,2.2,7.),lng);
+   // The rate quickens with the air: wr*(.7+.6g)*(1.3+.8*smoothstep(.3,.9,m)) for a flag,
+   // (4.2+5m)*(.8+.4g) for a streamer, m the air speed at this height. Taken at a still gust
+   // (f0) and a full one (f1) for the district's mean strength, and run through cGI.
+   float mS=.6*windHeight(A.y),m0=mS*.45,m1=mS*1.2;
+   float f0=mix(wr*.7*(1.3+.8*smoothstep(.3,.9,m0)),(4.2+5.*m0)*.8,lng);
+   float f1=mix(wr*1.3*(1.3+.8*smoothstep(.3,.9,m1)),(4.2+5.*m1)*1.2,lng);
+   float fwT=f0*clock+(f1-f0)*cGI;
+   float wave=sin(fk*s-fwT+seed*6.2832+.8*e)+lng*.45*sin(2.3*fk*s-1.9*fwT+seed*3.1+1.3*e);
    fold=wave*grow;
    float famp=min(.4,L*.11)+lng*L*.05*(.5+.5*g);
-   return A+F*s+side*(famp*(.3+m)*wave*grow)+vec3(0.,-.03*L*grow*grow+lng*.25*famp*grow*sin(fk*.5*s-fw*.6*clock+seed*5.),0.);
+   return A+F*s+side*(famp*(.3+m)*wave*grow)+vec3(0.,-.03*L*grow*grow+lng*.25*famp*grow*sin(fk*.5*s-.6*fwT+seed*5.),0.);
   }
   if(mode>4.5){
    // r5-cloth: a great banner. A gilt bar at the head and a weighted hem keep it on the wall;
@@ -184,7 +193,7 @@ const drapeGLSL=`
    float bel=sin(3.1416*pow(clamp(grow,0.,1.),.8));
    float bulge=(.3+1.5*smoothstep(-.1,1.1,sig)*(.55+.45*g))*sc;
    float kk2=6.2832/clamp(L*.3,4.,16.);
-   float wv=sin(kk2*s-(1.9+1.3*g)*clock+seed*6.2832+e*.35)+.45*sin(2.1*kk2*s-(3.3+1.6*g)*clock+e*.9+seed*3.);
+   float wv=sin(kk2*s-(1.9*clock+1.3*cGI)+seed*6.2832+e*.35)+.45*sin(2.1*kk2*s-(3.3*clock+1.6*cGI)+e*.9+seed*3.);
    float am=(.16+.45*m)*(.4+.6*g)*sc*.65;
    float lp=max(W/4.5,.7);
    float pl=sin(e*6.2832/lp+seed*9.+.35*sin(clock*.55+s*.09+seed*4.));
@@ -197,7 +206,7 @@ const drapeGLSL=`
   if(mode>3.5&&mode<4.5){
    // Membrane on a frame (an awning's canopy): it breathes, and bellies up as a gust passes.
    float b=sin(3.1416*grow);
-   float wave=sin(k*.5*s+e*2.3-w*clock+seed*6.2832);
+   float wave=sin(k*.5*s+e*2.3-wt+seed*6.2832);
    fold=wave*b;
    return A+D*s+Nr*(b*(.03+.1*g*m)+.04*wave*b*(.3+m));
   }
@@ -221,7 +230,7 @@ const drapeGLSL=`
 `
 const placeGLSL=`
   vec4 pos;
-  cW=windAt(anchor,clock);cG=windGust(anchor,clock);cM=length(cW);
+  cW=windAt(anchor,clock);cG=windGust(anchor,clock);cGI=windGustInt(anchor,clock);cM=length(cW);
   vLamp=lamp;vPat=pat;vLen=cloth.y/max(length(hang),.01);vFold=0.;
   if(cloth.w<.5){
    pos=modelMatrix*vec4(cordShift(anchor)+position-anchor,1.);clothN=mat3(modelMatrix)*normal;

@@ -48,6 +48,8 @@
 //                            Light fades out just past the reach, the cheap stand-in for a shadow.
 //     uniform vec4 busSpotD  xyz unit beam direction, w cos(outer half-angle)
 //     uniform vec4 busSpotC  rgb colour x intensity (all zero = off), w cos(inner half-angle)
+//     uniform float busSpotW feat/eye-hunt: extra albedo-free share (0 = off), so the beam reads cold
+//                            on a red-lit floor while it holds the courier
 //   float busSpotAt(p)       0..1 beam irradiance at p, for additive or particle shaders that do not
 //                            call bus() (rain, steam, sprites): c += busSpotC.rgb*busSpotAt(p)*k.
 //   JS: busSpotUniforms holds the three shared {value} objects (src/eye.js writes them every frame);
@@ -55,13 +57,44 @@
 //   once after the scene is built (src/main.js does). A material built later and never linked reads
 //   all-zero uniforms, which busSpot treats as off.
 import {Vector4} from 'three'
-export const busSpotUniforms={busSpotP:{value:new Vector4(0,0,0,0)},busSpotD:{value:new Vector4(0,-1,0,.999)},busSpotC:{value:new Vector4(0,0,0,.9995)}}
+import {seaGLSL} from './clouds.js'
+import {floorAirGLSL,floorAirUniforms} from './floor-air.js' // floor-air: the Undercity's own air (see that file)
+export const busSpotUniforms={busSpotP:{value:new Vector4(0,0,0,0)},busSpotD:{value:new Vector4(0,-1,0,.999)},busSpotC:{value:new Vector4(0,0,0,.9995)},busSpotW:{value:0}}
+// far-field (2026-12-21): one cloud deck for everything. paint.js (stone) and greenery.js hide what
+// lies in or under the deck with cloudSea(); every other bus() module (smoke, signs, cabins, cars,
+// cloth, halos, props) used to skip it and floated crisp and dark over the clouds. busLink() now
+// gives those materials the same cloudSea, folded into busAir(), so anything that goes through
+// bus()/busVeil() or fades by busAir().a sinks into the deck exactly as the stone does.
+// The deck code is clouds.js seaGLSL itself, renamed (busSea_*) so it never collides with a
+// shader's own noise/clock. paint() hands over the shared paper and clock (busSeaShare).
+const seaU={paper:null,clock:null}
+export function busSeaShare(u){if(u?.paper&&u?.clock&&!seaU.paper){seaU.paper=u.paper;seaU.clock=u.clock}}
+let seaSrc=null
+function seaPrelude(){
+ if(seaSrc)return seaSrc
+ const src=`uniform sampler2D paper;uniform float clock;
+ float gsn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return textureLod(paper,(i+f+.5)/256.,0.).r;}
+ float gfbm(vec2 p){return .5*gsn(p)+.25*gsn(p*2.03+7.)+.125*gsn(p*4.1+13.)+.0625*gsn(p*8.3+29.);}
+ `+seaGLSL
+ seaSrc='#define BUS_SEA 1\n'+src.replace(/\b(paper|clock|gsn|gfbm|sea[A-Z]\w*|pitHaze|cloudSea|SEA_\w+)\b/g,'busSea_$1')+'\n'
+ return seaSrc
+}
 export function busLink(root){
  let n=0
+ const shared={...busSpotUniforms,...floorAirUniforms} // floor-air: busClock rides along
  root.traverse(o=>{for(const m of [].concat(o.material||[])){
   if(!m.isShaderMaterial||!String(m.fragmentShader).includes('VESPER_BUS'))continue
   let added=false
-  for(const k in busSpotUniforms)if(m.uniforms[k]!==busSpotUniforms[k]){m.uniforms[k]=busSpotUniforms[k];added=true}
+  for(const k in shared)if(m.uniforms[k]!==shared[k]){m.uniforms[k]=shared[k];added=true}
+  // The deck, for shaders that do not already draw it themselves (paint.js, greenery.js).
+  const fs=m.fragmentShader
+  if(seaU.paper&&!fs.includes('#define BUS_PAINT')&&!fs.includes('vec4 cloudSea(')&&!fs.includes('#define BUS_SEA')){
+   const at=fs.indexOf('#ifndef VESPER_BUS')
+   if(at>=0){
+    m.fragmentShader=fs.slice(0,at)+seaPrelude()+fs.slice(at)
+    m.uniforms.busSea_paper=seaU.paper;m.uniforms.busSea_clock=seaU.clock;added=true
+   }
+  }
   if(added){m.needsUpdate=true;n++}
  }})
  return n
@@ -83,6 +116,7 @@ export const busGLSL=`
  }
  // r6-eye: the clock-tower eye's searchlight (see the header). Zero outside the cone.
  uniform vec4 busSpotP,busSpotD,busSpotC;
+ uniform float busSpotW; // feat/eye-hunt: a plain white share of the beam, 0 except while the Eye holds the courier
  float busSpotAt(vec3 p){
   if(busSpotC.r+busSpotC.g+busSpotC.b<=0.)return 0.;
   vec3 v=p-busSpotP.xyz;float d=length(v);
@@ -101,7 +135,7 @@ export const busGLSL=`
   vec3 l=normalize(busSpotP.xyz-p);
   float lam=.2+.8*max(dot(N,l),0.);
   vec3 alb=c*.8/(busY(c)+.35);          // what the surface would reflect: dark stays dark, ink stays legible
-  vec3 r=c+busSpotC.rgb*(s*lam)*(alb+.02);
+  vec3 r=c+busSpotC.rgb*(s*lam)*(alb+.02+busSpotW);
   // r6-eye follow-up: a shoulder instead of a clip, so a lit glider or wall keeps its detail
   float y0=busY(c),y=busY(r),k=max(y0,.5);
   return y>k?r*((k+(y-k)/(1.+(y-k)/.6))/y):r;
@@ -111,6 +145,7 @@ export const busGLSL=`
   float m=max(c.r,max(c.g,c.b));
   float e=smoothstep(.5,.95,m);
   float near=1.-smoothstep(140.,560.,distance(p,cameraPosition));
+ near=max(near,smoothstep(-160.,-130.,p.y)); // clear-air: far towers keep the same light as near ones (no colour shift)
   float open=smoothstep(-170.,230.,p.y);
   float floorL=1.-smoothstep(-325.,-160.,p.y);
   float up=max(N.y,0.),dn=max(-N.y,0.),sd=1.-abs(N.y);
@@ -132,13 +167,15 @@ export const busGLSL=`
  // The haze seen from the floor in a direction of elevation y: petrol-amber gloom toward the walls,
  // a dull ember straight up where the sky glows through (the sky dome's pit veil uses it too).
  // r5-air fix: warm umber toward the walls (was teal), dull ember overhead.
- vec3 busPit(float y){return mix(vec3(.36,.25,.17),vec3(.29,.15,.115),smoothstep(.35,.97,y));}
+ // floor-air (Dec 2026): slate toward the walls, a dull ember overhead (was umber .36,.25,.17 all round).
+ vec3 busPit(float y){return mix(vec3(.15,.155,.175),vec3(.27,.14,.11),smoothstep(.35,.97,y));}
  // r5-air: the floor air. Warm umber gloom close by, amber where the lamp pools add up further
  // off, fading up the walls into the pit haze (dyn: elevation of the view ray). Replaces the
  // Round 3 teal street fog; paint.js and greenery.js use the same function.
+ // floor-air: cool slate near and far (was umber to amber); greenery.js still uses this.
  vec3 busStreet(float d,float dyn){
-  vec3 sf=mix(vec3(.26,.175,.115),vec3(.5,.35,.22),smoothstep(25.,180.,d));
-  return mix(sf,busPit(dyn),smoothstep(60.,260.,d));
+  vec3 sf=mix(vec3(.12,.12,.13),vec3(.11,.125,.15),smoothstep(25.,180.,d));
+  return mix(sf,busPit(dyn),smoothstep(60.,260.,d)*smoothstep(.15,.6,dyn));
  }
  // r5-air: from the floor the slot of sky is a thin slit of distant light seen through 300 m of
  // haze. The dome keeps its own painted strokes (sky), desaturated by the haze and lifted toward
@@ -164,10 +201,21 @@ export const busGLSL=`
  //    Beyond the district the air thickens into a veil (busOut), so the outskirts fall back as
  //    flat silhouette planes and the edge of the flight bounds reads as the end of the district.
  const float BUS_BY[10]=float[10](-325.,-250.,-160.,-60.,30.,120.,250.,430.,490.,820.);
- const float BUS_BR[10]=float[10](.0072,.006,.0036,.0016,.0008,.00072,.0006,.0011,.0003,.00007);
+ // floor-air: the floor bands thinner (were .0072,.006,.0036); floorPocket() varies them in place
+ // and floorLight() adds a ground mist (src/floor-air.js).
+ // clear-air (2026-12-21): the mid and high bands nearly clear (were .0016,.0008,.00072,.0006,.0011,
+ // .0003,.00007 from -60 up), so far towers keep their own colour and detail. Floor bands unchanged.
+ const float BUS_BR[10]=float[10](.0044,.0028,.0026,.0006,.00012,.0001,.0001,.0003,.00008,.00004);
  // r5-air fix: the low bands lifted (warm umber-amber floor gloom, legible on a dim screen).
- const vec3 BUS_BC[10]=vec3[10](vec3(.3,.2,.12),vec3(.31,.21,.13),vec3(.15,.135,.125),vec3(.12,.125,.135),
+ // floor-air: the floor bands slate, not umber (were .3,.2,.12 / .31,.21,.13 / .15,.135,.125); warmth
+ // comes from the fires and lamps (floorLight), cool from the shadowed distance.
+ const vec3 BUS_BC[10]=vec3[10](vec3(.17,.178,.198),vec3(.15,.16,.185),vec3(.13,.13,.14),vec3(.12,.125,.135),
    vec3(.2,.13,.155),vec3(.34,.1,.08),vec3(.56,.1,.056),vec3(.44,.12,.075),vec3(.26,.09,.09),vec3(.12,.06,.085));
+ // floor-air: the Undercity's pockets, glows and shafts (src/floor-air.js).
+ ${floorAirGLSL}
+ // clear-air (2026-12-21): 1 in the mid and high city (above about -130), 0 on the floor (below -160).
+ // Every distance fade above the floor is multiplied out by it; the floor's own air is untouched.
+ float busHighK(float y){return smoothstep(-160.,-130.,y);}
  // The district: x and z of the flight bounds (src/pilot.js BOUNDS).
  const vec4 BUS_DISTRICT=vec4(-450.,450.,-850.,70.);
  // Metres of the eye-to-p ray (length d) that run outside the district, below the cloud deck.
@@ -190,6 +238,28 @@ export const busGLSL=`
   float gr=length(vec2(rd.x+.045,(rd.y-.1)*1.5));
   return exp(-3.2*gr*gr);
  }
+ // far-field: the cloud deck between the eye and p (rgb colour, a cover), exactly as paint.js lays
+ // it over the stone. Zero when the eye is below the deck or the material was never linked (busLink).
+ // Additive lights that do not take busAir() fade by it themselves: c*=1.-busSeaAt(p).a.
+ vec4 busSeaAt(vec3 p){
+  #ifdef BUS_SEA
+   vec3 E=cameraPosition;
+   if(E.y<=290.)return vec4(0.);
+   float L=max(distance(p,E),1e-3);
+   vec4 s=busSea_cloudSea(E,(p-E)/L,L);
+   s.a=min(1.,s.a*smoothstep(290.,390.,E.y)*1.035);
+   return s;
+  #else
+   return vec4(0.);
+  #endif
+ }
+ // The band of the air column holding height y (band i runs from BUS_BY[i] to BUS_BY[i+1];
+ // the lowest and highest run on without end).
+ int busBand(float y){
+  int b=0;
+  for(int j=1;j<9;j++)b+=y>=BUS_BY[j]?1:0;
+  return b;
+ }
  // Band integration. q (0..1) steps the veil into a few flat planes (used by paint.js for blocks).
  vec4 busAirQ(vec3 p,float d,float q){
   vec3 E=cameraPosition;
@@ -203,8 +273,18 @@ export const busGLSL=`
   // luminous petrol-steel (the depth under the bridges in the opening view); looking down a
   // shaft it sees only the dark below. Steeper rays take less of the glow.
   float along=1.-smoothstep(.12,.6,abs(dy)/max(d,1e-3));
+  float pk=-1.;                          // floor-air: the floor's density pocket on this ray, sampled once
+  // far-field: visit only the bands the ray crosses, from the eye's band to the end's. The others
+  // add nothing (t1<=t0 below); the loop still runs front to back, so the sum is the same.
+  #ifdef FULL_DETAIL
   for(int k=0;k<9;k++){
    int i=dy<0.?8-k:k;                   // front to back
+  #else
+  int bE=busBand(E.y),span=abs(busBand(Py)-bE);
+  for(int k=0;k<9;k++){
+   if(k>span)break;
+   int i=dy<0.?bE-k:bE+k;               // front to back
+  #endif
    float lo=i==0?-1e5:BUS_BY[i],hi=i==8?1e5:BUS_BY[i+1];
    float ta=(lo-E.y)/dy,tb=(hi-E.y)/dy;
    float t0=clamp(min(ta,tb),0.,1.),t1=clamp(max(ta,tb),0.,1.);
@@ -212,17 +292,52 @@ export const busGLSL=`
    float ym=E.y+dy*.5*(t0+t1);
    float f=clamp((ym-BUS_BY[i])/(BUS_BY[i+1]-BUS_BY[i]),0.,1.);
    float tau=mix(BUS_BR[i],BUS_BR[i+1],f)*(t1-t0)*d;
+   // floor-air: the floor bands take the drifting pockets (one sample, mid-segment of the first floor band met).
+   if(i<2){if(pk<0.)pk=floorPocket(E+(p-E)*(d/L*.5*(t0+t1)));tau*=pk;}
+   // Leave the first plane clear. Build density along each segment of the
+   // sightline so a distant wall behind a bridge recedes into the lit air.
+   float range=d*.5*(t0+t1);
+   float airDepth=mix(.74,1.24,smoothstep(32.,176.,range));
+   tau*=mix(1.,airDepth,smoothstep(-290.,-160.,ym)*(1.-busHighK(ym))); // clear-air: floor only (was up to 420)
    float a=1.-exp(-tau);
    vec3 col=mix(BUS_BC[i],BUS_BC[i+1],f)*mix(1.,skyK,smoothstep(60.,250.,ym));
    vec3 lum=mix(vec3(.08,.13,.15),vec3(.16,.26,.31),smoothstep(-220.,-50.,ym));
    col=mix(col,lum,along*smoothstep(-290.,-170.,ym)*(1.-smoothstep(-10.,90.,ym)));
+   // floor-air: lamplit near air a touch warm, the shadowed distance cool.
+   if(i<2)col*=mix(vec3(1.1,1.,.88),vec3(.9,.98,1.1),smoothstep(40.,220.,range));
    acc+=T*a*col;T*=1.-a;
   }
+  // floor-air: firelight held in the smoke and shafts from above, premultiplied, with their own occlusion.
+  vec4 fl=floorLight(p,d,pk<0.?1.:pk);
+  acc=acc*(1.-fl.a)+fl.rgb;T*=1.-fl.a;
   vec3 fog=acc/max(1.-T,1e-4);
+  // pass11-air: aerial perspective. Past the first 60 m each step back takes more of the air
+  // behind it: ember toward the red skyline up high, lifted petrol along the canyon, amber over
+  // the floor. Far blocks (q) step into flat ranks, so the city stacks into painted planes.
+  {
+   float ye=Py;
+   float ar=max(d-60.0,0.)/220.0;
+   float ah=1.-exp(-ar*(0.35+0.65*ar));
+   float aq=(floor(ah*5.0)+smoothstep(.35,.65,fract(ah*5.0)))/5.0;
+   ah=mix(ah,aq,q)*0.68;
+   ah*=mix(0.45,1.,along)*(1.-smoothstep(430.,500.,ye))*(1.-smoothstep(200.,262.,-E.y));
+   ah*=1.-busHighK(max(E.y,ye)); // clear-air: no aerial-perspective fade on the towers, only floor to floor
+   vec3 ember=mix(vec3(.2,.045,.045),vec3(.46,.11,.06),glow);
+   vec3 petrol=vec3(.11,.2,.245);
+   vec3 amber=vec3(.32,.21,.125);
+   vec3 ac=mix(amber,petrol,smoothstep(-290.,-170.,ye));
+   ac=mix(ac,ember,smoothstep(-20.,200.,ye));
+   // Looking down from height the air behind a block is the lamp-lit haze of the city below.
+   float down=smoothstep(.08,.4,(E.y-ye)/max(d,1e-3));
+   ac=mix(ac,vec3(.27,.14,.09),down*smoothstep(-170.,-20.,ye));
+   float lay0=1.-T;
+   fog=(fog*lay0+ac*ah)/max(lay0+ah,1e-4);
+   T*=1.-ah;
+  }
   float layer=1.-T;
   // The veil beyond the district: behind everything else on the ray. Its planes step lighter
   // toward the sky's glow as they recede, the first ranks darker and flat.
-  float o=busOut(vec3(p.x,Py,p.z),d);
+  float o=busOut(vec3(p.x,Py,p.z),d)*(1.-busHighK(max(E.y,Py))); // clear-air: no veil over the outskirts above the floor
   if(o>0.){
    float v=1.-exp(-.003*o);
    float vq=(floor(v*4.)+smoothstep(.3,.7,fract(v*4.)))*.25;
@@ -238,12 +353,25 @@ export const busGLSL=`
   }
   // On the floor: the street air (busStreet), fading up the walls to the pit haze of the sky slot.
   // r5-air: only once the eye is down among the lamps (was from -210), so a dive keeps the amber gloom.
+  // floor-air: the floor's air is the banded air above (slate, pockets, glows, shafts) all the way
+  // down, so a descent has no hand-over. Only steep rays up the walls fade into the pit veil of the
+  // sky slot (busPit), as before, so the high stone meets the slot without a seam.
   float street=smoothstep(262.,306.,-E.y);
   if(street>0.){
-   vec3 sf=busStreet(d,(p.y-E.y)/max(d,1e-3)); // r5-air fix: warm floor gloom, not teal
-   fog=mix(fog,sf,street);
-   layer=mix(layer,1.-exp(-.013*max(d-11.,0.)),street);
+   float dyn=(p.y-E.y)/max(d,1e-3);
+   float up=smoothstep(.15,.6,dyn)*smoothstep(60.,300.,d)*street;
+   fog=mix(fog,busPit(dyn),up);
+   layer=max(layer,(1.-exp(-.006*max(d-20.,0.)))*up);
   }
+  #ifdef BUS_SEA
+  // The cloud deck between the eye and p, as paint.js lays it over the stone (busLink).
+  if(E.y>290.){
+   vec4 s=busSeaAt(p);
+   float na=1.-(1.-clamp(layer,0.,1.))*(1.-s.a);
+   fog=(fog*clamp(layer,0.,1.)*(1.-s.a)+s.rgb*s.a)/max(na,1e-4);
+   layer=na;
+  }
+  #endif
   return vec4(fog,clamp(layer,0.,1.));
  }
  vec4 busAir(vec3 p,float d){return busAirQ(p,d,0.);}

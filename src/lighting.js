@@ -57,7 +57,12 @@ vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist, vec3 surfaceP){
  float skyAO=cityAOAt(p+N*3.5);
  float light=exposed(p,N);
  float face=max(0.,dot(moon,N));
+ #ifdef IVORY
+ // Bright ivory is reflective stone even at the lightest end of the palette.
+ float dark=1.;
+ #else
  float dark=1.-smoothstep(.19,.58,max(old.r,max(old.b,old.g)));
+ #endif
  float wet=smoothstep(.17,.78,n(surfaceP.xz*.26+vec2(.03,surfaceP.y*.033)))*mix(.22,1.,skyAO);
  float rim=pow(1.-max(0.,dot(N,V)),3.);
  // Moonlight is laid in shaped pools: one sweep across the city decides which
@@ -65,7 +70,7 @@ vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist, vec3 surfaceP){
  float pool=smoothstep(.36,.58,massing(p)+.1*(wet-.5));
  float key=light*face*(.3+.7*pool);
  float high=smoothstep(32.,177.,p.y),abyss=1.-smoothstep(-260.,110.,p.y);
- vec2 sh=lightShafts(p)*smoothstep(25.,110.,dist);
+ vec2 sh=lightShafts(p)*smoothstep(25.,110.,dist)*(1.-smoothstep(-160.,-130.,p.y)); // clear-air: shaft light is floor air only, so towers do not change colour with distance
  // Shadow is ink, not grey: values gather toward one deep indigo body.
  float v=dot(c,vec3(.3,.5,.2));
  // r5-air: down in the canyons the ink loses its blue: petrol-dark, keyed by the lamps, not a teal cast.
@@ -112,6 +117,11 @@ vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist, vec3 surfaceP){
    vec3 poolLight=spill(p,N);
    float absorb=.25+.75*smoothstep(.005,.15,v);
    lit+=poolLight*dark*(.34+.42*wet)*absorb;
+   #ifdef IVORY
+    // Warm diffuse fill in the open, with a separate bounce near fixtures.
+    lit+=c*vec3(.32,.285,.105)*mix(.18,1.,skyAO)*(1.-.65*key);
+    lit+=c*poolLight*vec3(1.12,1.32,.57);
+   #endif
    edgeTint+=poolLight*.37;
    return lit;
    }`

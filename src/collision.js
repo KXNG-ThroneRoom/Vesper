@@ -20,22 +20,28 @@ const TRACK={at:[rx,ry+5.5,rz],turn:rail.turn,size:rail.clearance}
 // r7-roads: tunnel bores. Oriented boxes the roads cut through towers (src/roads.js fills the list):
 // {c, dir:[x,z], hl, hw, slope, lo, hi}. A solid that meets a bore is ignored while the sphere's
 // centre is inside it (or within REACH of either mouth, along the bore); the tunnel lining stays solid.
+// Optional fields: arch (the top falls by arch*l² across the void, l = offset from its axis),
+// reach (overrides REACH), only (the void applies only to solids drawn with that material define,
+// e.g. 'AVENUE' for the vaulted tower bases over the tram avenue, src/avenue.js).
 export const voids=[]
 // r7-roads: the train loop's bore through the West Tower (x -274..-262, y -42..-26, z -384.5..-329.5),
 // in the same form, so the glider can follow the train through it.
 voids.push({c:[-268,-42,-357],dir:[0,1],hl:27.5,hw:6,slope:0,lo:0,hi:16})
 const REACH=3.2
-function inVoid(x,y,z,grow=0){
+// tag: the solid's tag ('' for most); undefined tests every void (the lining check).
+function inVoid(x,y,z,grow=0,tag){
   for(const v of voids){
+    if(tag!==undefined&&v.only&&v.only!==tag)continue
     const dx=x-v.c[0],dz=z-v.c[2],s=dx*v.dir[0]+dz*v.dir[1],l=dz*v.dir[0]-dx*v.dir[1]
-    if(Math.abs(s)>v.hl+REACH||Math.abs(l)>v.hw+grow)continue
+    if(Math.abs(s)>v.hl+(v.reach??REACH)||Math.abs(l)>v.hw+grow)continue
     const y0=v.c[1]+v.slope*s
-    if(y>y0+v.lo-grow&&y<y0+v.hi+grow)return true
+    if(y>y0+v.lo-grow&&y<y0+v.hi-(v.arch||0)*l*l+grow)return true
   }
   return false
 }
-function meetsVoid(b){
+function meetsVoid(b,tag){
   for(const v of voids){
+    if(v.only&&v.only!==tag)continue
     const ex=Math.abs(v.dir[0])*v.hl+Math.abs(v.dir[1])*v.hw,ez=Math.abs(v.dir[1])*v.hl+Math.abs(v.dir[0])*v.hw
     const ylo=v.c[1]+v.lo-Math.abs(v.slope)*v.hl,yhi=v.c[1]+v.hi+Math.abs(v.slope)*v.hl
     const [x0,x1]=boxBound(b,0),[y0,y1]=boxBound(b,1),[z0,z1]=boxBound(b,2)
@@ -252,28 +258,31 @@ function open(near,item){
   return true
 }
 
-export function createWorld(scene){
+// opts.all: keep boxes of any size (proxy worlds, src/undercity.js: every proxy is meant to be solid).
+export function createWorld(scene,opts={}){
   scene.updateMatrixWorld(true)
-  const boxes=[],faces=[],kept=[]
+  const boxes=[],tags=[],faces=[],kept=[]
   const m=new T.Matrix4(),a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3()
   // A unit cube under m is an oriented box. Rails, posts, trims and ornaments are too slight to keep.
-  function block(e){
+  function block(e,tag=''){
     const s0=Math.hypot(e[0],e[1],e[2]),s1=Math.hypot(e[4],e[5],e[6]),s2=Math.hypot(e[8],e[9],e[10])
     let thin=s0,mid=s1,long=s2
     if(thin>mid){const t=thin;thin=mid;mid=t}
     if(mid>long){const t=mid;mid=long;long=t}
     if(thin>mid){const t=thin;thin=mid;mid=t}
-    if(long<LONG||mid<MID||thin<THIN)return
+    if(!opts.all&&(long<LONG||mid<MID||thin<THIN))return
     boxes.push([e[12],e[13],e[14],
       e[0]/s0,e[1]/s0,e[2]/s0,e[4]/s1,e[5]/s1,e[6]/s1,e[8]/s2,e[9]/s2,e[10]/s2,
       s0/2,s1/2,s2/2])
+    tags.push(tag)
   }
   scene.traverse(o=>{
     if(o.isInstancedMesh){
       if(o.geometry.type!=='BoxGeometry')return
+      const tag=o.material?.defines?.AVENUE?'AVENUE':''
       for(let i=0;i<o.count;i++){
         o.getMatrixAt(i,m)
-        block(m.premultiply(o.matrixWorld).elements)
+        block(m.premultiply(o.matrixWorld).elements,tag)
       }
     }else if(o.isMesh&&o.geometry.getAttribute('tint')){
       // Painted quads. The sky, the paving and the halos carry no tint and are passed over.
@@ -336,16 +345,17 @@ export function createWorld(scene){
     rough.query(f[0]-SKIN,f[1]-SKIN,f[2]-SKIN,f[0]+SKIN,f[1]+SKIN,f[2]+SKIN,buriedVisit)
     return bqInside
   }
-  const solidList=boxes.filter((q,i)=>!buriedBox(q,i)&&open(nearBox,q))
+  const keep=boxes.map((q,i)=>!buriedBox(q,i)&&open(nearBox,q))
+  const solidList=boxes.filter((q,i)=>keep[i]),solidTags=tags.filter((t,i)=>keep[i])
   const solids=packBoxes(solidList)
   const shells=packFaces(faces.filter(f=>!buriedFace(f)&&open(nearTri,f)).concat(kept.filter(f=>open(nearTri,f))))
   // r7-roads: solids a bore passes through; a contact with one is dropped inside the bore.
-  const carved=voids.length?Uint8Array.from(solidList,meetsVoid):new Uint8Array(solidList.length)
+  const carved=Uint8Array.from(solidList,(b,i)=>meetsVoid(b,solidTags[i]))
   const intoBox=i=>{
     if(!carved[i])return sweep(nearBox,solids.data,i*15)
     const b0=best,h0=hit,n0=[hx,hy,hz]
     sweep(nearBox,solids.data,i*15)
-    if(best!==b0&&inVoid(ox+ux*best,oy+uy*best,oz+uz*best)){best=b0;hit=h0;[hx,hy,hz]=n0}
+    if(best!==b0&&inVoid(ox+ux*best,oy+uy*best,oz+uz*best,0,solidTags[i])){best=b0;hit=h0;[hx,hy,hz]=n0}
   }
   const intoTri=i=>sweep(nearTri,shells.data,i*9)
 
