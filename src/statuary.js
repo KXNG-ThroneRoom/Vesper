@@ -22,6 +22,9 @@ import * as T from 'three'
 import {toCreasedNormals,mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js'
 import {busGLSL} from './bus.js'
 import {spillGLSL} from './spill.js'
+import {GOLD,goldGLSL} from './gold.js' // the one city gold
+import {gloomGLSL} from './stone.js'
+import {reflectU,reflectGLSL} from './reflection.js'
 
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]]
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
@@ -398,8 +401,9 @@ export function crest({detail=1}={}){
 }
 
 // ── Shared metal material ──────────────────────────────────────────────────────────────────────
-// Alloys as instance tint (linear F0-ish albedo). Gold and brass for the rich crowns.
-export const ALLOY={gold:[1,.8,.42],brass:[.9,.74,.44],bronze:[.62,.38,.22],verdigris:[.3,.52,.44],nickel:[.62,.62,.6],iron:[.16,.16,.18]}
+// Alloys as instance tint (linear F0-ish albedo). Gold and brass are both the one city gold
+// (src/gold.js), so the eagles, crests and finials match the gilt lines on the towers.
+export const ALLOY={gold:GOLD.f0,brass:GOLD.f0,bronze:[.62,.38,.22],verdigris:[.3,.52,.44],nickel:[.62,.62,.6],iron:[.16,.16,.18]}
 const VERT=`
  attribute float role,cavity;
  attribute vec4 iTint;
@@ -418,8 +422,22 @@ const VERT=`
 const FRAG=`
  varying vec3 vW,vN;varying float vRole,vCav;varying vec3 vTint;
  uniform vec3 moon;
+ uniform sampler2D paper;
+ float n(vec2 p){return texture2D(paper,p/256.).r;}
  ${busGLSL}
  ${spillGLSL}
+ ${reflectGLSL}
+ ${gloomGLSL}
+ ${goldGLSL}
+ // The moon's shadow map (src/lighting.js bakeMoon): the towers shade the casts too.
+ uniform mat4 shadowMatrix;uniform sampler2D shadowMapStatic;uniform float texel;
+ float moonOn(vec3 p,vec3 N){
+  vec3 uvw=(shadowMatrix*vec4(p+N*.3,1.)).xyz*.5+.5;
+  if(texel<=0.||max(abs(uvw.x-.5),abs(uvw.y-.5))>.5)return .35;
+  float d=uvw.z-.000105,s=0.;
+  for(int i=0;i<4;i++){vec2 o=(vec2(i&1,i>>1)-.5)*texel;s+=step(d,texture2D(shadowMapStatic,uvw.xy+o).x);}
+  return s*.25;
+ }
  float hh(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
  // What polished metal mirrors in this city at night: a black-violet zenith, the ember sky low
  // down, and at and below the horizon the city itself (towers of lit windows, gilt and floodlit
@@ -468,6 +486,11 @@ const FRAG=`
    float edge=step(1.5,role)*(1.-step(2.5,role)),deep=step(2.5,role);
    // patina gathers where the sky cannot reach: brown-black, matte
    float pat=clamp(smoothstep(.38,.92,1.-cav)+.55*deep,0.,1.);
+   if(distance(F0,GOLD_F0)<.004){
+    // Gold is lit as the gilt on the towers is; burnished edges stay a little sharper.
+    reflP=vW;
+    c=gold(vW,N,V,goldRough(${GOLD.rough.toFixed(3)}*(1.-.3*edge),dist,fwidth(N)),1.,moonOn(vW,N),pat)*(1.+.3*edge);
+   }else{
    vec3 alloy=mix(F0*(1.+.18*edge),F0*vec3(.2,.15,.11)+vec3(.012,.009,.006),pat);
    float rough=mix(.12,.7,pat);
       vec3 Nn=N;
@@ -480,6 +503,7 @@ const FRAG=`
    c=env*fres*1.7;
    c+=lamp*alloy*(1.2+2.2*pow(max(dot(R,Nn),0.),2.))*(1.-.5*pat); // lamplight in the polish
    c+=alloy*vec3(.022,.014,.01)*(.4+.6*cav);                        // the faint ambient of a city night
+   }
    c*=mix(.35,1.,cav);
   #endif
   }
@@ -488,6 +512,7 @@ const FRAG=`
 // One material per distance band. u: the shared uniform bag (moon, light grids, paper, clock).
 // The bag itself is the uniforms object, so light grids the bake swaps in later are seen here too.
 export function metalMaterial(u,near=0,far=1e5,stone=false){
+ for(const k in reflectU)if(!(k in u))u[k]=reflectU[k]
  return new T.ShaderMaterial({uniforms:u,defines:{BAND_NEAR:near.toFixed(1),BAND_FAR:far.toFixed(1),...(stone?{STONE:1}:{})},vertexShader:VERT,fragmentShader:FRAG,side:T.DoubleSide})
 }
 // An InstancedMesh of one sculpt: items [{m:Matrix4, tint:[r,g,b], size}] in world space.

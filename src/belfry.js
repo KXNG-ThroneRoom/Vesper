@@ -7,6 +7,7 @@
 // Deco heads, and the hour bell hangs in it from a timber frame; the four corner lanterns each hang a
 // quarter bell over a lower votive. The bells themselves, and the vanes on the needle and the corner
 // spires, are drawn and swung by src/swing.js from these positions (local metres; voice = clock note).
+import {GILT} from './gold.js' // the one city gold
 const CORNER = [[1, 1, 0, .8], [-1, 1, 1, .74], [-1, -1, 2, .7], [1, -1, 3, .64]] // sx, sz, voice, R
 export const BELFRY_BELLS = [
   ...CORNER.map(([sx, sz, voice, R]) => ({voice, at: [sx * 21.5, 134.3, sz * 17.5], axis: [0, 0, 1], R, A: .5, stock: 1.05, n: 14})),
@@ -16,7 +17,7 @@ export const BELFRY_VANES = [[0, 185, 0, 2.6], ...CORNER.map(([sx, sz]) => [sx *
 export function belfry({box, quad, glow}) {
   const C = {
     stone: 0x161521, body: 0x1b1a27, coal: 0x0c0b12, slate: 0x262739, edge: 0x38405a,
-    tracery: 0x141219, gilt: 0xedab52, copper: 0xb0683c, bronze: 0x5e4130,
+    tracery: 0x141219, gilt: GILT, copper: 0xb0683c, bronze: 0x5e4130,
     champ: 0xfde3ae, amber: 0xfdad4e, honey: 0xfd9638, ruby: 0xfd3236, garnet: 0xfd5a3c,
     ember: 0xfdb45c, headRoom: 0xe8c48c,
   }

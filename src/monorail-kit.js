@@ -1,5 +1,6 @@
 // r7-sky — small geometry kit shared by the Overhead and the limousine stages (static quads for
 // architecture's add(), which paints them with the city's BUILDING brush and makes them solid).
+import {GILT} from './gold.js' // the one city gold
 export const add=(a,b,s=1)=>[a[0]+b[0]*s,a[1]+b[1]*s,a[2]+b[2]*s]
 export const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]]
 export const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
@@ -9,7 +10,7 @@ export const unit=a=>{const l=len(a)||1;return[a[0]/l,a[1]/l,a[2]/l]}
 export const UP=[0,1,0]
 
 // Palette (sRGB hex, as the city's draw calls take them).
-export const K={iron:0x1c1e24,iron2:0x23262e,lead:0x2b2f37,bronze:0x5c4428,brass:0x7d5f2c,gilt:0xa8854c,
+export const K={iron:0x1c1e24,iron2:0x23262e,lead:0x2b2f37,bronze:0x5c4428,brass:0x7d5f2c,gilt:GILT,
  ivory:0x857c70,ivory2:0x8d8478,bone:0x968c7f,slate:0x1f2333,ink:0x0b0e17,champ:0xc8904e,
  green:0x16302c,cream:0xb7a68a,warm:0xffc27a,moon:0xcfdcff,lamp:0xffe4b0,red:0xff5535,wine:0x5a1622}
 

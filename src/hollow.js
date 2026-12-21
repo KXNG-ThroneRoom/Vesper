@@ -5,11 +5,12 @@
 // Deterministic, no imports, no IO. World coordinates. Everything hugs the pier (r<5.4 m)
 // so the guided circuit and every existing route keep their clearance.
 // life: people on the Hollow's ledges, refilled on every build and read by src/life.js.
+import {GILT} from './gold.js' // the one city gold
 export const hollowFolk=[]
 export function hollow({box,quad,glow}){
   hollowFolk.length=0
   const cx=174,cz=-262,R=3
-  const C={shell:0x1d2129,shell2:0x262b36,dark:0x0c0f15,gold:0xc8963f,brass:0x7a5a2c,
+  const C={shell:0x1d2129,shell2:0x262b36,dark:0x0c0f15,gold:GILT,brass:0x7a5a2c,
     lamp:0xffd492,warm:0x4a3524,cloth:0xb9a98a,cloth2:0x6b2a2e}
   let seed=7
   const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)

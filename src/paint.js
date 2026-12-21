@@ -10,6 +10,7 @@ import {randomSequence} from './batch.js'
 import {busGLSL,busSeaShare} from './bus.js'
 import {reflectU,reflectGLSL} from './reflection.js' // the captured city, for gloom()
 import {archGLSL} from './avenue.js'
+import {GOLD,goldGLSL} from './gold.js' // the one city gold, shared with src/statuary.js
 
 export function brush(){
  const r=randomSequence(57), data=new Uint8Array(256*256*4)
@@ -241,7 +242,7 @@ export function paint(uniforms,boxes,kind){
    #endif
    gl_Position=projectionMatrix*viewMatrix*pos;
  }`,
- fragmentShader:'#define BUS_PAINT 1\n'+busGLSL+noise+seaGLSL+illumination+reflectGLSL+stone+glass+hotel+pigmentGLSL+archGLSL+`
+ fragmentShader:'#define BUS_PAINT 1\n'+busGLSL+noise+seaGLSL+illumination+reflectGLSL+stone+goldGLSL+glass+hotel+pigmentGLSL+archGLSL+`
  varying vec3 world,hue,assetP;
  flat varying vec3 assetN,worldN;
  varying float glassy;
@@ -289,9 +290,9 @@ export function paint(uniforms,boxes,kind){
  float nl(vec2 p,float texels){return textureLod(paper,p/256.,log2(max(texels,1.))).r;}
  float sl(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return textureLod(paper,(i+f+.5)/256.,0.).r;}
  #define COVER(d,w) clamp(.5-(d)/(w),0.,1.)
- // r4-facades: trim metals by building: aged gold, bronze, verdigris copper, nickel, blackened iron.
+ // r4-facades: trim metals by building: bronze, verdigris copper, nickel, blackened iron (0 is gold: src/gold.js).
  vec3 skinMetal(float i){
-  return i<.5?vec3(.36,.26,.12):i<1.5?vec3(.3,.18,.1):i<2.5?vec3(.17,.33,.28):i<3.5?vec3(.28,.3,.34):vec3(.09,.09,.11);
+  return i<1.5?vec3(.3,.18,.1):i<2.5?vec3(.17,.33,.28):i<3.5?vec3(.28,.3,.34):vec3(.09,.09,.11);
  }
  #ifdef FACADE
  // r4-facades (2026-12-16): the elevation of a wall nobody dressed. src/details.js lays a thin
@@ -379,7 +380,10 @@ export function paint(uniforms,boxes,kind){
   float pool=sl(vec2(u*.09+sd.y*.37,t*.022+sd.x*.61));
   vec3 s=c*(1.+.18*pier+.1*(pool-.5));
   s+=edgeTint*.5*pier*COVER(abs(bw*.5-abs(bx)-pierW)-.06,px.x);
-  s=mix(s,c*.8+metal*.3*(.35+.65*pow(1.-nv,2.))+edgeTint*.9,belt*.8);
+  // a belt in gold is the one city gold, seen at its own angle (src/gold.js)
+  vec3 beltM=metal*.3*(.35+.65*pow(1.-nv,2.));
+  if(mi<.5&&belt>0.)beltM=goldInlay(N,V)*.4;
+  s=mix(s,c*.8+beltM+edgeTint*.9,belt*.8);
   // the belt's shadow on the storey beneath it
   s*=1.-.35*valid*(mod(fid+1.,beltN)<.5?1.:0.)*COVER(abs(fy-fl+.35)-.25,px.y);
   float sill=open*valid*COVER(abs(dx)-pw-.15,px.x)*COVER(abs(fy-wy0+.08)-.08,px.y);
@@ -556,8 +560,11 @@ export function paint(uniforms,boxes,kind){
   float lip=.08/(.08+px.y);
   s+=bm*lip*(edgeTint*1.5*(1.-G)*COVER(abs(gc+.21)-.04,px.y)+glowC*1.5*G*COVER(abs(gc-.21)-.04,px.y));
   // r4-facades: the inlay is the tower's own metal, not one brass for the whole skyline.
-  vec3 brass=skinMetal(floor(fract(K.y*7.7+K.z*3.1)*5.))*1.4*(.06+.3*pow(1.-nv,3.))+glowC*G*1.6+edgeTint*.5;
-  s+=brass*gilt*smoothstep(.2,.55,sn)*(inl+fil+bm*lip*COVER(abs(gc-.03)-.035,px.y));
+  float mi=floor(fract(K.y*7.7+K.z*3.1)*5.),inlay=gilt*smoothstep(.2,.55,sn)*(inl+fil+bm*lip*COVER(abs(gc-.03)-.035,px.y));
+  if(inlay>0.){
+   vec3 brass=mi<.5?goldInlay(N,V)*.35:skinMetal(mi)*1.4*(.06+.3*pow(1.-nv,3.));
+   s+=(brass+glowC*G*1.6+edgeTint*.5)*inlay;
+  }
   return mix(c,s,stoneK);
  }
  #endif
@@ -624,6 +631,14 @@ export function paint(uniforms,boxes,kind){
    tone=mix(hue,vec3(.034,.038,.062),washK);
   #endif
   vec3 c=tone;
+  // The one city gold (src/gold.js): lit by angle after lightScene, in place of paint. Never a pane.
+  #if defined(BUILDING)&&defined(FINISH)&&defined(PANES)
+   bool gilt=surfaceId==${finish.gold}.&&abs(pane.z)<.05;
+  #elif defined(BUILDING)&&defined(FINISH)
+   bool gilt=surfaceId==${finish.gold}.;
+  #else
+   const bool gilt=false;
+  #endif
   #ifdef BUILDING
     // A gilded ledge reflects sky on its horizontal lip. Only its narrow
     // upright edge reads as a gold stripe when looking down the shaft.
@@ -641,6 +656,7 @@ export function paint(uniforms,boxes,kind){
      #ifdef PANES
       if(copper)c=coppered(tone,world,N,pane.xy,paneM,panePx,sides>18.?4.:2.);else
      #endif
+     if(!gilt)
      c=material(baseColor,world,N,dist);
     }
   #else
@@ -702,6 +718,16 @@ export function paint(uniforms,boxes,kind){
    #endif
    c=lightScene(c,tone,world,N,dist,assetP);
    N=flatN;
+   if(gilt){
+    vec3 Vg=normalize(cameraPosition-world);
+    #ifdef STRIP
+     vec3 dn=vec3(.2*(1.-cover)); // a line widened past its true width: soften its lobe to match
+    #else
+     const vec3 dn=vec3(0.);      // a flat face: the normal does not turn across a pixel
+    #endif
+    c=gold(world,dot(N,Vg)<0.?-N:N,Vg,goldRough(${GOLD.rough.toFixed(3)},dist,dn),cityAOAt(world+N*3.5),moonSeen,0.);
+    edgeTint*=GOLD_F0;
+   }
    #ifdef BUILDING
     drawD=drawD*paintGain+cutLight; // the whole trace of the masonry, as lit
    #endif
@@ -768,7 +794,9 @@ export function paint(uniforms,boxes,kind){
    }
   #endif
   #ifdef HOTEL
+   vec3 dry=c;
    c=facadeLights(c,world-hotelOrigin,N,hue);
+   if(gilt)c=dry+goldFlood(c-dry,dot(N,cameraPosition-world)<0.?-N:N,normalize(cameraPosition-world));
   #endif
   #ifdef BOXES
   {
@@ -777,7 +805,7 @@ export function paint(uniforms,boxes,kind){
    // The original lookout faces the dressed sides of the towers. Light the
    // returns as well, with recessed paired windows on the large blind walls.
    #ifdef AVENUE
-    c=blindWall(c,N);
+    if(!gilt)c=blindWall(c,N);
    #endif
    vec3 an=abs(bn);
    vec3 dd=ext-abs(lp)+an*1e4, hh=ext+an*1e4;
@@ -909,7 +937,9 @@ export function paint(uniforms,boxes,kind){
   #ifdef IVORY
    c=mix(c,layPigment(c,assetP,assetN,paintScale),.4);
   #else
+   vec3 polish=c;
    c=layPigment(c,assetP,assetN,paintScale);
+   if(gilt)c=mix(polish,c,.3); // polished metal takes only a little of the brush
   #endif
   // A painted interior supplies its own light. Keep pigment, palette and air.
   #ifdef PANES

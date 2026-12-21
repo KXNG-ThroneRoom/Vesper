@@ -1,4 +1,5 @@
 import {surface,finish} from './surface.js'
+import {GILT} from './gold.js' // the one city gold
 // r4-facades (2026-12-16): the city's micro-detail. Every building gets an identity from its
 // plot, and the walls nobody dressed get an elevation, a few props and a voice of their own.
 //
@@ -33,8 +34,9 @@ const landmark=(x,z)=>LANDMARKS.some(([p,r])=>Math.hypot(x-p[0],z-p[2])<r)
 const hash=(a,b,c=0)=>{const s=Math.sin(a*127.1+b*311.7+c*74.7)*43758.5453;return s-Math.floor(s)}
 
 // Tag known bronze and iron at source. The other alloys retain their painted treatment.
-// aged gold, bronze, copper gone verdigris, nickel, blackened iron
-export const METALS=[0x5c431f,surface(0x4d2f1b,finish.bronze),0x2b5547,0x474c56,surface(0x18181d,finish.iron)]
+// gold, bronze, copper gone verdigris, nickel, blackened iron
+// gold (2026-12-21): the first is the one city gold now (src/gold.js), lit by angle, not a painted value.
+export const METALS=[GILT,surface(0x4d2f1b,finish.bronze),0x2b5547,0x474c56,surface(0x18181d,finish.iron)]
 const IRON=surface(0x0b0b10,finish.iron),GLASS=0x0b0e18,SASH=0x07080e
 // Lamp colours by class: tenement ember, office cream, champagne.
 const WARM={poor:[0xe08a40,0xc77e4a,0xf5ae65,0xbb6e45,0xd96a3a],mid:[0xffc875,0xf5ae65,0xffda90,0xe8b070],rich:[0xffe2b4,0xffeac8,0xfff0d8,0xe9d2a6]}
@@ -832,7 +834,7 @@ function heroStatues(scene,statues,stats){
    g.children.some(m=>!m.isInstancedMesh&&m.geometry?.getAttribute('tint')?.count===stats.quads*6))
   if(!group)return
   const boxes=group.children.find(m=>m.isInstancedMesh),flat=group.children.find(m=>!m.isInstancedMesh&&m.geometry?.getAttribute('tint'))
-  const P=[],N=[],C=[],v=new T.Vector3(),n=new T.Vector3(),nm=new T.Matrix3(),zero=new T.Matrix4().makeScale(0,0,0)
+  const P=[],N=[],C=[],F=[],v=new T.Vector3(),n=new T.Vector3(),nm=new T.Matrix3(),zero=new T.Matrix4().makeScale(0,0,0)
   const pos=flat.geometry.attributes.position
   for(const s of statues){
    const g=parts[s.kind];if(!g)continue
@@ -843,7 +845,7 @@ function heroStatues(scene,statues,stats){
    const gp=g.attributes.position,gn=g.attributes.normal,gc=g.attributes.color,ix=g.index
    for(let k=0;k<ix.count;k++){const i=ix.getX(k),r=roles[Math.round(gc.getX(ix.getX(k-k%3))*15)]??roles[0]
     v.fromBufferAttribute(gp,i).applyMatrix4(s.m);n.fromBufferAttribute(gn,i).applyMatrix3(nm).normalize()
-    P.push(v.x,v.y,v.z);N.push(n.x,n.y,n.z);C.push((r>>16&255)/255,(r>>8&255)/255,(r&255)/255)}
+    P.push(v.x,v.y,v.z);N.push(n.x,n.y,n.z);C.push((r>>16&255)/255,(r>>8&255)/255,(r&255)/255);F.push(r>>>24===finish.gold?finish.gold:0)}
   }
   boxes.instanceMatrix.needsUpdate=true;pos.needsUpdate=true
   const geo=new T.BufferGeometry()
@@ -852,7 +854,7 @@ function heroStatues(scene,statues,stats){
   geo.setAttribute('paneId',new T.Float32BufferAttribute(new Float32Array(P.length),3))
   geo.setAttribute('tint',new T.Float32BufferAttribute(C,3))
   // The replacement shares the dressed walls' material but has its own paint.
-  if(flat.material.defines.FINISH)geo.setAttribute('finishId',new T.Uint8BufferAttribute(new Uint8Array(P.length/3),1))
+  if(flat.material.defines.FINISH)geo.setAttribute('finishId',new T.Uint8BufferAttribute(new Uint8Array(F),1)) // gold roles stay gold
   geo.computeBoundingSphere()
   const hero=new T.Mesh(geo,flat.material);hero.name='details-statuary'
   group.add(hero);heroSwapped('statuary')
@@ -913,6 +915,7 @@ function pickRose(towers,S){
 
 // Scale a hex colour's value, with a little lift so near-black stone still moves.
 function scale(hex,k,lift){
+ if(hex>>>24===finish.gold)return hex // gold is lit by angle (src/gold.js), never re-valued
  const r=Math.min(255,((hex>>16&255)/255*k+lift)*255),g=Math.min(255,((hex>>8&255)/255*k+lift)*255),b=Math.min(255,((hex&255)/255*k+lift)*255)
  return Math.round(r)<<16|Math.round(g)<<8|Math.round(b)
 }

@@ -7,6 +7,7 @@ import {surface,finish} from './surface.js'
 //   folk    one inked mesh of people and cabs (some walk or drive round the square on the clock)
 // World coordinates throughout. Deterministic; no IO.
 import {lifeKit} from './life.js'
+import {GILT} from './gold.js' // the one city gold
 
 const TAU=Math.PI*2
 // Pane code of a sheet-copper roof (paint.js coppered): the shader reads the number of sides back
@@ -17,16 +18,16 @@ export const lcg=seed=>()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/429496
 
 // A free-form painted mesh with per-vertex motion (anim: mode,a,b,c; pivot: x,y,z,w).
 function sink(){
-  const P=[],N=[],C=[],I=[],A=[],V=[]
+  const P=[],N=[],C=[],I=[],A=[],V=[],F=[] // F: finish; only gold is told apart on the moving parts
   let anim=[0,0,0,0],pivot=[0,0,0,0]
   function quad(a,b,c,d,color,window=false){
     const tint=rgb(color),id=window===true?1+Math.abs(Math.sin(a[0]*4.79+a[1]*1.57+a[2]*.31)):+window||0
     const face=(p,q,r)=>{const ax=q[0]-p[0],ay=q[1]-p[1],az=q[2]-p[2],bx=r[0]-p[0],by=r[1]-p[1],bz=r[2]-p[2]
       const x=ay*bz-az*by,y=az*bx-ax*bz,z=ax*by-ay*bx,l=Math.hypot(x,y,z)||1;return[x/l,y/l,z/l]}
     const n1=face(a,b,c),n2=face(a,c,d),uv=[0,0,1,0,1,1,0,0,1,1,0,1]
-    ;[a,b,c,a,c,d].forEach((v,k)=>{P.push(v[0],v[1],v[2]);N.push(...(k<3?n1:n2));C.push(...tint);I.push(uv[k*2],uv[k*2+1],id);A.push(...anim);V.push(...pivot)})
+    ;[a,b,c,a,c,d].forEach((v,k)=>{P.push(v[0],v[1],v[2]);N.push(...(k<3?n1:n2));C.push(...tint);I.push(uv[k*2],uv[k*2+1],id);A.push(...anim);V.push(...pivot);F.push(color>>>24===finish.gold?finish.gold:0)})
   }
-  return {P,N,C,I,A,V,quad,set(a,p){anim=a;pivot=p},cur:()=>anim,curPivot:()=>pivot}
+  return {P,N,C,I,A,V,F,quad,set(a,p){anim=a;pivot=p},cur:()=>anim,curPivot:()=>pivot}
 }
 
 export function recorder(){
@@ -125,7 +126,7 @@ export function steps(K,cx,cz,y0,width,n,riser,tread,dir,{col=0x9a9284,w='i'}={}
 }
 
 // ── Street furniture (stone batch) ─────────────────────────────────────────────────────────────
-const BRONZE=surface(0x3d2f1d,finish.bronze),GILT=0xa8854c,LAMP=0xffe4b0
+const BRONZE=surface(0x3d2f1d,finish.bronze),LAMP=0xffe4b0
 // A civic lamp standard: fluted bronze post, three globes on a crossarm.
 export function lampStandard(K,x,y,z,{h=6.2,globes=3,c=0xfff0cf,k=.9,r=3.4}={}){
   K.B(x,y+.35,z,.9,.7,.9,0x2b2620);K.B(x,y+.78,z,.6,.16,.6,GILT)

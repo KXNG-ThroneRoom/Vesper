@@ -1,4 +1,5 @@
 // Height is class. Workers’ terraces on the true ground, a rarefied garden world above the sky gallery.
+import {GILT} from './gold.js' // the one city gold
 export function strata({box,quad,glow}){
  let seed=20317
  const R=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
@@ -203,7 +204,7 @@ export function strata({box,quad,glow}){
  }
 
  // II. Above the gallery: private lifts, a glass rotunda, hanging gardens. Only undersides are owed to the street.
- const iron=0x0a0911,bronze=0x58332a,trim=0xae683a,gold=0xe2a650,lite=0xffdb8b,Z=-26
+ const iron=0x0a0911,bronze=0x58332a,trim=0xae683a,gold=GILT,lite=0xffdb8b,Z=-26
  function ring(x,z,y0,y1,r0,r1,n,c,c2=c){
    for(let i=0;i<n;i++){
      const a=(i+.5)/n*Math.PI*2,b=(i+1.5)/n*Math.PI*2,ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b)

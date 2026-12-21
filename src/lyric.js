@@ -1,8 +1,9 @@
 // The Lyric, a dance hall facing the bend above the rail viaduct. A pair of
 // warm bow windows and a single blade of hand-bent glass against green enamel.
 // Local +Z points out of the façade. Attachment is in the district layout.
+import {GILT} from './gold.js' // the one city gold
 export function lyric({box,quad,glow}){
- const ink=0x0c0b14,enamel=0x102629,red=0xff472c,gold=0xe99b44,cream=0xffdf90
+ const ink=0x0c0b14,enamel=0x102629,red=0xff472c,gold=GILT,cream=0xffdf90
  const bronze=0x754729,wine=0x4a131c
  const line=(x,y,z,a,b,c,w,tint)=>{
   const dx=a-x,dy=b-y,s=w*.5/Math.hypot(dx,dy),u=-dy*s,v=dx*s

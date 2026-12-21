@@ -1,10 +1,11 @@
 // Vesper — east bank. The Crescent: a 1930s elevated night avenue at y=+11 that winds
 // tower to tower, swells into a lamplit rondel, and pauses before the Garnet, a jewel cinema.
 // Deterministic, no imports, no IO. World coordinates throughout.
+import {GILT} from './gold.js' // the one city gold
 export function crescent({box,quad,glow}){
   const Y=11,PI=Math.PI
   const C={ink:0x0b0d13,stone:0x1a1e27,stone2:0x242a35,dark:0x12151c,road:0x0e1218,walk:0x1c1f27,
-    warm:0x4a3524,warm2:0x2a2119,gold:0xc8963f,brass:0x7a5a2c,brassDk:0x4a3820,garnet:0x641322,
+    warm:0x4a3524,warm2:0x2a2119,gold:GILT,brass:0x7a5a2c,brassDk:0x4a3820,garnet:0x641322,
     garnet2:0x93203a,lamp:0xffd492,cream:0xeedcb4,glass:0x34424f,soffit:0xf6d39a}
   const B=(x,y,z,w,h,d,c)=>box(x,y,z,Math.max(w,.02),Math.max(h,.02),Math.max(d,.02),c)
   // Quad with guaranteed outward normal n; mirrors left/right so window panes stay upright.

@@ -1,4 +1,25 @@
 import {finish} from './surface.js'
+// The reflected city, for every surface that mirrors it (stone, glass, gold). Needs n() and reflectGLSL.
+export const gloomGLSL=`
+ const vec3 MOON=vec3(-.527,.726,.441);
+ // Brushed, not polished: the ray wavers in upright pulls, so a lit crown breaks into strokes.
+ vec4 cityBrushed(vec3 r){
+  float pull=n(vec2((reflP.x+reflP.z*.83)*1.9,reflP.y*.13)+19.)-.5,fleck=n(reflP.xz*3.1+reflP.y*.9)-.5;
+  return cityMirror(reflP,normalize(r+vec3(pull,.5*fleck,pull)*.07*reflLod),reflLod);
+ }
+ // The gradient stands in until the city has been captured (src/reflection.js), and keeps a share after.
+ // What a wet surface mirrors: ember horizon, bruised zenith, low mist, petrol-blue moon lobe.
+ vec3 gloom(vec3 r){
+  vec3 s=mix(vec3(.52,.13,.065),vec3(.05,.03,.07),smoothstep(-.1,.7,r.y));
+  s=mix(vec3(.16,.2,.26),s,smoothstep(-.45,0.,r.y));
+  s+=vec3(.1,.38,.5)*pow(max(dot(r,MOON),0.),18.);
+  if(reflOn>0.&&reflK>.01){
+   vec4 city=cityBrushed(r);
+   s=mix(s,city.rgb*2.6/max(city.a,.001)+.3*s,city.a*reflK);
+  }
+  return s;
+ }
+`
 // Wet carved limestone + oxidized bronze for the nocturne. Inject after `noise`; call material() before fog.
 export const stone=`
  // Set once per visible building fragment. Keep the painted base patina
@@ -25,7 +46,6 @@ export const stone=`
    return 0.;
   #endif
  }
- const vec3 MOON=vec3(-.527,.726,.441);
  // Running-bond blocks of size s (m): xy = bevel slope, z = mortar joint, w = per-block tone. Fades out as px nears s.
  vec4 ashlar(vec2 q,vec2 s,float px){
   q/=s; q.x+=.5*mod(floor(q.y),2.);
@@ -35,23 +55,7 @@ export const stone=`
   float j=1.-smoothstep(0.,.4,min(e.x,e.y));
   return vec4(sign(f)*4.*e*(1.-e),j,tone)*(1.-smoothstep(.1,.5,px/s.y));
  }
- // Brushed, not polished: the ray wavers in upright pulls, so a lit crown breaks into strokes.
- vec4 cityBrushed(vec3 r){
-  float pull=n(vec2((reflP.x+reflP.z*.83)*1.9,reflP.y*.13)+19.)-.5,fleck=n(reflP.xz*3.1+reflP.y*.9)-.5;
-  return cityMirror(reflP,normalize(r+vec3(pull,.5*fleck,pull)*.07*reflLod),reflLod);
- }
- // The gradient stands in until the city has been captured (src/reflection.js), and keeps a share after.
- // What a wet surface mirrors: ember horizon, bruised zenith, low mist, petrol-blue moon lobe.
- vec3 gloom(vec3 r){
-  vec3 s=mix(vec3(.52,.13,.065),vec3(.05,.03,.07),smoothstep(-.1,.7,r.y));
-  s=mix(vec3(.16,.2,.26),s,smoothstep(-.45,0.,r.y));
-  s+=vec3(.1,.38,.5)*pow(max(dot(r,MOON),0.),18.);
-  if(reflOn>0.&&reflK>.01){
-   vec4 city=cityBrushed(r);
-   s=mix(s,city.rgb*2.6/max(city.a,.001)+.3*s,city.a*reflK);
-  }
-  return s;
- }
+${gloomGLSL}
  // Sheet copper on a curved roof: standing seams up the curve, staggered laps across it, verdigris
  // run down the sheets. uv, m: the facet's own coordinates and its size in metres; N is already
  // bent round the curve. Nothing here depends on which way a facet faces, so the roof is one skin.

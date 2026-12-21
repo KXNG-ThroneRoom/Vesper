@@ -6,6 +6,7 @@
 // lamp over three painted chevrons pointing up. Each altitude zone also carries one great painted
 // chevron on the face the guided circuit sees, so a local can follow the spine up and down.
 // Deterministic, no imports, no IO. World coordinates. Solid core sits 45 m+ off the guided circuit.
+import {GILT} from './gold.js' // the one city gold
 export const WICK={x:-78,z:-116,ground:-325,yard:-311,tallow:-82,market:-118,loggia:40,belvedere:240,tip:332}
 // Market bridge: north from the stair turret's door, then a dog-leg east to the lower market lane.
 export const MARKET_PATH=[[-72,-118,-125.6],[-70,-118,-166],[-53,-118,-176]]
@@ -19,7 +20,7 @@ export function spine({box,quad,glow}){
   // Stone tones keep red and blue within a hair of each other: the shader reads anything warmer
   // as bronze (sheen and verdigris), which made the old ivory swirl like glossy marble. Trim that
   // should read as calm ivory is bright enough to be laid flat.
-  const C={low:0x22252a,low2:0x2a2622,soot:0x15171c,mid:0x262b36,brass:0x7a5a2c,gold:0xc8963f,
+  const C={low:0x22252a,low2:0x2a2622,soot:0x15171c,mid:0x262b36,brass:0x7a5a2c,gold:GILT,
     stone:0x6a6866,stone2:0x5c5b5a,ivory:0xa6a092,roof:0x25262b,roof2:0x1c1d22,
     bone:0xb5ae9e,amber:0xffd492,moon:0xdfe8ff,wood:0x2a2420,iron:0x16161b}
   const cloths=[0x8a3a2a,0xb08a5a,0x6b2a2e,0x9a6a3a,0x5d4a6a]

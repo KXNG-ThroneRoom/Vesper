@@ -8,7 +8,8 @@
 //   4. The Reserve Lift (y 100 → 300): an open brass shaft up the Exchange's south face from the
 //      Sterling Reserve's roof to the underside of the Exchange gondola station (cages move in civicLife).
 // Draws into the shared civic recorder (src/civic-kit.js). World coordinates.
-const C={stone:0x1d222b,stone2:0x272c36,dark:0x14171e,bronze:0x3d2f1d,brass:0x7d5f2c,gilt:0xa8854c,
+import {GILT} from './gold.js' // the one city gold
+const C={stone:0x1d222b,stone2:0x272c36,dark:0x14171e,bronze:0x3d2f1d,brass:0x7d5f2c,gilt:GILT,
   glass:0x1d2733,lit:0xe6c58c,litCool:0xcdd6dc,pave:0x2b2e36,lamp:0xffe4b0,warm:0xffd492,white:0xa59d8f,white2:0x9c9486,lead:0x3f454c}
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],add=(a,b,s=1)=>[a[0]+b[0]*s,a[1]+b[1]*s,a[2]+b[2]*s]
 const len=a=>Math.hypot(...a),unit=a=>{const l=len(a)||1;return[a[0]/l,a[1]/l,a[2]/l]}
