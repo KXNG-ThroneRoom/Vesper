@@ -241,7 +241,7 @@ function reserve(K,rnd){
   // windows on the wings: tall lit windows with ivory surrounds, pilasters between
   for(const side of[-1,1]){
     for(let k=0;k<4;k++){const x=cx+side*(21+k*4.6)
-      K.Q([x-1,Y+9,zf-.03],[x+1,Y+9,zf-.03],[x+1,Y+17,zf-.03],[x-1,Y+17,zf-.03],C.lit,S_,rnd()<.7)
+      K.Q([x-1,Y+9,zf+.03],[x+1,Y+9,zf+.03],[x+1,Y+17,zf+.03],[x-1,Y+17,zf+.03],C.lit,S_,rnd()<.7)
       K.V(x,Y+17.6,zf+.3,2.8,.6,.6,C.white);K.V(x,Y+8.7,zf+.3,2.6,.4,.5,C.white)
       K.V(x+side*2.3,Y+14,zf+.35,1,20,.7,C.white)}
     // side faces (east/west) with windows
@@ -260,9 +260,9 @@ function reserve(K,rnd){
   // portico ceiling (coffered) and the inner wall: three bronze doors, lit transoms
   K.Q([cx-span/2-1,Y+6.8+colH-.02,zf],[cx+span/2+1,Y+6.8+colH-.02,zf],[cx+span/2+1,Y+6.8+colH-.02,pz+.6],[cx-span/2-1,Y+6.8+colH-.02,pz+.6],C.shade,DN)
   for(const dx of[-9.4,0,9.4]){const x=cx+dx,s=dx?.85:1
-    K.Q([x-2.2*s,Y+6.8,zf-.02],[x+2.2*s,Y+6.8,zf-.02],[x+2.2*s,Y+6.8+9*s,zf-.02],[x-2.2*s,Y+6.8+9*s,zf-.02],C.bronze2,S_)
+    K.Q([x-2.2*s,Y+6.8,zf+.02],[x+2.2*s,Y+6.8,zf+.02],[x+2.2*s,Y+6.8+9*s,zf+.02],[x-2.2*s,Y+6.8+9*s,zf+.02],C.bronze2,S_)
     K.B(x,Y+6.8+4.5*s,zf+.03,.08,9*s,.05,C.gilt)
-    K.Q([x-2.2*s,Y+7+9*s,zf-.02],[x+2.2*s,Y+7+9*s,zf-.02],[x+2.2*s,Y+10+9*s,zf-.02],[x-2.2*s,Y+10+9*s,zf-.02],C.lit,S_,true)
+    K.Q([x-2.2*s,Y+7+9*s,zf+.02],[x+2.2*s,Y+7+9*s,zf+.02],[x+2.2*s,Y+10+9*s,zf+.02],[x-2.2*s,Y+10+9*s,zf+.02],C.lit,S_,true)
     K.V(x,Y+6.8+9*s+.1,zf+.4,5.4*s,.5,.7,C.white)
     K.G(x,Y+8.5,zf+2.5,3.2,C.warm,.55)}
   // floodlights at the portico's foot light the columns (spill), soft halos low in the rain
