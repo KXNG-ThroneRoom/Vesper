@@ -471,7 +471,8 @@ const full=()=>document.fullscreenElement||document.webkitFullscreenElement?(doc
 $('full').onclick=full
 if(!(document.fullscreenEnabled||document.webkitFullscreenEnabled))$('full').hidden=true
 const play=$('play')
-let original,playing=false,lastListen=-Infinity,soundTried=false
+let original,playing=false,lastListen=-Infinity
+let soundTried=false // sound setup runs on the first gesture (below), not at boot
 const coarsePointer=matchMedia('(pointer:coarse)').matches
 // Prepare the silent output device on the first gesture rather than at boot. Device
 // negotiation on desktop can block for hundreds of milliseconds and no samples play
