@@ -38,6 +38,9 @@ float brushK=1.;          // how loaded the brush is here; set by the surface pa
 ${spillGLSL}
 float moonSeen=0.;         // does the moon reach this wall (0..1); read by the window reveals
 vec3 lampSeen=vec3(0.);    // the lamplight falling on it
+vec3 faceN=vec3(0.);       // the wall's own normal when N carries the cut of its stone; zero when they are the same
+vec3 cutLight=vec3(0.);    // what that cut added to the light here
+vec3 paintGain=vec3(1.);   // how strongly that light carries the paint; windows take the masonry off with it
 vec3 edgeTint=vec3(0.);   // the light an upturned arris would catch
 float exposed(vec3 p,vec3 N){
  // Cast shadows are brushed in: their edge wanders along the wall by under a metre.
@@ -92,6 +95,14 @@ vec3 lightScene(vec3 c, vec3 old, vec3 p, vec3 N, float dist, vec3 surfaceP){
  // Ember from the sky: on the crowns where the sweep allows, lower inside its shafts.
  float em=max(high*(.25+.75*pool),sh.y*smoothstep(-140.,40.,p.y))*mix(.08,1.,skyAO);
  surface+=vec3(.32,.072,.03)*(.19+.81*wet)*em*max(0.,.48+.52*N.x);
+ // How strongly this light carries the paint under it: windows use it to take the masonry back off.
+ paintGain=mix(vec3(1.),mix(mix(vec3(.5,.58,.8),vec3(.55,.56,.64),lowK)*(1.-.3*(1.-pool))*mix(.28,1.,skyAO),vec3(1.22,1.34,1.46)*mix(.55,1.,skyAO),key),dark);
+ if(faceN!=vec3(0.)){
+  float k0=light*max(0.,dot(moon,faceN))*(.3+.7*pool),dk=key-k0;
+  cutLight=dark*((c*vec3(1.22,1.34,1.46)*mix(.55,1.,skyAO)-ink)*dk+vec3(.03,.048,.066)*dk*(.55+.8*wet)
+   +cool*(.1*light*(face-max(0.,dot(moon,faceN)))*((.4+.9*wet)*(.5+.5*pool)+.3*rim)+.026*(max(0.,-N.y)-max(0.,-faceN.y)))
+   +vec3(.32,.072,.03)*(.19+.81*wet)*em*(max(0.,.48+.52*N.x)-max(0.,.48+.52*faceN.x)));
+ }
  vec3 lit=mix(c,surface,dark);
  // Knife edges take the colour of whatever light finds them.
  edgeTint=mix(vec3(.045,.15,.19),vec3(.3,.08,.03),max(high,sh.y))*(.3+.7*light)*(.45+.55*pool)+cool*.12*sh.x;

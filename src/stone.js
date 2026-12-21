@@ -12,7 +12,7 @@ export const stone=`
  varying vec3 ext;
  #endif
  float filmWet=0.;
- float drawK=1.;          // how much the masonry drawing changed the paint here (windows undo it)
+ vec3 drawD=vec3(0.);     // what the masonry drawing added to the paint here (windows take it off again)
  vec3 bumpN=vec3(0.);     // slope of the cut stone and brick, added to the wall's normal for the light
  float rainFilm(vec3 p,vec3 N,float dist){
   #ifdef RAIN_SURFACE
@@ -153,13 +153,14 @@ export const stone=`
    detail*=.24+.46*smoothstep(.25,.72,hair+.4*pull);
    s*=vec3(1.22,1.05,.94);
   }
-  float before=dot(s,vec3(.34));
+  vec3 before=s;
   s*=(1.-.42*joint)*(1.+.12*A.w);
   s*=1.+detail*(.16*cut.w-.57*cut.z+.21*cut.x-.31*cut.y);
   s+=detail*(brick?.44:1.)*vec3(.048,.063,.083)*max(0.,.58*cut.x-.82*cut.y)*(.5+.5*hair);
-  drawK=clamp(dot(s,vec3(.34))/max(before,1e-4),.35,2.2);
+  drawD=s-before;
   bumpN=(T3*cut.x+B*cut.y)*.5*detail+(T3*A.x+B*A.y)*.3*(1.-max(pil,fz));
-  s*=(1.-.3*pil*near*(.5-.5*cos(7.854*q.x)))*(1.+.6*fz*near*saw);
+  float reed=(1.-.3*pil*near*(.5-.5*cos(7.854*q.x)))*(1.+.6*fz*near*saw);
+  s*=reed;drawD*=reed;
   // bronze: reeded, verdigris gathering where the wash pools
   float stain=gfbm(q*mix(vec2(.3,.035),vec2(.08),up)+3.);
   // atmos 2026-12-15: reeds (0.4 m) only within a few metres; further out they alias into scanlines.
@@ -181,11 +182,14 @@ export const stone=`
   // rain: damp stone deepens; one brushed sheen of sky, never a glint on every arris
   float wet=clamp(.3+.9*smoothstep(.38,.62,stain)+.4*up,0.,1.)*st;
   float soak=stoneFace ? .08+.16*hair : .14;
-  s*=1.-(.28+soak*filmWet)*wet;
+  float damp=1.-(.28+soak*filmWet)*wet;
+  s*=damp;drawD*=damp*(1.-lit);
   float fres=.03+.97*pow(1.-nv,5.);
   float sheen=smoothstep(-.1,.25,pull+.6*scum)*(1.-dry);
   // Which surfaces show the captured city: metal, a wet film, and any face seen along its length.
   reflK=max(max(metal,iron?.85:0.),max(.8*filmWet,.7*smoothstep(.06,.4,fres)));
+  // Warm paint passes the metal test by its colour alone; on a pitched roof it stays paint.
+  if(!bronze&&N.y>.2&&N.y<.95)reflK*=1.-.75*metal;
   reflLod=mix(3.,2.2,filmWet);
   vec3 sky=gloom(reflect(-V,N));
   reflK=1.;reflLod=2.;

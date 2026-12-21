@@ -359,7 +359,7 @@ export function paint(uniforms,boxes,kind){
   // The opening, cut back into the wall (glass.js reveal).
   float nearK=1.-smoothstep(.035,.13,max(px.x,px.y)),cov=1.,scov=1.;
   vec3 T=fx?vec3(0.,0.,1.):vec3(1.,0.,0.),rr=vec3(-dot(V,T),-V.y,max(nv,.03)),jambC=vec3(0.),sjamb=vec3(0.);
-  vec3 bareC=c/drawK;
+  vec3 bareC=max(c-drawD,0.);
   vec2 gl=vec2(dx,fy-wyc);
   if(nearK>0.&&paired>.5&&bx<0.)rr.x=-rr.x;
   // Lit rooms: whole storeys dark; the rest lit in runs along a floor.
@@ -477,7 +477,7 @@ export function paint(uniforms,boxes,kind){
   // Near, the recess is really cut: follow the eye to its back wall, and draw everything that
   // belongs to the bay there. Its returns are bare stone.
   float nearK=1.-smoothstep(.035,.13,max(px.x,px.y)),rcov=1.,pcov=1.;
-  vec3 rr=vec3(-dot(V,tx),-V.y,max(nv,.03)),bareC=c/drawK,cutC=vec3(0.),paneJ=vec3(0.);
+  vec3 rr=vec3(-dot(V,tx),-V.y,max(nv,.03)),bareC=max(c-drawD,0.),cutC=vec3(0.),paneJ=vec3(0.);
   if(nearK>0.&&R>0.){
    vec2 l=vec2(bx,.5*(dB-dT)),g;
    cutC=reveal(l,vec2(rw,.5*(dT+dB)),.3*nearK,rr,bareC,tx,N,vec3(0.),px,g,rcov);
@@ -697,8 +697,14 @@ export function paint(uniforms,boxes,kind){
     vec3 cutN=N;
    #endif
    vec3 flatN=N;N=cutN;
+   #ifdef BUILDING
+    if(dist<140.)faceN=flatN;
+   #endif
    c=lightScene(c,tone,world,N,dist,assetP);
    N=flatN;
+   #ifdef BUILDING
+    drawD=drawD*paintGain+cutLight; // the whole trace of the masonry, as lit
+   #endif
   #endif
   // r7-roads: the motor roads' own surfaces (pane codes from src/roads.js, all between .2 and .45):
   // .22/.25 asphalt lane (tunnel/open), .27 asphalt edge, .30 tunnel tile, .33/.39 concrete
