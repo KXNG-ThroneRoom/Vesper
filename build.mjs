@@ -15,10 +15,17 @@ const bundle=await build({nodePaths:require.resolve.paths('three'),entryPoints:[
 const css=read('src/house.css','utf8')
 const license=read('THREE-LICENSE.txt','utf8')
 const program=`/*! ${license} */\n`+bundle.outputFiles[0].text.replaceAll('</script','<\\/script')
-// The opening screen (#boot) has to paint before the city is built, so the program runs on the
-// frame after next; a hidden tab cannot wait for rAF and starts at once. A failure hides the
-// screen so the #problem message shows.
-const deferred=`(function(){var started=false;function start(){if(started)return;started=true;try{${program}}catch(e){document.documentElement.dataset.boot='failed';throw e}}if(document.visibilityState==='hidden'){setTimeout(start,0)}else{requestAnimationFrame(function(){requestAnimationFrame(function(){setTimeout(start,0)})})}})()`
+// The opening screen (#boot) must be on screen before the city build blocks the main thread.
+// On a cold tab requestAnimationFrame can fire before the browser has committed a frame, so
+// the program waits for the first paint (PerformanceObserver "paint", buffered) with a short
+// timer as fallback; a hidden tab cannot paint and boots at once. A failure hides the screen
+// so the #problem message shows.
+const deferred=`(function(){var started=false;function start(){if(started)return;started=true;try{${program}}catch(e){document.documentElement.dataset.boot='failed';throw e}}
+function wait(){if(document.visibilityState==='hidden'){setTimeout(start,0);return}
+var done=false;function go(){if(done)return;done=true;start()}
+try{var po=new PerformanceObserver(function(list){var es=list.getEntries();for(var i=0;i<es.length;i++){var n=es[i].name;if(n==='first-paint'||n==='first-contentful-paint'){po.disconnect();go();break}}});po.observe({type:'paint',buffered:true})}catch(e){}
+setTimeout(go,600)}
+wait()})()`
 const html=read('src/page.html','utf8')
   .replace('/*house*/',()=>css)
   .replace('/*program*/',()=>deferred)
