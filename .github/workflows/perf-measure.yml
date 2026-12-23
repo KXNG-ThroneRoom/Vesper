@@ -27,28 +27,28 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-save --no-audit --no-fund playwright-core@1.56.1
-      - if: always()
+      - id: first
         timeout-minutes: 32
         run: node tools/perf/measure.mjs base perf-out
-      - if: always()
+      - if: ${{ !cancelled() && steps.first.outcome == 'success' }}
         timeout-minutes: 32
         run: node tools/perf/measure.mjs geo perf-out
-      - if: always()
+      - if: ${{ !cancelled() && steps.first.outcome == 'success' }}
         timeout-minutes: 32
         run: node tools/perf/measure.mjs cull perf-out
-      - if: always()
+      - if: ${{ !cancelled() && steps.first.outcome == 'success' }}
         timeout-minutes: 32
         run: node tools/perf/measure.mjs groups perf-out
-      - if: always()
+      - if: ${{ !cancelled() && steps.first.outcome == 'success' }}
         timeout-minutes: 32
         run: node tools/perf/measure.mjs fx perf-out
-      - if: always()
+      - if: ${{ !cancelled() && steps.first.outcome == 'success' }}
         timeout-minutes: 32
         run: node tools/perf/measure.mjs cpu perf-out
-      - if: always()
+      - if: ${{ !cancelled() && steps.first.outcome == 'success' }}
         timeout-minutes: 32
         run: node tools/perf/measure.mjs boot perf-out
-      - if: always()
+      - if: ${{ !cancelled() && steps.first.outcome == 'success' }}
         timeout-minutes: 32
         run: node tools/perf/measure.mjs base1080 perf-out
       - if: always()
@@ -74,13 +74,13 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-save --no-audit --no-fund playwright-core@1.56.1
-      - if: always()
+      - id: first
         timeout-minutes: 17
         run: node tools/perf/measure.mjs count perf-out
-      - if: always()
+      - if: ${{ !cancelled() && steps.first.outcome == 'success' }}
         timeout-minutes: 17
         run: node tools/perf/measure.mjs boot perf-out
-      - if: always()
+      - if: ${{ !cancelled() && steps.first.outcome == 'success' }}
         timeout-minutes: 17
         run: node tools/perf/measure.mjs cpu perf-out
       - if: always()

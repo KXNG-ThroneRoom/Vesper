@@ -47,7 +47,7 @@ async function open(page,{w=1280,h=720,script=init}={}){
  const p=await browser.newPage({viewport:{width:w,height:h}})
  p.on('pageerror',e=>log.push('pageerror '+e.message));p.on('console',m=>{if(m.type()==='error')log.push(m.text().slice(0,300))})
  await p.addInitScript(script)
- const t0=Date.now();await p.goto(pathToFileURL(resolve(page)).href);await p.waitForSelector('canvas[data-ready]',{timeout:180000,state:'attached'})
+ const t0=Date.now();p.setDefaultTimeout(600000);await p.goto(pathToFileURL(resolve(page)).href,{waitUntil:'commit',timeout:120000});await p.waitForFunction(()=>document.querySelector('canvas[data-ready]'),null,{timeout:soft?900000:240000,polling:200}).catch(async e=>{console.log('NOT READY',JSON.stringify(log.slice(0,10)));throw e})
  return {p,browser,log,ready:Date.now()-t0}
 }
 async function warm(p){
