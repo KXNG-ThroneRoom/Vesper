@@ -1,0 +1,39 @@
+name: perf-measure
+on:
+  push:
+    branches: [perf/measure]
+permissions:
+  contents: read
+concurrency:
+  group: perf-measure
+  cancel-in-progress: true
+jobs:
+  measure:
+    runs-on: macos-14
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        mode: [base, base1080, geo, fx, groups, cull, cpu, boot]
+    env:
+      REF_PLAYTEST: 0b3f411
+      REF_BOOT: eedc8a9a2c45416af5c6624febc8e8c738c04dee
+      REF_BASE: d10e8e12161ea5b01583405b4d397ff12e62358d
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --no-audit --no-fund playwright-core@1.56.1
+      - run: node tools/perf/measure.mjs ${{ matrix.mode }} perf-out
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-${{ matrix.mode }}
+          path: |
+            perf-out/*.json
+            perf-out/*.jpg
+          retention-days: 30
