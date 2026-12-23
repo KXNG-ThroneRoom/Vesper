@@ -8,8 +8,9 @@ const [mode='base',out='perf-out']=process.argv.slice(2)
 mkdirSync(out,{recursive:true})
 const NAMES=['terrace','market','belfry','civic-square','old-quarter','long-street','crucible-works','aerial','above-clouds']
 const views=JSON.parse(readFileSync('tools/audit/views.json','utf8')).filter(v=>NAMES.includes(v.name))
+const soft=process.platform!=='darwin'
 const sys=c=>{try{return execSync(c,{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim()}catch{return ''}}
-const res={mode,commit:process.env.GITHUB_SHA,machine:{cpu:sys('sysctl -n machdep.cpu.brand_string'),cores:sys('sysctl -n hw.ncpu'),mem:sys('sysctl -n hw.memsize'),os:sys('sw_vers -productVersion'),model:sys('sysctl -n hw.model'),chrome:sys('"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version')}}
+const res={mode,commit:process.env.GITHUB_SHA,machine:{cpu:sys('sysctl -n machdep.cpu.brand_string'),cores:sys('sysctl -n hw.ncpu')||sys('nproc'),linuxCpu:sys('grep -m1 "model name" /proc/cpuinfo'),mem:sys('sysctl -n hw.memsize'),os:sys('sw_vers -productVersion'),model:sys('sysctl -n hw.model'),chrome:sys('google-chrome --version')||sys('"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version')}}
 const save=()=>writeFileSync(join(out,mode+'.json'),JSON.stringify(res,null,1))
 const src=readFileSync('tools/audit/page.mjs','utf8'),hooks=src.slice(src.indexOf('const hooks=`')+13,src.indexOf('}`\n')+1)
 const more=`
@@ -39,7 +40,7 @@ async function bundle(){
  writeFileSync(page,readFileSync('src/page.html','utf8').replace('/*house*/',()=>readFileSync('src/house.css','utf8')).replace('/*program*/',()=>js.replaceAll('</script','<\\/script')))
  return page
 }
-const flags=['--mute-audio','--enable-gpu','--ignore-gpu-blocklist','--use-angle=metal','--enable-precise-memory-info','--disable-background-timer-throttling','--disable-renderer-backgrounding','--allow-file-access-from-files']
+const flags=['--mute-audio','--enable-gpu','--ignore-gpu-blocklist',...(process.platform==='darwin'?['--use-angle=metal']:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--no-sandbox']),'--enable-precise-memory-info','--disable-background-timer-throttling','--disable-renderer-backgrounding','--allow-file-access-from-files']
 const init=()=>{window.vesperReflectMode='fast';window.__long=[];try{new PerformanceObserver(l=>{for(const e of l.getEntries())window.__long.push([Math.round(e.startTime),Math.round(e.duration)])}).observe({type:'longtask',buffered:true})}catch{}}
 async function open(page,{w=1280,h=720,script=init}={}){
  const browser=await chromium.launch({channel:'chrome',headless:true,args:flags}),log=[]
@@ -50,6 +51,7 @@ async function open(page,{w=1280,h=720,script=init}={}){
  return {p,browser,log,ready:Date.now()-t0}
 }
 async function warm(p){
+ if(mode==='count'||soft){await p.waitForFunction(()=>!!window.vesperRefine,null,{timeout:120000});await p.evaluate(()=>window.__freeze());await p.addScriptTag({content:readFileSync('tools/perf/inpage.js','utf8')});return {skipped:true}}
  const t=Date.now()
  const lit=await p.waitForFunction(()=>window.vesperLight?.done,null,{timeout:240000,polling:500}).then(()=>true,()=>false)
  const tLight=Date.now()-t
@@ -112,6 +114,7 @@ if(mode==='boot'){
    for(const v of views){
     await p.evaluate(async([v,W,H])=>{window.__perf.size(W,H);await window.__perf.pose(v)},[v,W,H])
     const r={}
+    if(mode==='count'){r.count=await p.evaluate(()=>window.__perf.cull());console.log(v.name,JSON.stringify(r.count));res.views[v.name]=r;save();continue}
     if(mode==='cull'){
      r.count=await p.evaluate(()=>window.__perf.cull());console.log(v.name,JSON.stringify(r.count))
      await p.evaluate(()=>window.__perf.makeCull())
