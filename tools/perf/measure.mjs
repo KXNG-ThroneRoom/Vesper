@@ -40,8 +40,8 @@ async function bundle(){
  writeFileSync(page,readFileSync('src/page.html','utf8').replace('/*house*/',()=>readFileSync('src/house.css','utf8')).replace('/*program*/',()=>js.replaceAll('</script','<\\/script')))
  return page
 }
-const flags=['--mute-audio','--enable-gpu','--ignore-gpu-blocklist',...(process.platform==='darwin'?['--use-angle=metal']:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--no-sandbox']),'--enable-precise-memory-info','--disable-background-timer-throttling','--disable-renderer-backgrounding','--allow-file-access-from-files']
-const init=()=>{window.vesperReflectMode='fast';window.__long=[];try{new PerformanceObserver(l=>{for(const e of l.getEntries())window.__long.push([Math.round(e.startTime),Math.round(e.duration)])}).observe({type:'longtask',buffered:true})}catch{}}
+const flags=['--mute-audio','--enable-gpu','--ignore-gpu-blocklist',...(process.platform==='darwin'?['--use-angle=metal']:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--no-sandbox']),'--enable-precise-memory-info','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-gpu-watchdog','--disable-gpu-process-crash-limit','--allow-file-access-from-files']
+const init=()=>{window.vesperReflectMode='fast';window.__lost=[];document.addEventListener('webglcontextlost',e=>window.__lost.push([Math.round(performance.now()),e.statusMessage||'']),true);window.__long=[];try{new PerformanceObserver(l=>{for(const e of l.getEntries())window.__long.push([Math.round(e.startTime),Math.round(e.duration)])}).observe({type:'longtask',buffered:true})}catch{}}
 async function open(page,{w=1280,h=720,script=init}={}){
  const browser=await chromium.launch({channel:'chrome',headless:true,args:flags}),log=[]
  const p=await browser.newPage({viewport:{width:w,height:h}})
@@ -50,13 +50,17 @@ async function open(page,{w=1280,h=720,script=init}={}){
  const t0=Date.now();p.setDefaultTimeout(600000);await p.goto(pathToFileURL(resolve(page)).href,{waitUntil:'commit',timeout:120000});await p.waitForFunction(()=>document.querySelector('canvas[data-ready]'),null,{timeout:soft?900000:240000,polling:200}).catch(async e=>{console.log('NOT READY',JSON.stringify(log.slice(0,10)));throw e})
  return {p,browser,log,ready:Date.now()-t0}
 }
+const glName=p=>p.evaluate(()=>{const g=window.__A.renderer.getContext(),e=g.getExtension('WEBGL_debug_renderer_info');return {renderer:e?g.getParameter(e.UNMASKED_RENDERER_WEBGL):g.getParameter(g.RENDERER),lost:g.isContextLost(),events:window.__lost,at:Math.round(performance.now())}})
 async function warm(p){
+ console.log('GL after first frame',JSON.stringify(await glName(p)))
  if(mode==='count'||soft){await p.waitForFunction(()=>!!window.vesperRefine,null,{timeout:120000});await p.evaluate(()=>window.__freeze());await p.addScriptTag({content:readFileSync('tools/perf/inpage.js','utf8')});return {skipped:true}}
  const t=Date.now()
  const lit=await p.waitForFunction(()=>window.vesperLight?.done,null,{timeout:240000,polling:500}).then(()=>true,()=>false)
  const tLight=Date.now()-t
+ console.log('GL after light bake',JSON.stringify(await glName(p)))
  const refl=await p.waitForFunction(()=>window.vesperReflect?.done,null,{timeout:240000,polling:500}).then(()=>true,()=>false)
  const o={lit,lightMs:tLight,refl,reflMs:Date.now()-t-tLight,refine:await p.evaluate(()=>!!window.vesperRefine)}
+ const g=await glName(p);console.log('GL after reflections',JSON.stringify(g));if(g.lost)throw new Error('WebGL context lost')
  await p.evaluate(()=>window.__freeze())
  await p.addScriptTag({content:readFileSync('tools/perf/inpage.js','utf8')})
  return o
@@ -80,7 +84,7 @@ if(mode==='boot'){
  for(let r=0;r<5;r++)for(const [n,f] of r%2?[...pages].reverse():pages){
   const a=await open(f,{script:watch});await a.p.waitForTimeout(2500)
   const x=await a.p.evaluate(()=>({ready:Math.round(window.__ready),paint:performance.getEntriesByType('paint').map(e=>[e.name,Math.round(e.startTime)]),long:window.__long.slice(0,12),heap:Math.round(performance.memory.usedJSHeapSize/1048576),arch:(window.__archT||[]).map((e,i,l)=>i+1<l.length?[e[0],+(l[i+1][1]-e[1]).toFixed(1)]:null).filter(Boolean)}))
-  if(r===0){await a.p.waitForFunction(()=>window.vesperLight?.done,null,{timeout:240000}).catch(()=>{});x.lightDoneAt=await a.p.evaluate(()=>window.vesperLight?.done?Math.round(performance.now()):null)}
+  if(r===0&&n!=='playtest'&&n!=='boot-base'){await a.p.waitForFunction(()=>window.vesperLight?.done,null,{timeout:60000}).catch(()=>{});x.lightDoneAt=await a.p.evaluate(()=>window.vesperLight?.done?Math.round(performance.now()):null)}
   x.archMs=x.arch.length?Math.round(x.arch.reduce((s,e)=>s+e[1],0)):null;x.arch=x.arch.sort((m,n)=>n[1]-m[1]).slice(0,20);x.log=a.log
   ;(res.boot[n]??=[]).push(x);console.log(n,'ready',x.ready,'paint',JSON.stringify(x.paint),'arch',x.archMs,'long',JSON.stringify(x.long.slice(0,5)),'heap',x.heap,'light',x.lightDoneAt)
   await a.browser.close();save()
@@ -124,6 +128,7 @@ if(mode==='boot'){
     }else if(mode==='groups'){
      r.t=await p.evaluate(()=>{window.__perf.extra=window.__perf.groupConfigs();return window.__perf.run(['full','control',...Object.keys(window.__perf.extra)],{rounds:6,frames:8,skip:2,budget:90000})})
     }else r.t=await p.evaluate(n=>window.__perf.run(n,{rounds:8}),hd?PLAN.base.concat('empty scene (post only)','post off (scene passes only)'):PLAN[mode])
+    {const g=await glName(p);if(g.lost)throw new Error('WebGL context lost at '+v.name+' '+JSON.stringify(g))}
     line(v.name,r.t);res.views[v.name]=r;save()
     if(mode==='base'){const url=await p.evaluate(()=>{window.__A.u.clock.value=40;window.__perf.settle(32);return document.getElementById('view').toDataURL('image/jpeg',.85)});writeFileSync(join(out,v.name+'.jpg'),Buffer.from(url.split(',')[1],'base64'))}
    }
